@@ -324,3 +324,41 @@ def test_loop_feed_and_emissions_name_the_same_kinds():
     assert set(config.LOOP_FEED.values()) == {1, 2}
     assert sorted(config.LOOP_EMIT.values()) == [0, 1, 2, 3, 4] and config.LOOP_EMIT["strands"] == 0
     assert config.FX_NO_EFFECT_KEY
+
+
+def test_clump_profiles_reach_hair_clumps_ramp():
+    """A clump level's Profile is Hair Clump's Clump Profile ramp: its keys (linear) in fx_r, or Hair Clump's own
+    default ramp (B-spline) when it has none; VEX_FX_CUR pads them to CLUMP_PROFILE_KEYS (`fx_pf<level>`), each level's
+    hairclump reads every key from there. Stray share / amount and Preserve length go to hairclump as they are."""
+    d = _data()
+    prof = {"unit": "share", "keys": [[0, 0.2], [0.5, 0.9], [1, 0.0]]}
+    d.add_effect("clump", params={"levels": [{"size": 0.004, "tightness": 0.5},
+                                             {"size": 0.002, "tightness": 0.7, "profile": prof}],
+                                  "stray_rate": 0.4, "stray_amount": 0.6, "preserve_length": False})
+    row = net.pack_lock(d.lock_stack(1), 100.0)
+    p, r = row["fx_p"][-net.STRIDE:], row["fx_r"]
+    assert (p[net.P0 + 2], p[net.P0 + 3], p[net.P0 + 4]) == (pytest.approx(0.6), pytest.approx(0.4), 0.0)
+    off0, n0, b0 = int(p[net.P0 + 9]), int(p[net.P0 + 12]), p[net.P0 + 15]
+    assert (n0, b0) == (4, net.PROFILE_BSPLINE)
+    assert r[off0:off0 + 8] == [x for k in config.CLUMP_PROFILE_DEFAULT for x in k]
+    off1, n1, b1 = int(p[net.P0 + 10]), int(p[net.P0 + 13]), p[net.P0 + 16]
+    assert (n1, b1) == (3, net.PROFILE_LINEAR) and r[off1:off1 + 6] == [0.0, 0.2, 0.5, 0.9, 1.0, 0.0]
+    assert p[net.P0 + 14] == 0.0                                       # no third level: no keys
+    assert net.P0 + 17 < net.STRIDE
+    src = open(inspect.getsourcefile(net).replace("effects_net.py", "build_hda.py"), encoding="utf-8").read()
+    assert 'setdetailattrib(0, "fx_pf" + itoa(L), pf);' in src
+    assert 'c.parm("clumpprofile").set(config.CLUMP_PROFILE_KEYS)' in src
+    assert '\'detail("%s", "fx_pf%d", %d)\' % (cur, level, 3 * i + k)' in src
+    assert 'c.parm("strayamount").setExpression(\'detail("%s", "fx_stray_amount", 0)\' % cur)' in src
+    assert 'if(detail("%s", "fx_stray_rate"' not in src
+
+
+def test_a_clump_profile_is_cleaned_to_what_hair_clump_takes():
+    many = {"unit": "share", "keys": [[i / 11, 1 - i / 11] for i in range(12)]}
+    got = fx.clean_profile(many)
+    assert len(got["keys"]) == config.CLUMP_PROFILE_KEYS and got["keys"][-1] == [1.0, 0.0]
+    assert fx.clean_profile({"unit": "cm", "keys": [[0, 1], [5, 0]]}) is None     # Hair Clump's ramp has no cm
+    assert fx.clean_profile(None) is None
+    params = fx.clean_params("clump", {"levels": [{"size": 0.01, "profile": many}]})
+    assert len(params["levels"][0]["profile"]["keys"]) == config.CLUMP_PROFILE_KEYS
+    assert fx.default_params("clump")["stray_amount"] == 1.0                     # Hair Clump's Stray Amount default

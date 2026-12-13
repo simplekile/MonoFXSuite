@@ -1943,8 +1943,26 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     lock that also carries a Curl up to 0.49 s (over the 0.3 s stroke limit: ~3x points); Q16 B at 0.16 turns/cm
     1.77x cook, 2.87x points; mask leak 0; hair outside a Section shape's made mesh 0-0.024 %. sh025's shot measure
     fails with a Curl (+0.13 cm, limit 0.1), traced to the back locks the piece deform already moves off their mesh.
-  - Not built: a clump level's `profile` ramp (hairclump's profile is a ramp parm, not per lock), Show influence,
-    reporting capped curls. Solo regrows every lock on the display (the base effects stop running).
+  - Not built: Show influence, reporting capped curls. (A clump level's `profile` was on this list: built 2026-12-13,
+    next bullet.)
+  - Clump's params all reach hairclump (t206, 2026-12-13; sandbox `tests/t206_clump_params/`, `measure.py` /
+    `measure.json`): before, `stray_rate` had no row (always 0, so Stray did nothing: hairclump strays no strand at
+    rate 0), the "Stray amount" tooltip described the rate, and `profile` / `preserve_length` had no row either. Now:
+    Stray share (`stray_rate` = Stray Rate) and Stray amount (= Stray Amount, greyed while the share is 0; default 1,
+    Hair Clump's), Preserve length (= Preserve Length Differences), and per level a Profile ramp (= Clump Profile: u
+    along the clump, 1 = the strand stays, 0 = drawn to the centre; the `profile` row type, `ui_effects._profile_row`,
+    Default = None). Hair Clump's ramp is a parm, not per lock, so the HDA drives a FIXED `CLUMP_PROFILE_KEYS` (8)
+    keys of each level's `clumpprofile` by hscript from detail `fx_pf<level>` (VEX_FX_CUR pads each level's keys from
+    `fx_r`, slots P0+9.. offset / count / basis; a key past the last repeats it, which Hair Clump reads as the same
+    ramp: measured bit-equal). No profile = Hair Clump's default ramp (B-spline, `CLUMP_PROFILE_DEFAULT`), so a groom
+    without a profile is what it was; a stored profile is linear, shares only (`effects.clean_profile`: cm reads None,
+    more keys keep the first and the last). The `if(rate > 0, amount, 1)` on strayamount went: at rate 0 amount 0 and
+    1 give the same bytes. Helen, one Clump (0.6 cm, tightness 1, blend 1) on hair_back_05, single-threaded: strands
+    whose tip half sits over 0.3 cm off their clump's centre 31 (share 0) / 111 (0.5, amount 1) / 41 (0.5, 0.3) / 182
+    (share 1); Preserve length off: median length 78.83 -> 80.37 cm (median change 2 %, max 8.9 %), tip spread 0.40 ->
+    0.03 cm (the tips meet); Profile, mean distance to the clump's centre at u 0.2 / 0.4 / 0.6 / 0.8: default 0.14 /
+    0.12 / 0.10 / 0.09 cm, flat 1 0.20 / 0.20 / 0.20 / 0.21 (no clumping), flat 0 0.10 / 0.10 / 0.10 / 0.10, 0 -> 1
+    0.11 / 0.13 / 0.16 / 0.19. A lock's cook with the clump 0.26-0.34 s. Solo regrows every lock on the display (the base effects stop running).
   - The cache keeps prim `fit_blend`, `clumpid2`, `clumpid3` for grooming-check (`build_hda.CACHE_KEEP_ATTRIBS`, the
     lead's call): +0.5 MB on Helen, cook unchanged; output 1 still carries the contract only. Clump levels must get
     smaller: a level as large as the one under it gives fewer ids than it (hairclump's Clump Within Clumps).

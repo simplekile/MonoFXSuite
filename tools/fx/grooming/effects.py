@@ -452,7 +452,21 @@ def _level(raw, base_size: float) -> dict:
     raw = raw if isinstance(raw, dict) else {}
     return {"size": _num(raw.get("size"), base_size, 0.0),
             "tightness": _num(raw.get("tightness"), 0.5, 0.0, 1.0),
-            "profile": clean_ramp(raw.get("profile"))}
+            "profile": clean_profile(raw.get("profile"))}
+
+
+def clean_profile(raw) -> dict | None:
+    """A clump level's Profile (Hair Clump's Clump Profile, u along the clump): a ramp in shares of the strand with at
+    most config.CLUMP_PROFILE_KEYS keys (the HDA drives that many of the ramp's keys); more keys keep the first ones
+    and the last. A ramp in cm (no such unit for Hair Clump's ramp) reads None. None = Hair Clump's default ramp."""
+    r = clean_ramp(raw)
+    if r is None or r["unit"] != "share":
+        return None
+    keys = r["keys"]
+    n = config.CLUMP_PROFILE_KEYS
+    if len(keys) > n:
+        keys = keys[:n - 1] + keys[-1:]
+    return {"unit": "share", "keys": keys}
 
 
 def default_params(kind: str, base: bool = False, legacy: dict | None = None) -> dict:
@@ -466,7 +480,7 @@ def default_params(kind: str, base: bool = False, legacy: dict | None = None) ->
         return {}
     if kind == "clump":
         return {"levels": [{"size": float(lg["clump_size"]), "tightness": 0.5, "profile": None}],
-                "blend": LINK + "clump" if base else 1.0, "stray_amount": 0.0, "stray_rate": 0.0,
+                "blend": LINK + "clump" if base else 1.0, "stray_amount": 1.0, "stray_rate": 0.0,
                 "preserve_length": True, "crossover": 0.0}
     if kind == "length":
         return {"mode": "multiply", "method": "cut", "value": LINK + "length_mult" if base else 1.0,
@@ -520,7 +534,7 @@ def clean_params(kind: str, raw, base: bool = False) -> dict:
         lo, hi = config.EFFECT_CLUMP_LEVELS
         lv = lv[:hi] if len(lv) >= lo else d["levels"]
         return {"levels": lv, "blend": _linked_or_num(raw.get("blend"), kind, "blend", base, 1.0, 0.0, 1.0),
-                "stray_amount": _num(raw.get("stray_amount"), 0.0, 0.0, 1.0),
+                "stray_amount": _num(raw.get("stray_amount"), 1.0, 0.0, 1.0),
                 "stray_rate": _num(raw.get("stray_rate"), 0.0, 0.0, 1.0),
                 "preserve_length": _bool(raw.get("preserve_length"), True),
                 "crossover": _num(raw.get("crossover"), 0.0, 0.0, 1.0)}

@@ -2727,7 +2727,24 @@ f@fx_stray_amount = p[%(p0)d + 2];
 f@fx_stray_rate = p[%(p0)d + 3];
 f@fx_preserve = p[%(p0)d + 4];
 f@fx_crossover = p[%(p0)d + 5];
-""" % {"stride": FX_STRIDE, "nstr": FX_STR, "p0": FX_P0}
+// each clump level's Profile (effects_net._profile: offset, keys and basis of its (u, v) pairs in fx_r) as the
+// %(pk)d keys of Hair Clump's Clump Profile ramp, (u, v, basis) each: a key past the profile's last repeats it, which
+// Hair Clump reads as the same ramp. Read by hscript in each level's hairclump (`fx_pf<level>`)
+for (int L = 0; L < 3; L++) {
+    int off = int(p[%(p0)d + 9 + L]);
+    int nk = int(p[%(p0)d + 12 + L]);
+    float basis = p[%(p0)d + 15 + L];
+    float pf[]; resize(pf, 3 * %(pk)d);
+    for (int i = 0; i < %(pk)d; i++) {
+        int j = off + 2 * clamp(min(i, nk - 1), 0, %(pk)d);
+        int ok = nk > 0 && j + 1 < len(R);
+        pf[3 * i] = ok ? R[j] : float(i) / (%(pk)d - 1);
+        pf[3 * i + 1] = ok ? R[j + 1] : 1.0;
+        pf[3 * i + 2] = ok ? basis : 1.0;
+    }
+    setdetailattrib(0, "fx_pf" + itoa(L), pf);
+}
+""" % {"stride": FX_STRIDE, "nstr": FX_STR, "p0": FX_P0, "pk": config.CLUMP_PROFILE_KEYS}
 
 # W3: the top effect's pass, run apart from the loop over the passes under it (`_effects_stack`): the pass is the last
 # of the stack, whatever was loaded (fx_start)
@@ -4574,11 +4591,18 @@ def _hairclump(sub, name, inputs, level: int, cur_name: str = "fx_cur"):
     c.parm("blend").set(1.0)
     c.parm("blendoverride").set("curveattrib")
     c.parm("blendcurveattrib").set("clumpblend")
+    # Stray share is Hair Clump's Stray Rate (the share of strands allowed to stray), Stray amount its Stray Amount
+    # (how far they leave the clump); with a rate of 0 no strand strays, whatever the amount
     c.parm("strayrate").setExpression('detail("%s", "fx_stray_rate", 0)' % cur)
-    c.parm("strayamount").setExpression('if(detail("%s", "fx_stray_rate", 0) > 0, detail("%s", "fx_stray_amount", 0), 1)'
-                                        % (cur, cur))
+    c.parm("strayamount").setExpression('detail("%s", "fx_stray_amount", 0)' % cur)
     c.parm("crossoverrate").setExpression('detail("%s", "fx_crossover", 0)' % cur)
     c.parm("preservelength").setExpression('detail("%s", "fx_preserve", 0)' % cur)
+    # the level's Profile: Hair Clump's Clump Profile ramp, its keys read from fx_pf<level> (VEX_FX_CUR)
+    c.parm("clumpprofile").set(config.CLUMP_PROFILE_KEYS)
+    for i in range(config.CLUMP_PROFILE_KEYS):
+        for k, part in enumerate(("pos", "value", "interp")):
+            c.parm("clumpprofile%d%s" % (i + 1, part)).setExpression(
+                'detail("%s", "fx_pf%d", %d)' % (cur, level, 3 * i + k))
     if level:
         c.parm("clumpidinputattrib").set("clumpid" if level == 1 else "clumpid2")
         c.parm("clumpidoutputattrib").set("clumpid%d" % (level + 1))
