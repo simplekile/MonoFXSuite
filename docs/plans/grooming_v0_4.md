@@ -1865,6 +1865,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   passes it (fill_w 1.15 reads p5-p95, width_profile 0.83-0.88 over the 0.80 limit). Started by the user as 134
   (local_eb332db3), branch from origin/main: find the stage, reach ~0.95 of the mesh width, add an edge check.
   Trạng thái: ◐ 134.
+- **2026-12-13, "As displayed" for Other locks while editing (the user: "test xem").** A fifth option beside Ghost /
+  Outline / Nearby / Hidden: unpicked locks keep their own display while a lock is in focus; Ghost stays the default.
+  To 135 (local_1b3e902d), branch `claude/grooming-others-as-displayed` from bb46218a; cost against Ghost measured
+  headless; then the lead points the test Houdini at it for the user to try. Trạng thái: ◐ 135.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
