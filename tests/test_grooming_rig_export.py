@@ -4,10 +4,12 @@ t143's checks write and read it on Helen). docs/plans/grooming_v0_4.md 5.4 and b
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -196,3 +198,201 @@ def test_a_groom_with_nothing_to_rig_publishes_no_rig() -> None:
     record, _ = rig.next_record(None, [lock(1, "hair_bang_01")], version="v001", unit_cm=UNIT, centre_x=0.0,
                                 root=(0.0, 1.7, 0.0))
     assert rig.publish_has_rig(record, [])                    # every lock deleted: the gone chains are still written
+
+
+# ---- the rig mesh read from the node (t199 OL17 / OL18: in bulk, the same arrays as one hou call a vertex gave) ------
+
+_HOU = SimpleNamespace(numericData=SimpleNamespace(Float32="Float32", Float64="Float64"))
+CAPTURE_PATHS = ["hair_a_01.l", "hair_a_02.l", "hair_b_01.r"]
+JOINTS = ["c_hair_root.x"] + CAPTURE_PATHS
+
+
+class _Point:
+    def __init__(self, geo, i):
+        self.geo, self.i = geo, i
+
+    def number(self):
+        return self.i
+
+    def intListAttribValue(self, name):
+        return self.geo.capture[self.i][0]
+
+    def floatListAttribValue(self, name):
+        return self.geo.capture[self.i][1]
+
+
+class _Vertex:
+    def __init__(self, geo, prim, k):
+        self.geo, self.prim, self.k = geo, prim, k
+
+    def point(self):
+        return _Point(self.geo, self.geo.polys[self.prim][1][self.k])
+
+    def attribValue(self, name):                 # hou: the stored tuple as Python floats
+        return tuple(float(c) for c in self.geo.vertex[name][(self.prim, self.k)])
+
+
+class _Prim:
+    def __init__(self, geo, n):
+        self.geo, self.n = geo, n
+
+    def numVertices(self):
+        return len(self.geo.polys[self.n][1])
+
+    def vertices(self):
+        return tuple(_Vertex(self.geo, self.n, k) for k in range(self.numVertices()))
+
+
+class _RigWeights:
+    """rig_weights' geometry as export_meshes reads it, without hou: `polys` (prim name, point numbers) in prim order,
+    `linear` the prims in the order the bulk reads give their vertices (each prim's own vertices in order), vertex
+    values (size 3) stored in their own dtype."""
+
+    def __init__(self, polys, linear, P, lock_id, capture, vertex):
+        self.polys, self.P, self.lock_id, self.capture, self.vertex = polys, P, lock_id, capture, vertex
+        self.rows = [(pr, k) for pr in linear for k in range(len(polys[pr][1]))]
+
+    def attribValue(self, name):
+        assert name == "boneCapture_pCaptPath"
+        return tuple(CAPTURE_PATHS)
+
+    def pointFloatAttribValues(self, name):
+        return tuple(float(c) for c in self.P.reshape(-1))
+
+    def pointIntAttribValues(self, name):
+        return tuple(self.lock_id)
+
+    def primStringAttribValues(self, name):
+        return tuple(n for n, _ in self.polys)
+
+    def point(self, i):
+        return _Point(self, i)
+
+    def prims(self):
+        return tuple(_Prim(self, n) for n in range(len(self.polys)))
+
+    def findVertexAttrib(self, name):
+        return SimpleNamespace(size=lambda: 3) if name in self.vertex else None
+
+    def vertexFloatAttribValuesAsString(self, name, float_type="Float32"):     # hou's default: 32-bit
+        dtype = {"Float32": np.float32, "Float64": np.float64}[float_type]
+        return np.asarray([self.vertex[name][r] for r in self.rows]).astype(dtype).tobytes()
+
+    def vertex_tables(self):                      # grooming_masks._vertex_tables: (prim, point) a vertex, bulk order
+        return (np.asarray([pr for pr, _ in self.rows], dtype=np.int64),
+                np.asarray([self.polys[pr][1][k] for pr, k in self.rows], dtype=np.int64))
+
+
+def _rig_weights(store=np.float32, interleave=False, attribs=("uv", "groom_id")):
+    """Three locks laid out as VEX_RIG_MESH does (R x S ring points then the two cap centres; quads, the root fan,
+    the tip fan; every polygon named after its lock), the vertex attributes `attribs`. `interleave`: the locks'
+    polygons taken in turn and the bulk reads' order shuffled prim by prim (each prim's own vertices still in order)."""
+    rng = np.random.default_rng(3)
+    locks, lock_id, at = [], [], 0
+    for lid, (name, R, S) in enumerate((("hair_a", 4, 6), ("hair_b", 3, 4), ("hair_c", 5, 3)), start=1):
+        def ring(r, s, at=at, S=S):
+            return at + r * S + s % S
+        faces = [[ring(r, s), ring(r + 1, s), ring(r + 1, s + 1), ring(r, s + 1)] for r in range(R - 1)
+                 for s in range(S)]
+        faces += [[at + R * S, ring(0, s), ring(0, s + 1)] for s in range(S)]
+        faces += [[at + R * S + 1, ring(R - 1, s + 1), ring(R - 1, s)] for s in range(S)]
+        locks.append([(name, f) for f in faces])
+        lock_id += [lid] * (R * S + 2)
+        at += R * S + 2
+    if interleave:
+        polys = [lk[i] for i in range(max(map(len, locks))) for lk in locks if i < len(lk)]
+    else:
+        polys = [p for lk in locks for p in lk]
+    linear = list(range(len(polys)))
+    if interleave:
+        rng.shuffle(linear)
+    vertex = {name: {(pr, k): rng.random(3).astype(store) for pr, (_, f) in enumerate(polys) for k in range(len(f))}
+              for name in attribs}
+    capture = [([0], [1.0]) if i % 3 else ([1, 2], [0.25, 0.75]) for i in range(at)]
+    return _RigWeights(polys, linear, rng.random((at, 3)), lock_id, capture, vertex)
+
+
+def _per_vertex_export(geo, joint_names):
+    """export_meshes as main (041164f) read the rig mesh, one hou call a vertex: what the bulk reads must give."""
+    def vertex_values(name, prims, width):
+        if geo.findVertexAttrib(name) is None:
+            return None
+        flat = [c for prim in prims for v in prim.vertices() for c in v.attribValue(name)[:width]]
+        return np.asarray(flat, dtype=float).reshape(-1, width)
+    paths = list(geo.attribValue("boneCapture_pCaptPath"))
+    P = np.asarray(geo.pointFloatAttribValues("P"), dtype=float).reshape(-1, 3)
+    lids = np.asarray(geo.pointIntAttribValues("lock_id"), dtype=np.int64)
+    by_name: dict = {}
+    for prim, name in zip(geo.prims(), geo.primStringAttribValues("name")):
+        by_name.setdefault(name, []).append(prim)
+    meshes, anim = [], []
+    for name, prims in by_name.items():
+        counts = np.asarray([prim.numVertices() for prim in prims], dtype=np.int64)
+        glob = np.asarray([v.point().number() for prim in prims for v in prim.vertices()], dtype=np.int64)
+        order = np.unique(glob)
+        local = np.searchsorted(order, glob)
+        pts = [geo.point(int(i)) for i in order]
+        J, W = rig_usd.skin_arrays([p.intListAttribValue("boneCapture_index") for p in pts],
+                                   [p.floatListAttribValue("boneCapture_data") for p in pts], paths, joint_names)
+        uv = vertex_values("uv", prims, 2)
+        gid = vertex_values("groom_id", prims, 2)
+        if gid is None:
+            raise ValueError("the rig mesh has no groom_id: rebuild the MONO Grooming HDA (v0.4)")
+        meshes.append(rig_usd.RigMesh(name, P[order], counts, local, uv, gid, lids[order], J, W))
+        a_counts, a_faces = rig_usd.faces_after_anim(counts, local)
+        anim.append(shot.AnimMesh(name, len(order), a_counts, a_faces, shot.per_point_gid(gid, local, len(order))))
+    return meshes, anim
+
+
+def _assert_same(got, want):
+    """Field by field: the same type, and arrays of the same dtype, shape and bytes (NaN included)."""
+    assert type(got) is type(want)
+    fields = [f.name for f in dataclasses.fields(got)] if dataclasses.is_dataclass(got) else list(got._fields)
+    for name in fields:
+        a, b = getattr(got, name), getattr(want, name)
+        if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
+            assert isinstance(a, np.ndarray) and isinstance(b, np.ndarray), name
+            assert (a.dtype, a.shape) == (b.dtype, b.shape), name
+            assert a.tobytes() == b.tobytes(), name
+        else:
+            assert type(a) is type(b) and a == b, name
+
+
+def _bind(monkeypatch, geo, tables=None):
+    from apps.houdini import grooming_masks
+    from apps.houdini import grooming_rig as gr
+    monkeypatch.setattr(gr, "hou", _HOU)
+    monkeypatch.setattr(gr, "_cooked", lambda node, name: geo)
+    monkeypatch.setattr(grooming_masks, "_vertex_tables", tables or (lambda g: g.vertex_tables()))
+    return gr
+
+
+@pytest.mark.parametrize("store, interleave, attribs", [(np.float32, False, ("uv", "groom_id")),
+                                                         (np.float32, True, ("uv", "groom_id")),
+                                                         (np.float64, True, ("uv", "groom_id")),
+                                                         (np.float32, True, ("groom_id",))])
+def test_export_meshes_reads_the_rig_mesh_in_bulk_as_the_per_vertex_reads_did(monkeypatch, store, interleave,
+                                                                               attribs):
+    geo = _rig_weights(store, interleave, attribs)
+    gr = _bind(monkeypatch, geo)
+    meshes, anim = gr.export_meshes(None, JOINTS)
+    want_meshes, want_anim = _per_vertex_export(geo, JOINTS)
+    assert [m.name for m in meshes] == [m.name for m in want_meshes] == ["hair_a", "hair_b", "hair_c"]
+    assert len(anim) == len(want_anim) == 3
+    for got, want in zip(meshes + anim, want_meshes + want_anim):
+        _assert_same(got, want)
+
+
+def test_export_meshes_without_groom_id_or_polygons_says_and_reads_what_it_did(monkeypatch):
+    geo = _rig_weights(attribs=("uv",))
+    gr = _bind(monkeypatch, geo)
+    with pytest.raises(ValueError, match="no groom_id"):
+        gr.export_meshes(None, JOINTS)
+    with pytest.raises(ValueError, match="no groom_id"):
+        _per_vertex_export(geo, JOINTS)
+
+    def no_tables(g):
+        raise AssertionError("no polygons: nothing to read per vertex")
+    empty = _RigWeights([], [], np.zeros((0, 3)), [], [], {"uv": {}, "groom_id": {}})
+    gr = _bind(monkeypatch, empty, no_tables)
+    assert gr.export_meshes(None, JOINTS) == ([], []) == _per_vertex_export(empty, JOINTS)

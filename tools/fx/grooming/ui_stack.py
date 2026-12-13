@@ -462,7 +462,8 @@ def show_guides(ui, state: dict) -> bool:
             ui._tree.setCurrentItem(ui._rows[current_key], U.COL_NAME, QItemSelectionModel.SelectionFlag.NoUpdate)
     finally:
         ui._filling = was
-    ui._tree.viewport().update()
+    if changed:   # t200 P4: no stack changed, no item changed: nothing to repaint (it repainted every row)
+        ui._tree.viewport().update()
     return changed
 
 

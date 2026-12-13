@@ -382,37 +382,58 @@ def has_export(node) -> bool:
     return node.node(NODE_PUBLISH_RIG_FBX) is not None and node.parm(PARM_PUBLISH_RIG_FBX_PATH) is not None
 
 
-def _vertex_values(geo, name: str, prims, width: int):
+def _vertex_values(geo, name: str, width: int):
+    """`name` on every vertex of `geo` in one read (the order of `grooming_masks._vertex_tables`): its first `width`
+    components, (vertices, width) floats; None without it. Read as 64-bit: the floats `Vertex.attribValue` gives (a
+    32-bit value widens exactly)."""
     np = _np()
-    if geo.findVertexAttrib(name) is None:
+    attrib = geo.findVertexAttrib(name)
+    if attrib is None:
         return None
-    flat = [c for prim in prims for v in prim.vertices() for c in v.attribValue(name)[:width]]
-    return np.asarray(flat, dtype=float).reshape(-1, width)
+    raw = np.frombuffer(geo.vertexFloatAttribValuesAsString(name, float_type=hou.numericData.Float64), np.float64)
+    return raw.reshape(-1, attrib.size())[:, :width].astype(float)
 
 
 def export_meshes(node, joint_names: list[str]):
     """The rig mesh with its skin as the export writes it, one mesh a lock (prim `name`, the chain's base):
     ([rig_usd.RigMesh], [shot.AnimMesh] with the faces a shot's SOP will hold, for the point-order table)."""
+    from apps.houdini import grooming_masks
     from tools.fx.grooming import rig_usd, shot
     np = _np()
     geo = _cooked(node, NODE_RIG_WEIGHTS)
     paths = list(geo.attribValue("boneCapture_pCaptPath"))
     P = np.asarray(geo.pointFloatAttribValues("P"), dtype=float).reshape(-1, 3)
     lids = np.asarray(geo.pointIntAttribValues("lock_id"), dtype=np.int64)
+    names = geo.primStringAttribValues("name")
     by_name: dict[str, list] = {}
-    for prim, name in zip(geo.prims(), geo.primStringAttribValues("name")):
-        by_name.setdefault(name, []).append(prim)
+    for i, name in enumerate(names):
+        by_name.setdefault(name, []).append(i)
+    if not by_name:
+        return [], []
+    # the vertices read in bulk (one hou call a vertex took 3.4 s of each Publish on Helen, t199 OL17 / OL18): each
+    # one's prim and point, put lock by lock and prim by prim; a prim's own vertices keep their bulk order, which is
+    # its vertex order (VEX_RIG_MESH adds each polygon's vertices in order and no node after it reorders them)
+    vprim, vpoint = grooming_masks._vertex_tables(geo)
+    lock_of = np.empty(len(names), dtype=np.int64)
+    for k, prims in enumerate(by_name.values()):
+        lock_of[prims] = k
+    vlock = lock_of[vprim]
+    rows = np.argsort(vlock * len(names) + vprim, kind="stable")
+    bounds = np.concatenate([[0], np.cumsum(np.bincount(vlock, minlength=len(by_name)))])
+    nverts = np.bincount(vprim, minlength=len(names)).astype(np.int64)
+    uv_all, gid_all = _vertex_values(geo, "uv", 2), _vertex_values(geo, "groom_id", 2)
     meshes, anim = [], []
-    for name, prims in by_name.items():
-        counts = np.asarray([prim.numVertices() for prim in prims], dtype=np.int64)
-        glob = np.asarray([v.point().number() for prim in prims for v in prim.vertices()], dtype=np.int64)
+    for k, (name, prims) in enumerate(by_name.items()):
+        at = rows[bounds[k]:bounds[k + 1]]          # the lock's vertices, as prim.vertices() prim by prim gave them
+        counts = nverts[prims]
+        glob = vpoint[at]
         order = np.unique(glob)
         local = np.searchsorted(order, glob)
         pts = [geo.point(int(i)) for i in order]
         J, W = rig_usd.skin_arrays([p.intListAttribValue("boneCapture_index") for p in pts],
                                    [p.floatListAttribValue("boneCapture_data") for p in pts], paths, joint_names)
-        uv = _vertex_values(geo, "uv", prims, 2)
-        gid = _vertex_values(geo, "groom_id", prims, 2)
+        uv = uv_all[at] if uv_all is not None else None
+        gid = gid_all[at] if gid_all is not None else None
         if gid is None:
             raise ValueError("the rig mesh has no groom_id: rebuild the MONO Grooming HDA (v0.4)")
         meshes.append(rig_usd.RigMesh(name, P[order], counts, local, uv, gid, lids[order], J, W))

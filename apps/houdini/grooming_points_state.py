@@ -796,7 +796,7 @@ class PointsTool(object):
         """Locks the viewport shows (isolated ones, else every shown lock): only they get handles, a click or a box."""
         ga = _ga()
         iso = set(ga.isolate_ids(self.node))
-        data = ga.read_data(self.node)
+        data = ga.view_data(self.node)      # t199 OL3: read only (here, `_hud_locks`, `_tip_text`), no copy
         self.names = {lk.id: lk.name for lk in data.locks}
         self.data = data
         # t145 (the Goat's items 8 / 10): a lock left out of the hair grows nothing to see, so a click, a box or
@@ -2393,6 +2393,8 @@ class PointsTool(object):
             self._drag_start(c, M)
         if c["moved"]:
             o, d = self._ray(ui_event)
+            # t199 OL1: the release event's tick computes the last value, but writes nothing live (`_live_write`)
+            c["releasing"] = not left or picked or reason == hou.uiEventReason.Changed
             self._drag(c, mx, my, o, d, M)
         if not left or picked or reason == hou.uiEventReason.Changed:
             self._release(mx, my, M, size)
@@ -2675,6 +2677,8 @@ class PointsTool(object):
         drag, so ticks do not pile up."""
         if not ids or self.node is None:
             return
+        if rec.get("releasing") and "data0" in rec:
+            return      # t199 OL1: the release puts data0 back before its one write: a live write now is thrown away
         now = time.perf_counter()
         if now - rec.get("live_at", -1e9) < LIVE_MESH_S:
             return

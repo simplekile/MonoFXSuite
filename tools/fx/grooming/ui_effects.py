@@ -1298,9 +1298,27 @@ def dropdown(ui, items: list, current, on_pick) -> QComboBox:
     return c
 
 
-def lock_extras(ui, props: dict, lay=None, parts: tuple = ("section", "effects")) -> None:
+def effects_head(props: dict) -> str:
+    """The head of "Effects on this lock" (P1, t200: Properties are set in place only while it stays the same)."""
+    return "On this lock" if len(props.get("state", {}).get("lock_ids", [1])) <= 1 else "On these locks"
+
+
+def effect_flags(ui, row: QToolButton, why: QLabel, r: dict) -> None:
+    """An "Effects on this lock" row's flags (P1, t200: its build and an in-place refresh set them alike): icon and name
+    in the primary colour where the effect runs on the selection, dimmed where not, and why."""
+    color = TEXT_PRIMARY if r["runs"] else _ui().DIM
+    sheet = f"color: {color}; text-align: left;"
+    if row.styleSheet() != sheet:
+        row.setIcon(K._crisp_icon(KIND_ICON.get(r["effect"], "fx-section"), ui.z.px(15), color))
+        row.setStyleSheet(sheet)
+    if why.text() != r["why"]:
+        why.setText(r["why"])
+
+
+def lock_extras(ui, props: dict, lay=None, parts: tuple = ("section", "effects")) -> list:
     """A lock's (group's, All locks') properties: the Section row under the settings, then "Effects on this lock".
-    A5 look B: the Section row goes on the Settings tab's page and the effects on the Effects tab's (`lay`)."""
+    A5 look B: the Section row goes on the Settings tab's page and the effects on the Effects tab's (`lay`). Returns the
+    effect rows made, (button, why) each (P1, t200: a refresh sets their flags in place)."""
     U = _ui()
     z = ui.z
     lay = lay if lay is not None else ui._props_lay
@@ -1336,12 +1354,12 @@ def lock_extras(ui, props: dict, lay=None, parts: tuple = ("section", "effects")
         hh.addStretch(1)
         lay.addWidget(_row(ui, "Cross-section", holder, "The cross-section shape of the strands (Section shape effect)"))
     here = props.get("effects_here") if "effects" in parts else None
+    made: list = []
     if here:
         head = QWidget()
         hh = QHBoxLayout(head)
         hh.setContentsMargins(z.px(4), z.px(2), 0, z.px(4))
-        hh.addWidget(U._label("On this lock" if len(props.get("state", {}).get("lock_ids", [1])) <= 1
-                              else "On these locks", "small"))
+        hh.addWidget(U._label(effects_head(props), "small"))
         hh.addStretch(1)
         hh.addWidget(U._label("top acts last", "small"))
         lay.addWidget(head)
@@ -1349,10 +1367,7 @@ def lock_extras(ui, props: dict, lay=None, parts: tuple = ("section", "effects")
             row = QToolButton()
             row.setProperty("flat", True)
             row.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            row.setIcon(K._crisp_icon(KIND_ICON.get(r["effect"], "fx-section"), z.px(15),
-                                      TEXT_PRIMARY if r["runs"] else U.DIM))
             row.setText(f"  {r['name']}")
-            row.setStyleSheet(f"color: {TEXT_PRIMARY if r['runs'] else U.DIM}; text-align: left;")
             row.setToolTip("Open it in the lock row's Guide stack")
             row.setMinimumHeight(max(24, z.px(28)))
             row.clicked.connect(lambda _c=False, i=r["id"]: ui._fire("open_effect", i))
@@ -1361,12 +1376,15 @@ def lock_extras(ui, props: dict, lay=None, parts: tuple = ("section", "effects")
             lh.setContentsMargins(0, 0, 0, 0)
             lh.addWidget(row, 1)
             why = U._label(r["why"], "small")
+            effect_flags(ui, row, why, r)   # its icon and colour: runs here or not
             if getattr(ui, "_tight", False):   # tight: the reason wraps under its own width (t128: 400 px at UI 1.5)
                 why.setWordWrap(True)
                 why.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 why.setMinimumWidth(ui.z.px(60))
             lh.addWidget(why)
             lay.addWidget(line)
+            made.append((row, why))
+    return made
 
 
 # ---------------------------------------------------------------------------
@@ -1406,4 +1424,4 @@ def set_influence_choice(ui, name: str, on: bool) -> None:
 
 
 __all__ = ["build_left", "build_tools", "show_effects_tab", "show_effects", "set_selection", "effect_props", "mask_props",
-           "lock_extras", "set_influence_choice", "sheet", "set_counts"]
+           "lock_extras", "effects_head", "effect_flags", "set_influence_choice", "sheet", "set_counts"]

@@ -41,7 +41,7 @@ def test_another_selection_or_a_resize_still_rebuilds(app, prefs) -> None:
         c.select_locks([1])
         app.processEvents()
         row = _setting(ui, "clump")
-        c.select_locks([2])                                           # another lock: another title, rebuilt
+        c.select("group", ("fringe",))     # a group: other facts, rebuilt (P1, t200: a lock of the same parts is not)
         app.processEvents()
         assert ui._setting_rows["clump"] is not row
         row = _setting(ui, "clump")

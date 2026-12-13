@@ -1219,7 +1219,17 @@ def field_echo(parm: str, value, rec: ToolRecord) -> bool:
     5 kept at 1: the toolbar must show the true value again) and for parms that are not fields.
     The user saw Houdini's CPU high and its status line flicker with Edit points idle. The hidden Tip taper field,
     written on every show, came back as a parm change of the same value, and the state showed again for it: ~225
-    events a second, 19 shows a second (each a viewport and HUD redraw)."""
+    events a second, 19 shows a second (each a viewport and HUD redraw).
+    The Tool menu too (t199 OL23), as its token or its index: with the record in Select and the viewer still in the
+    node's state, its echo dropped `bar_put` and showed again, 16-18 times a second."""
+    if parm == "tool":
+        if isinstance(value, str) and value in TOOLS:
+            return value == rec.tool
+        try:
+            i = int(round(float(value)))
+        except (TypeError, ValueError, OverflowError):
+            return False
+        return 0 <= i < len(TOOLS) and TOOLS[i] == rec.tool
     if parm == "drag_mode":
         try:
             i = int(round(float(value)))
