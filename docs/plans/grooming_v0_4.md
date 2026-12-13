@@ -2802,3 +2802,9 @@ under section 4 on its own branch and a handoff line in section 10.
   flat 0 / 0->1 / flat 1 = 41 / 158 / 227. Test Houdini reopened on 925c79b4 (pid 23440, port 8101), Detect + Measure +
   Update regions 8.5 s, no errors.
   Trạng thái: ✅ #149 925c79b4; ◐ root ordering (134); ○ #150 chờ anh.
+- **2026-12-13, root ordering (134, branch claude/grooming-root-order, not committed).** Close-pair crossings near
+  the root (0-0.3 of the lock): main 45 %, half blend 42 %, whole-lock order 19 %, but whole-lock order newly fails
+  Helen fresh lock_fill_d_high 1.64 (limit 1.5) and Goat fresh lock_fill_w_low 0.709 (limit 0.8): strands joining
+  one section crowd toward their roots' side. The user: "Keep fixing it": keep the whole-lock order and spread each
+  section to full width; rebase on 925c79b4 before the PR.
+  Trạng thái: ◐ 134 sửa xếp gốc.
