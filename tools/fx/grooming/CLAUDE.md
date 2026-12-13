@@ -2166,7 +2166,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   dimmed (the user's "mờ đi", same day): towards `GHOST_TINT`, see-through at the X-ray level (`xray_opacity`).
   `outline_in_use` embeds nothing (`>= 3`), so `cook_hair_packed` gives each lock's hair its see-through copy (made
   once per colour, kept in the cache: the first pick costs ~20-30 ms, Ghost's ~370-510 ms of made meshes) and
-  `_vex_ghost` dims the mesh and guide as for every mode. The X-ray of the edited locks still draws on top. The
+  `_vex_ghost` dims the mesh and guide as for every mode. The picked locks are already unpacked: the panel sets
+  `strand_ids` with `focus_ids` (`controller` show()), so their strands come after the packed prims, clear, and
+  every other lock stays packed with Alpha inside (the user's "unpack mỗi lọn sửa" is what it does; checked
+  t203 round 3). The X-ray of the edited locks still draws on top. The
   viewport then draws every lock's hair (Helen 3.4 M points out of focus, Ghost 24 k): headless cooks are equal,
   tumbling is not measured. Timings and the Alpha / Cd check: sandbox `t203_as_displayed/out/`.
 - L / B from Select (P5, the user 2026-12-06): suite `config/Hotkeys/` default bindings in `h.pane.gview` run the shelf
