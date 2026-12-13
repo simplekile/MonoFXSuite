@@ -2826,6 +2826,12 @@ under section 4 on its own branch and a handoff line in section 10.
   Trạng thái: ◐ PR #151 chờ anh merge.
 - **2026-12-13, #150 merged (ad87845b; the user: "Merge #150").** It was based on 69fe8c00; main also has #148 and
   #149 since, so 138 re-runs opts on ad87845b against det_base_69fe8c00.
-  Trạng thái: ✅ #150 ad87845b; ◐ 138 chạy lại opts trên main mới.
+  Trạng thái: ✅ #150 ad87845b; ✅ opts lại trên main.
 - **2026-12-13, root order PR #151 (134, head 0fce483f, base 925c79b4), not merged.** Mergeable; description holds
   the crossings, the four-scene table, the known Goat measured width_mid_off fail and the dropped variants.
+- **2026-12-13, opts on main ad87845b (138).** Against det_base_69fe8c00 all 26 cases differ, all from #148's edge
+  fill (base groom changes on all 61 locks; strand count 18,378 unchanged; every per-case rule passes); #149 changes
+  none. Against a new sandbox snapshot `tests/t119_w2b/det_base_ad87845b`: 29 checks, 0 FAIL, 1 KNOWN (ramp_share).
+  No code fix. Use det_base_ad87845b for `--only opts`; the comment in `accept_v03.py` naming det_base_69fe8c00 goes in
+  the next grooming PR. Step eq against det_base_ffeb23c still fails on old scenes (lock 20 / 25), untraced: do not
+  move eq to a new snapshot until it is.
