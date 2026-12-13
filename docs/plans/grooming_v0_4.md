@@ -2824,3 +2824,6 @@ under section 4 on its own branch and a handoff line in section 10.
   0.45, hair_top_12, also main's lowest_inside lock): the one new fail. pytest 2824; accept fx,check only main's 2.
   The user: "Open PR with it".
   Trạng thái: ◐ 134 mở PR (kèm 1 fail sát ngưỡng).
+- **2026-12-13, #150 merged (ad87845b; the user: "Merge #150").** It was based on 69fe8c00; main also has #148 and
+  #149 since, so 138 re-runs opts on ad87845b against det_base_69fe8c00.
+  Trạng thái: ✅ #150 ad87845b; ◐ 138 chạy lại opts trên main mới.
