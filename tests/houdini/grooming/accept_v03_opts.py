@@ -155,7 +155,9 @@ try:
         check=lambda *a: dict(zip(("move_before_0.5_cm", "move_after_0.6_cm"), moves_by_share(*a, 0.5))))
     run("ramp_cm_0_first_5cm", ("kink", dict(one(LOCK), ramp={"unit": "cm", "keys": [[0, 0], [5, 0], [6, 1]]})),
         check=lambda *a: dict(zip(("move_first_5cm", "move_past_6cm"), arc_moves(*a, 5.0))))
-    run("amount_half", ("kink", dict(one(LOCK), amount=0.5)), check=lambda *a: {"moved_share": moved_share(*a)})
+    # lock_strands: the lock's own count, the band's n (accept_v03 rules): a fixed 3040 was hair_back_05 before Root area
+    run("amount_half", ("kink", dict(one(LOCK), amount=0.5)),
+        check=lambda *a: {"moved_share": moved_share(*a), "lock_strands": int(np.count_nonzero(a[3] == LOCK))})
     amp_full = {}
     run("kink_full", ("kink", one(LOCK)), check=lambda *a: amp_full.setdefault("v", {"p95_move_median_cm": kink_amp(*a)}))
     run("opacity_half", ("kink", dict(one(LOCK), opacity=0.5)),

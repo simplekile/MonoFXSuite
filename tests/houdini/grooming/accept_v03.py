@@ -52,6 +52,11 @@ WORK, BASE, B2, REF = _arg("--work"), _arg("--base"), _arg("--b2"), _arg("--ref"
 # held to the note 49 merge-ready head's own output (a snapshot of it, `--eq-base`), not v0.2b's; every other check
 # that reads `--base` (v0.2b's cook times) keeps it. Re-taken on 6975190 (072, 2026-12-06): the v0.3 twist fix
 # (spine_smooth weighted by band flatness) moves twisting locks' frames, so the bytes moved, counts did not
+# Re-taken on 69fe8c00 (2026-12-13, sandbox t119_w2b/det_base_69fe8c00): the option cases run on a fresh Helen, which
+# grows 18,378 strands there against det_base_ffeb23c's 99,927 (b23f527 + 6c7a5b27, both on purpose; step_opts)
+# That snapshot is for --only opts. Step eq on 69fe8c00 against det_base_ffeb23c still fails on old scenes as saved
+# (helen_edited / t97_p1 / t98_p1 lock 20 moves 6.8 cm, t98_q1 lock 25; t207): not traced yet, so do not run eq
+# against det_base_69fe8c00 until it is, or that change is taken as the reference unseen
 EQ_BASE = _arg("--eq-base", BASE)
 # the option cases' lock bytes: against --eq-base when given (note 49 changed every lock's root area), else fe9cc04
 OPTS_REF = EQ_BASE if _arg("--eq-base") else B2
@@ -505,7 +510,10 @@ def step_opts():
     med_len = (c.get("length_cull_below_median") or {}).get("asked_cm", 80.0)
     rules = {
         "ramp_cm_0_first_5cm": lambda v: ok_locks(v, one) and v["move_first_5cm"] <= LEAK_CM,
-        "amount_half": lambda v: ok_locks(v, one) and abs(v["moved_share"] - 0.5) <= 3 * (0.25 / 3040) ** 0.5,
+        # 3 sigma of a binomial share over the lock's strands. n was a fixed 3040 (hair_back_05 at fe9cc04, before Root
+        # area); a fresh Helen now gives it 667 (Spread 0 = its oval, the user's call), so 3040 made the band 2.1x too tight
+        "amount_half": lambda v: ok_locks(v, one)
+        and abs(v["moved_share"] - 0.5) <= 3 * (0.25 / v.get("lock_strands", 3040)) ** 0.5,
         "kink_full": lambda v: ok_locks(v, one) and abs(v["p95_move_median_cm"] / 0.25 - 1) <= 0.10,
         "opacity_half": lambda v: ok_locks(v, one) and abs(v["p95_move_median_cm"] / 0.125 - 1) <= 0.10,
         "variation_1": lambda v: ok_locks(v, one) and abs(v["p95_move_median_cm"] / 0.25 - 1) <= 0.10,
@@ -547,7 +555,10 @@ def step_opts():
         "opts_new1.json, opts_new2.json")
     if OPTS_REF_TAG == "opts_eq_base":
         # note 49 re-reference: every case's lock differs from fe9cc04 (99,928 strands against 118,705: note 49's split),
-        # so the cases are held to the --eq-base build's bytes; only a case in KNOWN_OPTS may differ
+        # so the cases are held to the --eq-base build's bytes; only a case in KNOWN_OPTS may differ. A fresh Helen has
+        # 18,378 strands since 6c7a5b27 (det_base_ffeb23c: 99,927): b23f527 gave a fresh node its Root area split again
+        # (Spread 0, oval only: 21,308) and 6c7a5b27 dropped auto-detected whorls (their extra roots: -2,930). Both on
+        # purpose, so the eq-base was re-taken (see the --eq-base note above)
         unexpected = sorted(set(vs_b2) - KNOWN_OPTS)
         add("option_cases_vs_eq_base", False if unexpected else (None if vs_b2 else True),
             {"differ_from_eq_base": vs_b2, "known_opts": sorted(set(vs_b2) & KNOWN_OPTS), "unexpected": unexpected},
