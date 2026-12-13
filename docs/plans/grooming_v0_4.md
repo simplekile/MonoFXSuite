@@ -2817,3 +2817,10 @@ under section 4 on its own branch and a handoff line in section 10.
   not run. Options: accept the 3, add a small tip gather (~1.5 h), or drop.
   The user: "Add tip gather" (134 already on it, measured scenes running).
   Trạng thái: ◐ 134 thêm gom ngọn cho xếp gốc.
+- **2026-12-13, root order + tip gather 0fce483f (claude/grooming-root-order, on 925c79b4).** Tip gather: strand
+  offsets ease to 0.85 from u 0.94 (TIP_GATHER / TIP_GATHER_FROM; 0.8 from 0.9 failed Helen uncovered and Goat
+  tip_width_off). vs main 925c79b4: tip_end_wide Helen fresh 1.42 -> 1.34, Goat fresh 1.47 -> 1.35; Helen measured
+  fill_d_high 1.53 -> 1.46 (fail -> pass), outside 0.247 -> 0.193; Goat measured width_mid_off 0.441 -> 0.454 (limit
+  0.45, hair_top_12, also main's lowest_inside lock): the one new fail. pytest 2824; accept fx,check only main's 2.
+  The user: "Open PR with it".
+  Trạng thái: ◐ 134 mở PR (kèm 1 fail sát ngưỡng).
