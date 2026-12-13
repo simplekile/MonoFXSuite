@@ -2161,6 +2161,12 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   display embeds it inside packed prims: a SimpleDrawable or GeometryDrawable drew no alpha or flat (t164).
   "Edited locks in X-ray" = the points state's SimpleDrawable (`_xray_edited`, `setXray`) of the picked locks'
   `made_outline_lines`, white, redrawn on the parm's change. Grabs: sandbox `t164_tip/xray/modes/`.
+  **As displayed** (t203, 2026-12-13, for the user to try; last in `config.OTHERS_MODES` so the four before keep
+  their parm index, Ghost stays the default) = the locks out of focus keep their own display and colour, as with
+  nothing in focus: `outline_in_use` embeds nothing (`>= 3`), `_vex_ghost` skips its tint and Alpha while
+  `others_mode` is As displayed (mesh, guide, hair and rig colour wrangles; `cook_mesh_color` reads the channel through
+  `_made_code_plain`), and `cook_hair_packed` treats focus as empty. The X-ray of the edited locks still draws on top.
+  Timings against Ghost: sandbox `t203_as_displayed/out/`.
 - L / B from Select (P5, the user 2026-12-06): suite `config/Hotkeys/` default bindings in `h.pane.gview` run the shelf
   tools `monofx_grooming_draw_lock` / `_paint` -> `grooming_workspace.hotkey`. Keys assigned at runtime with
   `hou.hotkeys.addAssignment` to a shelf tool never fire: ship bindings, never assign or save them. Check: GUI
