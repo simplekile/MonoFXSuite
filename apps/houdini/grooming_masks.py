@@ -590,7 +590,27 @@ def _require_parm(node) -> None:
 # hou: the HDA's mask_read
 # ---------------------------------------------------------------------------
 
-_REGION_POINTS: dict[int, tuple[bytes, dict]] = {}   # node session id -> (digest of the split, its tables)
+_REGION_POINTS: dict[int, tuple[list, dict]] = {}   # node session id -> (the split's raw values, its tables)
+
+
+def _split_raw(geo, ints: tuple, floats: tuple = (), points: bool = False, weights=None, divs=None) -> list:
+    """t201 P47: what a split's tables are made from, as raw bytes in one list, compared with the list kept from the
+    last cook (`==` on bytes: memcmp). A blake2b digest of the same bytes cost ~5 ms a cook on the Goat's 95 k prims,
+    paid by every edit only to find the split unchanged."""
+    out: list = []
+    if points:
+        out += [b"P", geo.pointFloatAttribValuesAsString("P")]
+    for name in floats:
+        if geo.findPrimAttrib(name) is not None:
+            out += [name.encode(), geo.primFloatAttribValuesAsString(name)]
+    for name in ints:
+        if geo.findPrimAttrib(name) is not None:
+            out += [name.encode(), geo.primIntAttribValuesAsString(name)]
+    out.append(str(geo.intrinsicValue("pointcount")).encode())
+    for tag, rows in ((b"w", weights), (b"div", divs)):
+        if rows is not None:
+            out += [tag, *_rows_bytes(rows)]
+    return out
 
 
 def _region_tables(top, geo) -> dict:
@@ -600,16 +620,9 @@ def _region_tables(top, geo) -> dict:
     ("vertex_prim", "vertex_point", "corners" per prim). Kept per node by a digest of the split
     (`lock_owner`, `share`, `owners_h` per prim): the split changes only on Update regions, the Python SOP
     cooks on every edit."""
-    h = hashlib.blake2b(digest_size=16)
-    for name in ("lock_owner", "share", "owners_h"):
-        if geo.findPrimAttrib(name) is not None:
-            h.update(geo.primIntAttribValuesAsString(name))
-    h.update(str(geo.intrinsicValue("pointcount")).encode())
     weights = _owner_weights(geo)
-    _hash_rows(h, b"w", weights)
     divs = _owner_divs(geo)
-    _hash_rows(h, b"div", divs)
-    key = h.digest()
+    key = _split_raw(geo, ("lock_owner", "share", "owners_h"), weights=weights, divs=divs)
     hit = _REGION_POINTS.get(top.sessionId())
     if hit is not None and hit[0] == key:
         return hit[1]
@@ -724,7 +737,7 @@ def region_split_tables(np, owner_lists, n_prims: int, vertex_prim, vertex_point
     return prims_of, verts, by_lock, owners
 
 
-_REGION_KEYS: dict[int, tuple[bytes, dict]] = {}     # node session id -> (digest of the split and the skin, keys)
+_REGION_KEYS: dict[int, tuple[list, dict]] = {}     # node session id -> (the split's and skin's raw values, keys)
 
 
 def region_keys(top, geo) -> dict[int, tuple]:
@@ -733,15 +746,9 @@ def region_keys(top, geo) -> dict[int, tuple]:
     by prim number, so a moved or swapped prim changes it). Kept per node by a digest of the split and the
     skin: a detail wrangle summed this on every edit of the groom's data, 39 ms of an undo."""
     np = _np()
-    h = hashlib.blake2b(digest_size=16)
-    h.update(geo.pointFloatAttribValuesAsString("P"))
-    for name, read in (("area_cm2", geo.primFloatAttribValuesAsString), ("lock_owner", geo.primIntAttribValuesAsString),
-                       ("share", geo.primIntAttribValuesAsString), ("owners_h", geo.primIntAttribValuesAsString)):
-        if geo.findPrimAttrib(name) is not None:
-            h.update(read(name))
-    _hash_rows(h, b"w", _owner_weights(geo))    # note 49 Overlap: the weights change each owner's part of a prim
-    _hash_rows(h, b"div", _owner_divs(geo))     # v0.4 Root area: so do the split's divisors
-    key = h.digest()
+    # note 49 Overlap: the weights change each owner's part of a prim; v0.4 Root area: so do the split's divisors
+    key = _split_raw(geo, ("lock_owner", "share", "owners_h"), ("area_cm2",), points=True,
+                     weights=_owner_weights(geo), divs=_owner_divs(geo))
     hit = _REGION_KEYS.get(top.sessionId())
     if hit is not None and hit[0] == key:
         return hit[1]
@@ -764,16 +771,13 @@ def region_keys(top, geo) -> dict[int, tuple]:
     return out
 
 
-def _hash_rows(h, tag: bytes, rows) -> None:
-    """Adds per-prim float lists to a cache key: their lengths and values as bytes (t169: their repr() was ~0.02 s an
+def _rows_bytes(rows) -> tuple[bytes, bytes]:
+    """Per-prim float lists as two byte strings: their lengths and their values (t169: their repr() was ~0.02 s an
     edit on a baked Helen)."""
-    if rows is None:
-        return
     import itertools
     np = _np()
     n = np.fromiter(map(len, rows), np.int64, len(rows))
-    h.update(tag + n.tobytes())
-    h.update(np.fromiter(itertools.chain.from_iterable(rows), np.float64, int(n.sum())).tobytes())
+    return n.tobytes(), np.fromiter(itertools.chain.from_iterable(rows), np.float64, int(n.sum())).tobytes()
 
 
 def _owner_weights(geo):

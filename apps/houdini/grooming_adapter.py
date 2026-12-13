@@ -249,11 +249,35 @@ def format_isolate(lock_ids: Iterable[int] | None) -> str:
 
 def lock_key(parts: Iterable[Any]) -> str:
     """Cache key of one lock's hair: a digest of everything its per-lock cook reads."""
-    h = hashlib.blake2b(digest_size=16)
-    for p in parts:
-        h.update(p if isinstance(p, (bytes, bytearray, memoryview)) else repr(p).encode("utf-8"))
-        h.update(b"\x00")
-    return h.hexdigest()
+    # t201 P47: one update of the parts joined, the same digest as one update a part and a separator after each
+    enc = [p if isinstance(p, (bytes, bytearray, memoryview)) else repr(p).encode("utf-8") for p in parts]
+    enc.append(b"")
+    return hashlib.blake2b(b"\x00".join(enc), digest_size=16).hexdigest()
+
+
+# (node session id, groom) -> (the columns' names and types, {a lock's raw values: its column digest})
+_COLUMN_MEMO: dict[tuple, tuple] = {}
+
+
+def _column_digests(sid: tuple, head: tuple, columns: list, raws: list, n_prims: int) -> list[str]:
+    """t201 P47: per prim the digest of its prim attributes as `lock_keys` takes them (`lock_key` over name, value
+    of each column), kept from the last cook by the prim's RAW values: numbers as their bytes (an exact match: 0.0
+    and -0.0, 1 and 1.0 apart), strings as they are, anything else by its repr. A lock nothing changed costs a
+    lookup; a changed one is digested as before, so every key is the one it was."""
+    old_head, memo = _COLUMN_MEMO.get(sid, ((), {}))
+    if old_head != head:     # another set of attributes, or of their types: nothing kept
+        memo = {}
+    rows = list(zip(*raws)) if raws else [()] * n_prims
+    out, used = [], {}
+    for row in range(n_prims):
+        raw = rows[row]
+        d = memo.get(raw)
+        if d is None:
+            d = lock_key(x for name, values in columns for x in (name, values[row]))
+        used[raw] = d
+        out.append(d)
+    _COLUMN_MEMO[sid] = (head, used)     # only this cook's: a lock edited again is digested again
+    return out
 
 
 class LockCache:
@@ -3678,6 +3702,8 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     rattrs = sorted((a for a in geo.primAttribs() if a.name() not in _KEY_SKIP_ATTRIBS), key=lambda a: a.name())
     n_prims = geo.intrinsicValue("primitivecount")
     columns = []                    # per attribute its values by prim, read in one call
+    raws: list = []                 # t201 P47: per attribute, per prim, its raw value (_column_digests' memo key)
+    num_f, num_i = [], []           # numeric columns as float64 / int64, one row a prim
     for a in rattrs:
         name, size = a.name(), a.size()
         if a.isArrayType() and a.dataType() in (hou.attribData.Float, hou.attribData.Int):
@@ -3685,15 +3711,31 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
             # repr'd three times a lock they were most of lock_keys (0.18 s on the dense Helen)
             fl = a.dataType() == hou.attribData.Float
             rows = geo.primFloatListAttribValues(name) if fl else geo.primIntListAttribValues(name)
-            columns.append((name, [np.asarray(r, np.float64 if fl else np.int64).tobytes() for r in rows]))
+            col = [np.asarray(r, np.float64 if fl else np.int64).tobytes() for r in rows]
+            columns.append((name, col))
+            raws.append(col)
             continue
         if a.isArrayType() or a.dataType() not in (hou.attribData.Float, hou.attribData.Int, hou.attribData.String):
-            columns.append((name, [prim.attribValue(a) for prim in geo.iterPrims()]))
+            col = [prim.attribValue(a) for prim in geo.iterPrims()]
+            columns.append((name, col))
+            raws.append([repr(v) for v in col])
             continue
         flat = (geo.primFloatAttribValues(name) if a.dataType() == hou.attribData.Float
                 else geo.primIntAttribValues(name) if a.dataType() == hou.attribData.Int
                 else geo.primStringAttribValues(name))
         columns.append((name, list(flat) if size == 1 else [tuple(flat[i * size:(i + 1) * size]) for i in range(n_prims)]))
+        if a.dataType() == hou.attribData.Float:
+            num_f.append(np.asarray(flat, np.float64).reshape(n_prims, size))
+        elif a.dataType() == hou.attribData.Int:
+            num_i.append(np.asarray(flat, np.int64).reshape(n_prims, size))
+        else:
+            raws.append(list(flat))
+    for parts_ in (num_f, num_i):
+        if parts_:
+            mat = np.ascontiguousarray(np.concatenate(parts_, axis=1))
+            raws.append([mat[i].tobytes() for i in range(n_prims)])
+    head = tuple((a.name(), str(a.dataType()), a.size(), a.isArrayType()) for a in rattrs)
+    col_digests = _column_digests((top.sessionId(), groom), head, columns, raws, n_prims)
 
     # t169 round 2: the automatic roots' own columns (AUTO_PRIM_ATTRIBS), read whatever the skip list says
     auto_columns = []
@@ -3801,7 +3843,7 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
         piece = pieces[row]
         idx = spine_points[row]
         # the lock's prim attributes digested once (the three keys below share them)
-        parts: list[Any] = [shared, lock_key(x for name, values in columns for x in (name, values[row]))]
+        parts: list[Any] = [shared, col_digests[row]]
         parts.extend(arr[idx].tobytes() for arr in parrays)
         parts.append(rk.get(lid, ()))
         parts.append(tuple(sk[piece * 9:piece * 9 + 9]) if piece >= 0 else ())
@@ -6861,6 +6903,8 @@ def cook_drawn_locks(sop) -> None:
     scalp_key = (scalp_in.sessionId(), scalp_in.cookCount()) if scalp_in is not None else None
     memo = _DRAWN_MEMO.setdefault(top.sessionId(), {})
     used: dict = {}
+    first_new = geo.intrinsicValue("pointcount")
+    made = []           # t201 P47: each drawn lock's arrays, their point attributes written in one call each below
     for k, lk in enumerate(drawn):
         s = data.resolve(lk.id)
         key = (scalp_key, repr(lk.curve), n, unit, lk.width_cm, lk.depth_cm, lk.taper, s.get("width_mult", 1.0),
@@ -6877,14 +6921,7 @@ def cook_drawn_locks(sop) -> None:
                                    lk.width_ramp, lk.depth_ramp)
         used[key] = a
         pts = geo.createPoints([tuple(p) for p in a["P"]])
-        for i, pt in enumerate(pts):
-            pt.setAttribValue("curveu", float(a["curveu"][i]))
-            pt.setAttribValue("tangentu", tuple(a["tangent"][i]))
-            pt.setAttribValue("lock_axis", tuple(a["axis"][i]))
-            pt.setAttribValue("lock_minor", tuple(a["minor"][i]))
-            pt.setAttribValue("lock_width", float(a["width"][i]))
-            pt.setAttribValue("lock_thick", float(a["thick"][i]))
-            pt.setAttribValue("lock_twist", float(a["twist"][i]))
+        made.append(a)
         poly = geo.createPolygon(is_closed=False)
         for pt in pts:
             poly.addVertex(pt)
@@ -6908,6 +6945,15 @@ def cook_drawn_locks(sop) -> None:
         if lk.shares and share_attr is not None:
             poly.setAttribValue(share_attr, logic.flat_shares(lk.shares))   # note 28: where its tilts / sections sit
     _DRAWN_MEMO[top.sessionId()] = used      # only this cook's: an undo's state is cheap to make again
+    # the new points are the last ones, in the order made: each attribute's values for them in one write (a
+    # setAttribValue a point was ~3,700 calls on the Goat's 11 drawn locks, 14 ms of every edit's cook)
+    for name, src, size in (("curveu", "curveu", 1), ("tangentu", "tangent", 3), ("lock_axis", "axis", 3),
+                            ("lock_minor", "minor", 3), ("lock_width", "width", 1), ("lock_thick", "thick", 1),
+                            ("lock_twist", "twist", 1)):
+        values = list(geo.pointFloatAttribValues(name))
+        new = [float(x) for a in made for x in np.asarray(a[src], dtype=np.float64).reshape(-1)[:len(a["P"]) * size]]
+        values[first_new * size:] = new
+        geo.setPointFloatAttribValues(name, values)
 
 
 def radial_on() -> bool:

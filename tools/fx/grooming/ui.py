@@ -3233,6 +3233,9 @@ class GroomingUI(QWidget):
         if (self._rows and rows == self._tree_rows and built == getattr(self, "_tree_built", None)
                 and getattr(self, "_open_key", None) is None and not getattr(self, "_tree_dirty", False)):
             return
+        if (self._rows and built == getattr(self, "_tree_built", None) and not getattr(self, "_tree_dirty", False)
+                and self._update_in_place(rows)):
+            return
         self._tree_built, self._tree_dirty = built, False
         self._filling = True
         self._tree_rows = rows
@@ -3290,6 +3293,124 @@ class GroomingUI(QWidget):
                 self._tree.verticalScrollBar().setValue(scroll)
         QTimer.singleShot(0, again)
 
+    # what a row's stack (its children under it: Skin layers / Guide effects, ui_stack.add_stack) is made from
+    _STACK_FIELDS = ("layers", "guide", "cell", "cell_cur")
+    _DERIVED = ("eye_does", "dimmed")                       # written into a row by `_fill_item`
+    _NOT_COMPARED = ("children",) + _DERIVED
+
+    @staticmethod
+    def _tree_shape(rows: list[dict]) -> list:
+        """The rows' keys in order with where each sits (top level, under All locks, under its row): what a rebuild
+        would make of them, apart from what each row shows."""
+        out, root = [], False
+        for row in rows:
+            kind = row["kind"]
+            nested = kind == SEL_GROUP and root and not row.get("deleted")
+            root = root or kind == SEL_DEFAULTS
+            out.append((kind, row["id"], nested, tuple((c["kind"], c["id"]) for c in row.get("children", []))))
+        return out
+
+    def _holds_rows(self, item) -> bool:
+        """Whether a row's item holds other rows of the tree (not only its stack)."""
+        for k in range(item.childCount()):
+            r = item.child(k).data(COL_NAME, ROLE_ROW) or {}
+            if r.get("kind") in (SEL_GROUP, SEL_LOCKS, SEL_ORPHAN, SEL_DEFAULTS, ORPHANS_ROW):
+                return True
+        return False
+
+    def _update_in_place(self, rows: list[dict]) -> bool:
+        """t201 P4: the same rows in the same places (an eye, a setting's counts, a cell picked): the rows that changed
+        are filled again on their own items, and a lock row whose stack changed gets that stack again; every other
+        item stays, so Qt's pressed row, Shift anchor, hover and editor stay too (a rebuild reset them: a press whose
+        pick rebuilt gave no click on its release, t110 p05). The tree ends as a rebuild would leave it. False: the
+        rows moved, came or went, or a row holding other rows changed its stack; the caller builds again."""
+        old_rows = self._tree_rows
+        if self._tree_shape(rows) != self._tree_shape(old_rows):
+            return False
+        pairs = []      # (key, new row, restack) of every row that changed
+        stale = []      # (key, new row) of a row whose own fields stayed and a row under it changed
+        for row, old in zip(rows, old_rows):
+            for r, o in [(row, old)] + list(zip(row.get("children", []), old.get("children", []))):
+                key = (r["kind"], r["id"])
+                if key not in self._rows:
+                    return False
+                a = {k: v for k, v in r.items() if k not in self._NOT_COMPARED}
+                b = {k: v for k, v in o.items() if k not in self._NOT_COMPARED}
+                if a != b:
+                    restack = any(a.get(f) != b.get(f) for f in self._STACK_FIELDS)
+                    if restack and (r.get("children") or self._holds_rows(self._rows[key])):
+                        return False    # its stack sits before the rows under it (All locks' groups): built again
+                    pairs.append((key, r, restack))
+                elif r is row:
+                    stale.append((key, r))  # its own fields stayed: its ROLE_ROW takes the new dict (children too)
+        self._filling = True
+        self._tree_rows = rows
+        expanded = {key for key, item in self._rows.items() if item.isExpanded()}
+        self._collapsed = {key for key, item in self._rows.items() if not item.isExpanded()}
+        scroll = self._tree.verticalScrollBar().value()
+        current = self._tree.currentItem()
+        current_key = next((k for k, it in self._rows.items() if it is current), None) if current is not None else None
+        cells = self._tree.itemDelegateForColumn(COL_STATUS)
+        refit = not isinstance(cells, _RowDelegate) or bool(self._filter.text().strip()) \
+            or getattr(self, "_open_key", None) is not None
+        for key, row in stale:
+            kept = self._rows[key].data(COL_NAME, ROLE_ROW) or {}
+            for k in self._DERIVED:         # what `_fill_item` wrote from the same fields
+                if k in kept:
+                    row[k] = kept[k]
+            self._rows[key].setData(COL_NAME, ROLE_ROW, row)
+        for key, row, restack in pairs:
+            item = self._rows[key]
+            before = None if refit else self._row_widths(cells, item)
+            self._fill_item(item, row)
+            refit = refit or restack or before != self._row_widths(cells, item)
+            if restack:
+                gone: set[int] = set()
+
+                def walk(it) -> None:
+                    for k in range(it.childCount()):
+                        gone.add(id(it.child(k)))
+                        walk(it.child(k))
+                walk(item)
+                if self._tree._hover is not None and id(self._tree._hover) in gone:
+                    self._tree.forget_hover()
+                self._rows = {k: v for k, v in self._rows.items() if id(v) not in gone}
+                item.takeChildren()
+                item.setExpanded(False)     # as a new item: a stack left empty stays closed
+                ST.add_stack(self, item, row, self._collapsed)
+        for row in rows:   # the folds as a rebuild sets them (an unchanged item keeps its own)
+            key = (row["kind"], row["id"])
+            self._rows[key].setExpanded(key in expanded or row["kind"] == SEL_DEFAULTS and key not in self._collapsed)
+        L.expand_layers(self, self._collapsed)
+        opened = getattr(self, "_open_key", None)
+        self._open_key = None
+        for key, it in self._rows.items():
+            if key[0] == SEL_LOCKS and it.childCount():
+                it.setExpanded(key in expanded or key == opened)
+        ST.expand_stacks(self, self._collapsed, opened)
+        ST.show_target(self, rows)
+        locks = sum(c["kind"] == SEL_LOCKS for r in rows if not r.get("deleted") for c in r.get("children", []))
+        groups = sum(r["kind"] == SEL_GROUP and not r.get("deleted") for r in rows)
+        self._count_label.set_forms(f"{locks} locks, {groups} groups", f"{locks} locks")
+        E.set_counts(self, locks=locks)
+        self._tree_head.fit()
+        self._apply_filter()
+        if current_key in self._rows and self._tree.currentItem() is not self._rows[current_key]:
+            from PySide6.QtCore import QItemSelectionModel
+            self._tree.setCurrentItem(self._rows[current_key], COL_NAME, QItemSelectionModel.SelectionFlag.NoUpdate)
+        self._tree.verticalScrollBar().setValue(scroll)
+        self._filling = False
+        if refit:    # else no width the tree is fitted to changed: both would give what they gave last time
+            self._fit_tree()
+            self._fit_status()
+        return True
+
+    def _row_widths(self, cells, item) -> tuple:
+        """What `_fit_status` / `_fit_tree` read of one row: its status words, count, name, font and cells."""
+        row = item.data(COL_NAME, ROLE_ROW) or {}
+        return (cells.status_width(row), cells.count_width(row), item.text(COL_NAME), item.font(COL_NAME).key(),
+                ST.cells_width(self.z, row) if row.get("kind") in ST.CELL_ROW_KINDS else None, item.isHidden())
+
     def _apply_filter(self) -> None:
         """Hide the rows the filter does not match: a lock by its name or a filter word; a group shows when
         its name or any of its locks matches."""
@@ -3330,9 +3451,25 @@ class GroomingUI(QWidget):
         self._review_label.setToolTip("Filter the tree with new or check to see them")
         self._review.setVisible(bool(parts))
 
+    _FRESH_FLAGS = None     # a new item's flags (what _fill_item starts from on an item it fills again)
+
     def _make_item(self, row: dict, parent: dict | None = None) -> QTreeWidgetItem:
-        z = self.z
         item = QTreeWidgetItem()
+        self._fill_item(item, row, fresh=True)
+        return item
+
+    def _fill_item(self, item: QTreeWidgetItem, row: dict, fresh: bool = False) -> None:
+        """What a row shows, on a new item or (t201 P4) on its own item again: then everything a new item lacks is
+        taken off first, so the item ends as a new one would."""
+        z = self.z
+        if GroomingUI._FRESH_FLAGS is None:
+            GroomingUI._FRESH_FLAGS = QTreeWidgetItem().flags()
+        if not fresh:
+            item.setFlags(GroomingUI._FRESH_FLAGS)
+            for col in (COL_EYE, COL_NAME, COL_STATUS):
+                for role in (Qt.ItemDataRole.ToolTipRole, Qt.ItemDataRole.ForegroundRole,
+                             Qt.ItemDataRole.DecorationRole, ROLE_ICON, ROLE_EYE, ROLE_QUIET):
+                    item.setData(col, role, None)
         kind = row["kind"]
         group_hidden = kind == SEL_GROUP and not row.get("visible", True)
         by_group = bool(row.get("hidden_by_group"))
@@ -3437,7 +3574,6 @@ class GroomingUI(QWidget):
             if by_group:
                 item.setToolTip(COL_NAME, "Hidden by its group")
         self._rows[(kind, row["id"])] = item
-        return item
 
     def set_selection(self, selection: tuple[str, tuple]) -> None:
         kind, ids = selection
