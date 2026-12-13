@@ -2780,3 +2780,14 @@ under section 4 on its own branch and a handoff line in section 10.
 - **2026-12-13, opts eq-base (138, local_3e09216d).** The user started the proposed card: bisect why opts cases
   dropped from 99,927 to 18,378 strands, re-take the eq-base or fix, then a PR.
   Trạng thái: ◐ 138 đang làm.
+- **2026-12-13, opts eq-base PR #150 (138; 0c3d151b + b484978a, tests only), not merged.** The strand drop is
+  intended: b23f5270 (#89, a fresh node gets its first split again: 95,465 -> 21,308) and 6c7a5b27 (#105, whorls
+  tagged by hand: the 40 auto-detected whorl locks lose 2,930). New opts eq-base `tests/t119_w2b/det_base_69fe8c00`;
+  `i3_option_amount_half` used a fixed 3040-strand count (now the lock's own, 667). opts 29 checks 0 FAIL; pytest
+  2818. Open: `--only eq` against det_base_ffeb23c fails on old scenes (lock 20 moves 6.8 cm in helen_edited, t97_p1,
+  t98_p1; lock 25 in t98_q1), untraced; eq must not be re-based on the new snapshot until traced.
+- **2026-12-13, #148 grew (134, the user's asks in 134):** Clump off by default for new grooms and blue-noise strand
+  placement in Section for measured locks (hair_base_17 gap CV 0.62-0.66 -> 0.16-0.19, edge reach 0.943), rebased on
+  69fe8c00, HDA rebuilt, pytest 2820, not pushed. Measured scenes no new fail (Helen outside 0.247, Goat bulge 1.36).
+  Two new fresh fails from Clump off: Helen hair_base_03 tip width 1.53 (limit 1.5; Clump on 1.42), Goat maxseg
+  2.11 cm (limit 2). Waiting on the user's pick.
