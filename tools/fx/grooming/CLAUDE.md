@@ -88,6 +88,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   mesh distances differ from the last split (`_changed_since`: a Width edit higher up reshapes the mesh, which
   the mesh limit reads). `write_data` also marks every lock whose split inputs differ from the data stored on the
   node (`_split_inputs_changed`: Influence, Max reach, any shape edit along the lock, the lead's call 2026-12-06).
+  Measure / Measure again name the locks they measured (`_measure_into`, t205, 2026-12-13): a record gives a lock its
+  card's root oval and moves its mesh, which `_split_inputs_changed` does not see (the record is stored apart); unnamed,
+  the split stayed as before Measure and the next edit anywhere re-split every measured lock (Helen: a 0.5 cm root move
+  of hair_base_10 changed all 61 locks' hair, hair_back_01 3564 -> 2484 points). Any new write of `Lock.measured`
+  must name its locks the same way.
   The inputs of the last splits live only in memory (`_LAST_SPLIT`, and the last `config.SPLIT_HISTORY` by the frozen
   split's `region_token`, t148): the first edit in a session, after more undos than that, or on another scalp is a full split. Detect is a
   full split.
