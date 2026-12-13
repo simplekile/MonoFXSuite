@@ -2060,6 +2060,7 @@ for (int pr = 0; pr < n; pr++) {
 float spread = clamp(chf("../cross_spread"), 0, 1);
 int ou[] = argsort(u0s);
 int ns = max(1, int(rint(sqrt(float(n)))));
+float ps[], pt[]; int keep[]; resize(ps, n); resize(pt, n); resize(keep, n);
 for (int j = 0; j < ns; j++) {
     int k0 = j * n / ns, k1 = (j + 1) * n / ns;
     int ids[]; float xs[], ys[];
@@ -2082,11 +2083,31 @@ for (int j = 0; j < ns; j++) {
         if (m > 1 && r == 0) q = lerp(q, 0.0, edge);
         if (m > 1 && r == m - 1) q = lerp(q, 1.0, edge);
         float rk = q * 2 - 1;
-        setprimattrib(0, "fit_s", px, lerp(clamp(x[px], -1, 1), rk, spread));
-        setprimattrib(0, "fit_t", py, lerp(clamp(y[py], -1, 1), rk, spread));
+        ps[px] = rk; pt[py] = rk;
+        if (m > 1 && (r == 0 || r == m - 1)) keep[px] = 1;
     }
 }
-""".replace("@EM0@", repr(float(config.EDGE_RANK_M[0]))).replace("@EM1@", repr(float(config.EDGE_RANK_M[1])))
+// t202 root order (the user's ask 2026-12-13: strands cross on their way from the root): the strips' (s, t) places are
+// handed out again over the whole lock, in the order of the roots' offset across it: the place with the n-th lowest s,
+// its t with it, goes to the root with the n-th lowest offset; each strip's two edge strands keep theirs. Per strip
+// each strip spread over the whole width, so a strip whose roots lie on one side crossed the others (close pairs that
+// swap sides from the root to 0.3 of the lock: Helen hair_base_03 45 % -> 20 %, hair_back_17 fresh 43 % -> 26 %).
+// The places are the strips' own (each s with its own t): a plain rank over the lock put 2 strands on the edge instead
+// of 2 a strip and paired s and t anew (Goat hair_tail_06 0.709 of its mesh's width, Helen hair_back_17 1.64 its
+// depth), and handing out the edge places too left a stretch's edge to late joiners (hair_tail_06 0.771)
+if (@ORDER@) {
+    int ids[]; float vs[], xs2[];
+    for (int pr = 0; pr < n; pr++) if (!keep[pr]) { append(ids, pr); append(vs, ps[pr]); append(xs2, x[pr]); }
+    int op[] = argsort(vs), ox[] = argsort(xs2);
+    float qs[] = ps, qt[] = pt;
+    for (int r = 0; r < len(ids); r++) { ps[ids[ox[r]]] = qs[ids[op[r]]]; pt[ids[ox[r]]] = qt[ids[op[r]]]; }
+}
+for (int pr = 0; pr < n; pr++) {
+    setprimattrib(0, "fit_s", pr, lerp(clamp(x[pr], -1, 1), ps[pr], spread));
+    setprimattrib(0, "fit_t", pr, lerp(clamp(y[pr], -1, 1), pt[pr], spread));
+}
+""".replace("@EM0@", repr(float(config.EDGE_RANK_M[0]))).replace("@EM1@", repr(float(config.EDGE_RANK_M[1]))) \
+    .replace("@ORDER@", "1" if config.ROOT_ORDER else "0")
 
 # t165 round 3 (the user, 2026-12-09: "Làm vào HDA"): a Loop-measured lock with rails (prim array `rail_d` on its spine,
 # `model.Measured.rails`, and its count `rail_n`; none on any other spine) grows its strands on the card's rails, not
