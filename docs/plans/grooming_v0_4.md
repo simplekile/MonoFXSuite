@@ -2823,7 +2823,7 @@ under section 4 on its own branch and a handoff line in section 10.
   fill_d_high 1.53 -> 1.46 (fail -> pass), outside 0.247 -> 0.193; Goat measured width_mid_off 0.441 -> 0.454 (limit
   0.45, hair_top_12, also main's lowest_inside lock): the one new fail. pytest 2824; accept fx,check only main's 2.
   The user: "Open PR with it".
-  Trạng thái: ◐ PR #151 chờ anh merge.
+  Trạng thái: ✅ #151 fe09afe3.
 - **2026-12-13, #150 merged (ad87845b; the user: "Merge #150").** It was based on 69fe8c00; main also has #148 and
   #149 since, so 138 re-runs opts on ad87845b against det_base_69fe8c00.
   Trạng thái: ✅ #150 ad87845b; ✅ opts lại trên main.
@@ -2835,3 +2835,7 @@ under section 4 on its own branch and a handoff line in section 10.
   No code fix. Use det_base_ad87845b for `--only opts`; the comment in `accept_v03.py` naming det_base_69fe8c00 goes in
   the next grooming PR. Step eq against det_base_ffeb23c still fails on old scenes (lock 20 / 25), untraced: do not
   move eq to a new snapshot until it is.
+- **2026-12-13, #151 merged (fe09afe3; the user: "Merge + reopen").** Test Houdini reopened on fe09afe3 (pid 74348,
+  port 8101): Detect + Measure + Update regions 7.6 s, no errors. 139 (local_9344c343, started by the user) traces the
+  eq failure on old scenes.
+  Trạng thái: ✅ #151 fe09afe3; ◐ 139 tìm lỗi eq.
