@@ -1855,7 +1855,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   deepcopy (~100 ms, both builds; batch 3 candidate). Output: identity to main up to S09, from S10 output 1 P differs by
   ~1e-14 as main does between runs. Stopped: PREVIEW Python sum and once-per-split region cook (need an HDA rebuild,
   which is not stable run to run even from main's build_hda.py). pytest reported 2092 passed against 2810 in batch 1:
-  asked 133 for the full run.
+  asked 133 for the full run. Full run on d246e3d: 2813 passed, 13 skipped, 0 failed (2092 was the `-k grooming` subset).
+  Trạng thái: ◐ #145 chờ anh merge.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
