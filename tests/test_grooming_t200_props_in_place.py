@@ -5,11 +5,21 @@ rebuild shows: the same texts, visibility, enabled state, order, tooltips, place
 
 from __future__ import annotations
 
+import pytest
+
 from test_grooming_controller import app, prefs  # noqa: F401  (pytest fixtures)
 from test_grooming_effects_panel import _panel
 
 from tools.fx.grooming import config
 from tools.fx.grooming.logic import LockInfo
+
+
+@pytest.fixture(autouse=True)
+def _base_clump_on(monkeypatch):
+    """These cases were written on a stack whose base Clump is on; t202 starts a new stack with it off
+    (config.EFFECT_BASE_OFF, test_a_new_stack_starts_with_clump_off)."""
+    monkeypatch.setattr("tools.fx.grooming.config.EFFECT_BASE_OFF", ())
+
 
 
 def _settle(app) -> None:

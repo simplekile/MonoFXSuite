@@ -617,8 +617,10 @@ class Effect:
 
 
 def base_effect(kind: str, legacy: dict | None = None) -> Effect:
+    """A base effect as a new stack has it: on, except the kinds in config.EFFECT_BASE_OFF (Clump, the user's call
+    2026-12-13: it read no better on; the artist turns it on per stack)."""
     return Effect(id=config.EFFECT_BASE_IDS[kind], kind=kind, name=config.EFFECT_LABELS[kind], base=True,
-                  params=default_params(kind, True, legacy))
+                  on=kind not in config.EFFECT_BASE_OFF, params=default_params(kind, True, legacy))
 
 
 def base_stack(legacy: dict | None = None) -> list[Effect]:

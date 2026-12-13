@@ -14,6 +14,14 @@ from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
 from tools.fx.grooming.model import SCHEMA, GroomData, migrate
 
+
+@pytest.fixture(autouse=True)
+def _base_clump_on(monkeypatch):
+    """These cases were written on a stack whose base Clump is on; t202 starts a new stack with it off
+    (config.EFFECT_BASE_OFF, test_a_new_stack_starts_with_clump_off)."""
+    monkeypatch.setattr("tools.fx.grooming.config.EFFECT_BASE_OFF", ())
+
+
 BASE_ORDER = ["section", "clump", "tilt", "length", "frizz"]
 
 # a v0.2b (schema 7) groom: per-lock and per-group clump / length / frizz, a tilted lock, a drawn lock, a density layer
@@ -388,3 +396,11 @@ def test_the_outer_envelope_contains_both_and_is_todays_box_for_every_preset():
     assert fx.area(tall) > fx.area(box)
     with pytest.raises(ValueError):
         fx.outer_envelope(box, fx.box_table(64))
+
+
+def test_a_new_stack_starts_with_clump_off(monkeypatch):
+    """t202 (the user's call, 2026-12-13): a new stack has its base Clump off, every other base effect on."""
+    monkeypatch.undo()                                   # the module fixture's Clump-on stack off: the real config
+    assert config.EFFECT_BASE_OFF == ("clump",)
+    on = {e.kind: e.on for e in fx.base_stack()}
+    assert on == {"section": True, "clump": False, "tilt": True, "length": True, "frizz": True}

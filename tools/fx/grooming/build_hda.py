@@ -3248,6 +3248,48 @@ for (int pr = 0; pr < n; pr++) {
     setprimattrib(0, "fx_sw", pr, fx_strand_w(p, lid, pr, point(0, "P", primpoint(0, pr, 0)), 2, var));
     setprimattrib(0, "fx_len", pr, primarclen(0, pr, 0, 1));
 }
+if (@BLUE@) {
+// t202 (blue noise, the user's ask 2026-12-13): the lock's strands take the places of a sunflower (Vogel) spiral in the
+// unit disc, slot k at rho sqrt((k + 0.5) / n), th k x the golden angle: as even as a blue noise fill (nearest-gap CV
+// 0.07 against 0.6 for the strip ranks below, hair_base_17), its outer slots on the shape's edge. Strands keep their
+// order: by their own radius (fit_s, fit_t) into rings of consecutive slots, round each ring by angle, turned to the
+// slots' angles where they differ least. The rings are scaled so the outermost sits at BLUE_EDGE_RHO all along the lock
+// (sec_rho0 = sec_rho: fx_section's tip fade changes nothing here)
+float rad_all[]; resize(rad_all, n);
+for (int q = 0; q < n; q++) rad_all[q] = sqrt(ss[q] * ss[q] + tt[q] * tt[q]);
+int ordr[] = argsort(rad_all);
+float GA = M_PI * (3.0 - sqrt(5.0));
+float rmax = n > 1 ? sqrt((n - 0.5) / n) : 1.0;
+int NR = max(1, int(rint(sqrt(float(n)) * 0.5)));
+for (int g = 0; g < NR; g++) {
+    int k0 = g * n / NR, k1 = (g + 1) * n / NR, c = k1 - k0;
+    if (c <= 0) continue;
+    int sid[], tk[]; float sa[], ta[];
+    for (int k = k0; k < k1; k++) {
+        int q = ordr[k];
+        append(sid, q); append(sa, atan2(tt[q], ss[q]));
+        float th = k * GA;
+        append(ta, th - 2 * M_PI * floor((th + M_PI) / (2 * M_PI))); append(tk, k);
+    }
+    int os[] = argsort(sa), ot[] = argsort(ta);
+    int best = 0; float bc = 1e30;
+    for (int o = 0; o < c; o++) {
+        float cost = 0;
+        for (int i = 0; i < c; i++) {
+            float d = sa[os[i]] - ta[ot[(i + o) % c]];
+            cost += abs(d - 2 * M_PI * floor((d + M_PI) / (2 * M_PI)));
+        }
+        if (cost < bc) { bc = cost; best = o; }
+    }
+    for (int i = 0; i < c; i++) {
+        int q = sid[os[i]], t = ot[(i + best) % c];
+        float rho = n > 1 ? sqrt((tk[t] + 0.5) / n) / rmax * @BR@ : 0.0;
+        setprimattrib(0, "sec_th", q, ta[t]);
+        setprimattrib(0, "sec_rho", q, min(1.0, rho));
+        setprimattrib(0, "sec_rho0", q, rho);
+    }
+}
+} else {
 int ou[] = argsort(u0s);
 int ns = max(1, int(rint(sqrt(float(n)))));
 for (int j = 0; j < ns; j++) {
@@ -3281,8 +3323,10 @@ for (int j = 0; j < ns; j++) {
         }
     }
 }
+}
 """.replace("@EM0@", repr(float(config.EDGE_RANK_M[0]))).replace("@EM1@", repr(float(config.EDGE_RANK_M[1]))) \
-    .replace("@ER@", repr(float(config.EDGE_RHO)))
+    .replace("@ER@", repr(float(config.EDGE_RHO))).replace("@BR@", repr(float(config.BLUE_EDGE_RHO))) \
+    .replace("@BLUE@", "1" if config.SECTION_BLUE_NOISE else "0")
 
 VEX_FX_SECTION = VEX_FX_LIB + VEX_FX_SECTION_LIB + r"""// Section shape, 2 (S4): each strand point to the same place in the
 // section key's shape at its u along the lock (the area-keeping map, the lock's section box: Q14), blended by its
@@ -3313,6 +3357,9 @@ foreach (float uu; uus) {
     float R[] = keys_at(1, 0, "", uu, asp);
     // t202: the edge push (sec_rho over sec_rho0) eases out towards the tip, as fx_clump_edge's
     float rho = lerp(rho0, rho1, 1 - smooth(@TF0@, @TF1@, uu));
+    // t202 blue noise: the spiral starts at BLUE_ROOT_RHO of its size and grows to it over BLUE_ROOT_FADE of u (on the
+    // edge from the root, Goat measured hair_top_27 read 1.41 its mesh's width at tenth 1, width_bulge limit 1.4)
+    if (@BLUE@) rho *= lerp(@BRR@, 1.0, smooth(@RF0@, @RF1@, uu));
     vector2 q = area_map(R, rho, th);
     float hx = 0.5 * (bx[1] - bx[0]), hy = 0.5 * (bx[3] - bx[2]);
     if (asp > 0) hy = asp * hx;
@@ -3324,7 +3371,9 @@ foreach (float uu; uus) {
 }
 vector Pt = targ[1] + (root - targ[0]) * (1 - smooth(0, ub, us));
 @P = lerp(@P, Pt, w);
-""".replace("@TF0@", repr(float(config.EDGE_TIP_FADE[0]))).replace("@TF1@", repr(float(config.EDGE_TIP_FADE[1])))
+""".replace("@TF0@", repr(float(config.EDGE_TIP_FADE[0]))).replace("@TF1@", repr(float(config.EDGE_TIP_FADE[1]))) \
+    .replace("@BLUE@", "1" if config.SECTION_BLUE_NOISE else "0").replace("@BRR@", repr(float(config.BLUE_ROOT_RHO))) \
+    .replace("@RF0@", repr(float(config.BLUE_ROOT_FADE[0]))).replace("@RF1@", repr(float(config.BLUE_ROOT_FADE[1])))
 
 
 VEX_HAIR_OUT = """// contract attributes on the strands. Clumped per lock, so hairclump's clump numbers restart in

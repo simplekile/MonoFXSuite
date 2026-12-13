@@ -415,7 +415,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   (`spine_points` 24 in older scenes): revert them to the defaults to get this result.
 - Hairclump runs per lock (inside the loop), `clumpid` = `lock_id` going in, so clumps stay in a lock. The lock's clump
   setting drives hairclump's `blend` (per strand `clumpblend`): its tightness alone never switches
-  clumping off (tightness 0 still left 27 % of Helen's mesh bare). Default clump 0.2.
+  clumping off (tightness 0 still left 27 % of Helen's mesh bare). Default clump 0.2. A new stack's base Clump effect is OFF (t202,
+  the user's call 2026-12-13: `config.EFFECT_BASE_OFF`; on hair_base_17 it read no better on); the artist turns it on.
   The frozen split lives on the node's hidden geometry parm `regions` (not a stash SOP: inner nodes of a
   locked HDA cannot be set); Python SOPs inside the HDA call `grooming_adapter.cook_assign` / `cook_frozen_regions`.
 - hairgen's `skinprim` indexes the per-lock region cut inside the loop, which is also hairclump's skin

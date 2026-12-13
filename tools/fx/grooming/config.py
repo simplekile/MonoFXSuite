@@ -509,6 +509,8 @@ EFFECT_BASE_IDS: dict[str, int] = {"tilt": 0, "clump": 1, "length": 2, "frizz": 
 # Color by entry back.
 SHOW_INFLUENCE = False
 EFFECT_BASE_ORDER: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz")   # a new / migrated stack
+# base effects a new stack starts with off (t202, the user's call 2026-12-13: Clump read no better on hair_base_17)
+EFFECT_BASE_OFF: tuple[str, ...] = ("clump",)
 EFFECT_LABELS: dict[str, str] = {"section": "Section shape", "clump": "Clump", "tilt": "Lock tilt",
                                  "length": "Length", "frizz": "Frizz", "curl": "Curl", "kink": "Kink",
                                  "bend": "Bend"}
@@ -616,12 +618,20 @@ CLUMP_EDGE_ROOT_FADE = 0.1             # the restore eases in over this share of
 # fringe lock of 8-15 strands (m 3-4) with every outer strand on the edge read 1.45 x its mesh width by mass. (3, 8) left
 # hair_bang_01 / 11 (22-24 strands) at edge reach 0.87; (2, 6): Helen's lowest 0.905, widest tenth 1.16 (t202).
 EDGE_RANK_M = (2.0, 6.0)
-# t202: Section's outer ring on a measured / drawn lock, as a share of the shape's radius (1.0 put a star's hair outside
-# its made mesh)
+# t202: Section's outer ring on a measured / drawn lock with the strip ranks (SECTION_BLUE_NOISE off), as a share of
+# the shape's radius (1.0 put a star's hair outside its made mesh)
 EDGE_RHO = 0.97
 # t202: both edge pushes (Section's ring scale, fx_clump_edge) ease out over this stretch of u towards the tip: the lock
 # narrows there, and Helen measured hair_back_04 read 0.305 outside its mesh at 0.8-0.9 (limit 0.30)
 EDGE_TIP_FADE = (0.7, 0.85)
+# t202 blue noise (the user's ask 2026-12-13): Section lays a measured / drawn lock's strands on a sunflower (Vogel)
+# spiral, as even as blue noise (hair_base_17: nearest-gap CV 0.62-0.66 -> 0.16-0.19), its outer slots at
+# BLUE_EDGE_RHO of the shape, the same all along the lock. Off: the strip ranks with EDGE_RHO and the tip fade. A spiral
+# eased inwards to 0.92 by the tip left hair_back_05's outer cells bare (bare over even 0.12, limit 0.05)
+SECTION_BLUE_NOISE = True
+BLUE_EDGE_RHO = 1.0
+BLUE_ROOT_RHO = 0.92                   # ... from this share of it by the root (Goat measured width_bulge)
+BLUE_ROOT_FADE = (0.1, 0.2)            # ... to all of it over this stretch of u
 MEASURED_TIP_UNCLUMP = 0.1             # a measured lock's strands leave Hair Clump over its last share (they
                                        # meet at the card's point; clumped they ended 0.2-1.9 cm round it)
 MEASURED_TIP_WIDTH_MIN = 0.02          # the point's width and depth, a share of the last spine station's
