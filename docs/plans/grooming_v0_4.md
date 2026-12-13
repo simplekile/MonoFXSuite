@@ -2863,3 +2863,8 @@ under section 4 on its own branch and a handoff line in section 10.
   crumple (hair_bang_20 134.9 deg f13), the bang swing (f46-120) and the cards' bend at frame 1, and does not keep tube
   length (0.18-1.46 x). P7 unchanged: bangs 3 / 9 cm provisional until a bang anim not made from the cards.
   Trạng thái: P7 mái ○ chờ anim mái thật; ✅ spike 140 d5428611.
+- **2026-12-14, Lock Motion "Modelled mesh" per lock (the user: "làm lựa chọn mesh gốc từng lọn").** Helen's back hair
+  renders strands blended with the modelled card mesh, so those locks must ride the card that renders. 141
+  (local_a2329760) adds a third Lock Motion value: the lock follows its animated modelled piece (v0.2b piece deform)
+  plus W5's root zone; other locks keep the rig mesh; the shot reads both meshes at once. Mockups go to the user before
+  the UI is built. Trạng thái: Mesh gốc từng lọn ◐ 141.
