@@ -1878,7 +1878,10 @@ counted: the production pilot after the release, and any spike that sends a deci
 - **2026-12-13, the user tried As displayed: keep it. PR #146 (8d655b68), not merged.**
 - **2026-12-13, the user: the other locks should dim in As displayed.** Back to 135 on the same branch / PR #146: keep
   `_vex_ghost`'s tint and Alpha at the X-ray level for the locks out of focus (mesh, guide, hair), the edited lock clear;
-  report the cost if the hair needs per-lock packing to dim. Trạng thái: ◐ 135.
+  report the cost if the hair needs per-lock packing to dim. 135 (1b2043b8, doc only): the picked lock is already drawn
+  unpacked and clear and the others stay packed at Alpha 0.15 (focus timings As displayed 6-23 ms, Ghost's first 430-543).
+  But the user saw no dimming: the tint is skipped and 0.15 over a lock's strands reads opaque; sent back to make it
+  visibly dim, proven by a grab. Trạng thái: ◐ 135.
 - **2026-12-13, first root move changes every lock (the user's report in the test Houdini).** Lead's repro (hython,
   helen_fresh copy, sandbox `t204_first_move/`): Detect + Measure, then move hair_base_10's root 0.5 cm twice. Move 1:
   all 61 locks' hair changes, 44 lose 10-30 % of their points (hair_back_01 3564 -> 2484); move 2: only hair_base_10.
