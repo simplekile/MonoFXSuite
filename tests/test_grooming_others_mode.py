@@ -59,20 +59,21 @@ def test_the_view_parms_never_regrow_a_lock() -> None:
     ast.parse(text)
 
 
-def test_as_displayed_leaves_the_others_as_they_are() -> None:
-    """t203: As displayed = no ghost tint, no ghost / outline drawing, and the hair loop sees no focus."""
+def test_as_displayed_keeps_each_display_dimmed() -> None:
+    """t203: As displayed embeds no ghost / outline fragment, so the hair loop gives every lock out of focus the
+    see-through copy of its strands, and the mesh / guide / hair wrangles keep their tint and Alpha (the user's "mờ")."""
     import pathlib
 
     asis = config.OTHERS_MODES.index(config.OTHERS_AS_DISPLAYED)
+    assert asis >= 3
     ghost = build_hda._vex_ghost(2, "i@lock_id", "prim")
-    assert 'chi("../%s") != %d' % (config.OTHERS_PARM, asis) in ghost
+    assert "others_mode" not in ghost and 'chf("../xray_opacity")' in ghost
     src = pathlib.Path(build_hda.__file__).read_text(encoding="utf-8")
     assert 'if(ch("../%s") >= 3, 0, 1)' in src                       # Hidden and As displayed embed nothing
-    assert asis >= 3
     adapter = (pathlib.Path(__file__).resolve().parents[1] / "apps" / "houdini" / "grooming_adapter.py")
     text = adapter.read_text(encoding="utf-8")
     body = text[text.index("def cook_hair_packed"):text.index("def _outline_store")]
-    assert "config.OTHERS_AS_DISPLAYED" in body and "focus = set()" in body
+    assert "focus = set()" not in body and 'others == "Hidden"' in body
 
 
 def test_every_mode_has_a_tip() -> None:

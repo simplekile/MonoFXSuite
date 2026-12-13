@@ -95,8 +95,8 @@ GHOST_MIX = 0.5               # how far the others' colour goes to GHOST_TINT
 # colour, see-through at GHOST_SURFACE_ALPHA (sheet tile 12); Outline = P7 D's coloured wire; Nearby = that wire only
 # for the locks within NEARBY_CM of a lock in focus; Hidden = nothing. The X-ray of the edited lock (`edit_xray`)
 # draws the locks in focus as a wire over everything (the points state's X-ray drawable). As displayed (t203, the
-# user's "test xem", 2026-12-13) = no change for them: each lock keeps its own display (hair, mesh, guide) and colour,
-# as with nothing in focus. Last, so the parm's index of the four before stays.
+# user's "test xem", 2026-12-13, then "mờ đi"): each lock keeps its own display (hair, mesh, guide), dimmed: towards
+# GHOST_TINT and see-through at the X-ray level (`xray_opacity`). Last, so the parm's index of the four before stays.
 OTHERS_MODES: tuple[str, ...] = ("Ghost", "Outline", "Nearby", "Hidden", "As displayed")
 OTHERS_AS_DISPLAYED = "As displayed"
 OTHERS_DEFAULT = "Ghost"

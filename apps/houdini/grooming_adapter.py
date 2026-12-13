@@ -4493,7 +4493,8 @@ def cook_hair_packed(sop) -> None:
     holds one packed fragment a lock by name, the smooth Ghost (`made_ghost_pack`) or P7 D's outline
     (`made_outline_pack`), embedded as it is; Nearby keeps only the locks input 3 names (`made_near`), Hidden none
     (their packed prims stay, empty, so prim numbers keep their locks); a lock with no fragment keeps the
-    see-through copy of its strands. As displayed (t203): every lock is drawn as with nothing in focus."""
+    see-through copy of its strands. As displayed (t203) embeds no fragment: every lock out of focus keeps its own
+    display, its hair as that see-through copy (the X-ray level)."""
     geo = sop.geometry()
     geo.clear()
     lid_attr = geo.addAttrib(hou.attribType.Prim, config.ATTR_LOCK_ID, -1)
@@ -4507,8 +4508,6 @@ def cook_hair_packed(sop) -> None:
     every = strands_all(sop.parent()) or shade
     strands = set(strand_ids(sop.parent()))
     focus = set(focus_ids(sop.parent()))
-    if focus and others_mode(sop.parent()) == config.OTHERS_AS_DISPLAYED:
-        focus = set()                     # the others keep their own drawing: nothing here differs from no focus
     alpha = round(xray_opacity(sop.parent()), 4)
     empty = hou.Geometry().freeze(read_only=True) if strands or every else None
     outlines = _outline_fragments(sop) if focus else {}

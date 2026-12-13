@@ -2162,11 +2162,13 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   "Edited locks in X-ray" = the points state's SimpleDrawable (`_xray_edited`, `setXray`) of the picked locks'
   `made_outline_lines`, white, redrawn on the parm's change. Grabs: sandbox `t164_tip/xray/modes/`.
   **As displayed** (t203, 2026-12-13, for the user to try; last in `config.OTHERS_MODES` so the four before keep
-  their parm index, Ghost stays the default) = the locks out of focus keep their own display and colour, as with
-  nothing in focus: `outline_in_use` embeds nothing (`>= 3`), `_vex_ghost` skips its tint and Alpha while
-  `others_mode` is As displayed (mesh, guide, hair and rig colour wrangles; `cook_mesh_color` reads the channel through
-  `_made_code_plain`), and `cook_hair_packed` treats focus as empty. The X-ray of the edited locks still draws on top.
-  Timings against Ghost: sandbox `t203_as_displayed/out/`.
+  their parm index, Ghost stays the default) = the locks out of focus keep their own display (hair, mesh, guide),
+  dimmed (the user's "mờ đi", same day): towards `GHOST_TINT`, see-through at the X-ray level (`xray_opacity`).
+  `outline_in_use` embeds nothing (`>= 3`), so `cook_hair_packed` gives each lock's hair its see-through copy (made
+  once per colour, kept in the cache: the first pick costs ~20-30 ms, Ghost's ~370-510 ms of made meshes) and
+  `_vex_ghost` dims the mesh and guide as for every mode. The X-ray of the edited locks still draws on top. The
+  viewport then draws every lock's hair (Helen 3.4 M points out of focus, Ghost 24 k): headless cooks are equal,
+  tumbling is not measured. Timings and the Alpha / Cd check: sandbox `t203_as_displayed/out/`.
 - L / B from Select (P5, the user 2026-12-06): suite `config/Hotkeys/` default bindings in `h.pane.gview` run the shelf
   tools `monofx_grooming_draw_lock` / `_paint` -> `grooming_workspace.hotkey`. Keys assigned at runtime with
   `hou.hotkeys.addAssignment` to a shelf tool never fire: ship bindings, never assign or save them. Check: GUI
