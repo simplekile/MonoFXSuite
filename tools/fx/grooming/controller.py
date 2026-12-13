@@ -1068,14 +1068,16 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
     def _drag_strands(self, data: model.GroomData, ids: list[int], key: str, value: float) -> float:
         """Strands the dragged locks have at this tick's value (a density drag changes their count)."""
         total = 0.0
+        origin = None       # t199 OL13: the drag's origin parsed once a tick, not once a lock (20 locks 19.6 -> 1.4 ms)
         for i in ids:
             info = self._infos.get(i)
             if info is None:
                 continue
             n = float(info.strands)
             if key == "density":
-                base = (model.GroomData.from_json(self._drag_origin).resolve(i) if self._drag_origin
-                        else data.resolve(i)).get("density", 0.0)
+                if origin is None:
+                    origin = model.GroomData.from_json(self._drag_origin) if self._drag_origin else data
+                base = origin.resolve(i).get("density", 0.0)
                 n = n * value / base if base > 0 else n
             total += n
         return total
@@ -1118,7 +1120,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         data_name = self._label_target()
         ok = self._edit(f"{UNDO_PREFIX}{SETTING_LABELS[key]} on {data_name}", change)
         if ok:
-            below = self._below(self.data(), key)
+            below = self._below(self._data or self.data(), key)   # t199 OL15: _edit's refresh just read it (no copy)
             keep = (below["groups"] + below["locks"]) if below else []
             note = (f"; {_names(keep)} keep their own (Reset there to follow)" if keep else "")
             self.view.set_message(f"{SETTING_LABELS[key]} = {setting_text(key, value)} on {holder['name']}{note}")
@@ -1474,7 +1476,15 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             text += "; " + logic.floating_text(report.floating)
         if self.data().regions_stale:
             text += "; regions out of date: Update regions"
-        warnings = self._preflight().get("warnings", [])
+        # t199 OL20: _run cleared the loading line; the checks after it take 0.2-0.4 s, under the line too
+        busy = getattr(self.view, "set_busy", None)
+        if busy is not None:
+            busy("Detect locks")
+        try:
+            warnings = self._preflight().get("warnings", [])
+        finally:
+            if busy is not None:
+                busy(None)
         if warnings:
             text += ". Check: " + "; ".join(warnings)
         self.view.set_message(text, error=bool(warnings))
@@ -1778,24 +1788,34 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         if self.node is None:
             return None
         data = self.data()
-        undetected = int(self._preflight().get("undetected", 0))
-        if undetected:
-            # they grow nothing and would be missing from the publish without a word (review t48 P1-1)
-            self.view.set_message(f"Not published: {undetected} piece{'s' if undetected != 1 else ''} of the hair"
-                                  " mesh {} not detected. Detect locks first".format("are" if undetected != 1 else "is"),
-                                  error=True)
-            return None
-        unseen = self._publish_risks(data)
-        warning = self.publish_warning(data)
-        if warning and self._publish_armed != unseen:
-            self._publish_armed = unseen
-            self.view.set_publish_warning(warning)
-            return None
-        if not self.bones_gate(version):   # v0.4 W3: the chains change, the review strip first
-            return None
-        self._publish_armed = None
-        self.view.set_publish_warning("")
-        version = (version or "").strip() or None
+        # t199 OL20: the loading line is armed at the click: the checks before the export take 0.3-0.6 s
+        busy = getattr(self.view, "set_busy", None)
+        if busy is not None:
+            busy("Publish")
+        go = False
+        try:
+            undetected = int(self._preflight().get("undetected", 0))
+            if undetected:
+                # they grow nothing and would be missing from the publish without a word (review t48 P1-1)
+                self.view.set_message(f"Not published: {undetected} piece{'s' if undetected != 1 else ''} of the hair"
+                                      " mesh {} not detected. Detect locks first".format("are" if undetected != 1 else "is"),
+                                      error=True)
+                return None
+            unseen = self._publish_risks(data)
+            warning = self.publish_warning(data)
+            if warning and self._publish_armed != unseen:
+                self._publish_armed = unseen
+                self.view.set_publish_warning(warning)
+                return None
+            if not self.bones_gate(version):   # v0.4 W3: the chains change, the review strip first
+                return None
+            self._publish_armed = None
+            self.view.set_publish_warning("")
+            version = (version or "").strip() or None
+            go = True
+        finally:
+            if busy is not None and not go:
+                busy(None)      # stopped before the export: no loading line
         result = self._run("Publish", lambda: self.adapter.publish(self.node, version))
         if result is None:
             return None

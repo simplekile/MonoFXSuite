@@ -136,11 +136,16 @@ _KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "whorl_
                                                             # only for a lock of oval_only 1 (cook_lock_keys)
                      "mesh_piece",                          # v0.4 W1: a measured lock's piece, read by no step
                                                             # of the loop (-1 with input 1 unwired)
+                     "measured", "rail_d", "rail_n",        # t200 OL21: in the key only for a lock with a record
+                                                            # (cook_lock_keys)
                      *grooming_fx.KEY_SKIP_ATTRIBS}         # v0.3: the stack reaches the key as `fx_key`
 # Spine point attributes left out of a lock's key: B7''s width / thickness factors (edit_section) follow from the
 # prim arrays above, which are in the key when not empty; the factors exist on every spine once one lock has some,
 # and reading them would recook every lock the first time a handle gets a width
 _KEY_SKIP_POINT_ATTRIBS = {config.ATTR_EDIT_WF, config.ATTR_EDIT_TF}
+# t200 OL21: a measured lock's section centre (inject_measured): on every spine once one lock is measured, 0 (-0 on a
+# flipped root) where a lock has no record; in a lock's key only when not all 0, with its prim record (cook_lock_keys)
+_KEY_MEASURED_POINT_ATTRIBS = ("meas_cx", "meas_cy")
 # t169 round 2: what the loop's automatic-root steps read of a lock (the For-Each's begin prim and its points), the
 # whole of a lock's `auto_key` beside the node's parms, its region, its mesh piece, its factor, capture and drag:
 # region_cut, region_frame, region_join, region_start, region_density, hairgen (its expressions) and root_pick
@@ -1295,7 +1300,7 @@ def _split_inputs_changed(node, data: model.GroomData) -> set[int]:
     if parm is None or not parm.eval():
         return set()
     try:
-        before = grooming_store.read(node)
+        before = view_data(node)    # t199 OL2: read only, no copy (read(node), legacy None, missed the kept groom)
     except Exception:    # an unreadable older store: the edit's own marks decide
         return set()
     a, b = _split_fingerprints(before), _split_fingerprints(data)
@@ -1337,23 +1342,7 @@ def lock_infos(node) -> list[LockInfo]:
     an edited lock's length is the edited one), and a drawn lock is read from SPINES (it has no measured spine)."""
     geo = _cooked(node, NODE_SPINES_LOCKS)
     after = _cooked(node, NODE_SPINES)
-    scalp = _cooked(node, NODE_SCALP_REGIONS)
-    area: dict[int, float] = {}   # a shared prim counts 1/share for each of its owners
-    floating: dict[int, float] = {}   # skin under floating mesh, weighted by the falloff (region_join far_w)
-    if scalp.findPrimAttrib(ATTR_LOCK_OWNERS) and scalp.findPrimAttrib("area_cm2"):
-        # bulk reads: one attribValue call per scalp prim (24k on Helen) cost 2 s on every panel refresh
-        owners = scalp.primIntListAttribValues(ATTR_LOCK_OWNERS)
-        areas = scalp.primFloatAttribValues("area_cm2")
-        dists = scalp.primFloatListAttribValues(ATTR_OWNER_DIST) if scalp.findPrimAttrib(ATTR_OWNER_DIST) else None
-        unit = float(node.evalParm("unit_cm"))
-        far = float(node.evalParm("root_far_cm")) if node.parm("root_far_cm") is not None else config.ROOT_FAR_CM
-        for k, (own, a) in enumerate(zip(owners, areas)):
-            for j, lid in enumerate(own):
-                area[lid] = area.get(lid, 0.0) + a / len(own)
-                if dists is not None and j < len(dists[k]) and dists[k][j] >= 0 and far > 0:
-                    w = logic.falloff(dists[k][j] * unit, far, config.ROOT_FAR_SOFT)
-                    if w > 0:
-                        floating[lid] = floating.get(lid, 0.0) + w * a / len(own)
+    scalp, area, floating = _region_areas(node)
     infos = []
     rows: dict[int, dict] = {}
     # v0.2b: the root and length after the edit, and the drawn locks (in SPINES only)
@@ -1420,6 +1409,78 @@ def lock_infos(node) -> list[LockInfo]:
     return sorted(infos, key=lambda i: i.id)
 
 
+# t199 P2: lock_infos' region-area pass, kept per node (session id -> (key, area, floating)) while what it reads is
+# the same: 29 of lock_infos' 43 ms on Helen, paid on every panel refresh that reads it. The last few nodes only.
+_REGION_AREAS: dict = {}
+_REGION_AREAS_KEEP = 8
+
+
+def _region_area_key(node):
+    """What `_region_areas` reads, named by what makes it; None (nothing kept, the pass runs every time): no split, or a
+    part not readable. Never SCALP_REGIONS' own cook: region_prims reads density from SPINES, so it cooks again on
+    every edit. With a split, region_prims (VEX_REGION_PRIMS) gives each prim the owners and owner_dist of the
+    frozen_regions point nearest its centre (a split without owner_dist leaves the fine scalp's own prim value) and
+    its area from SCALP_FINE x unit_cm^2; mask_read and fx_read only add attributes. So: frozen_regions' and
+    SCALP_FINE's cooks (session id and cook count: an older rule's split has no token, Fit to the new scalp moves the
+    points under the same one), the split's token, SCALP_FINE's P and topology data ids, unit_cm, root_far_cm and the
+    falloff. Without a split each prim's owner is the nearest spine root, which no key here names."""
+    try:
+        frozen = node.node("frozen_regions")
+        fine = node.node(NODE_SCALP_FINE)
+        if frozen is None or fine is None or not frozen.geometry().intrinsicValue("pointcount"):
+            return None
+        g = fine.geometry()
+        parm = node.parm(PARM_REGIONS)
+        return (node.sessionId(), frozen.sessionId(), frozen.cookCount(), fine.sessionId(), fine.cookCount(),
+                _region_token(parm.evalAsGeometry() if parm is not None else None),
+                tuple(g.findPointAttrib("P").dataId().vexAttribDataId()), tuple(g.topologyDataId().vexAttribDataId()),
+                *_unit_far(node), config.ROOT_FAR_SOFT, logic.falloff)
+    except Exception:       # an older build or Houdini: the pass runs every time, as before
+        return None
+
+
+def _unit_far(node) -> tuple[float, float]:
+    """unit_cm and root_far_cm (config.ROOT_FAR_CM on a node built before the parm), as the region-area pass reads."""
+    unit = float(node.evalParm("unit_cm"))
+    far = float(node.evalParm("root_far_cm")) if node.parm("root_far_cm") is not None else config.ROOT_FAR_CM
+    return unit, far
+
+
+def _region_areas(node):
+    """lock_infos' region-area pass: SCALP_REGIONS cooked (returned, lock_infos reads it again), and per lock its skin
+    in cm2 and its skin under floating mesh. Kept per node while `_region_area_key` is the same before SCALP_REGIONS
+    cooks, after it and after the reads: Houdini handles Qt events mid-cook, so a parm written meanwhile makes it
+    read the prims as before and keep nothing. The caller only reads the dicts and works out strands (density x area)
+    on every call."""
+    held = _region_area_key(node)
+    scalp = _cooked(node, NODE_SCALP_REGIONS)
+    area: dict[int, float] = {}   # a shared prim counts 1/share for each of its owners
+    floating: dict[int, float] = {}   # skin under floating mesh, weighted by the falloff (region_join far_w)
+    if scalp.findPrimAttrib(ATTR_LOCK_OWNERS) and scalp.findPrimAttrib("area_cm2"):
+        key = held if held is not None and _region_area_key(node) == held else None
+        kept = _REGION_AREAS.get(node.sessionId()) if key is not None else None
+        if kept is not None and kept[0] == key:
+            return scalp, kept[1], kept[2]
+        # bulk reads: one attribValue call per scalp prim (24k on Helen) cost 2 s on every panel refresh
+        owners = scalp.primIntListAttribValues(ATTR_LOCK_OWNERS)
+        areas = scalp.primFloatAttribValues("area_cm2")
+        dists = scalp.primFloatListAttribValues(ATTR_OWNER_DIST) if scalp.findPrimAttrib(ATTR_OWNER_DIST) else None
+        unit, far = _unit_far(node)
+        for k, (own, a) in enumerate(zip(owners, areas)):
+            for j, lid in enumerate(own):
+                area[lid] = area.get(lid, 0.0) + a / len(own)
+                if dists is not None and j < len(dists[k]) and dists[k][j] >= 0 and far > 0:
+                    w = logic.falloff(dists[k][j] * unit, far, config.ROOT_FAR_SOFT)
+                    if w > 0:
+                        floating[lid] = floating.get(lid, 0.0) + w * a / len(own)
+        if key is not None and _region_area_key(node) == key:
+            _REGION_AREAS.pop(node.sessionId(), None)
+            _REGION_AREAS[node.sessionId()] = (key, area, floating)
+            while len(_REGION_AREAS) > _REGION_AREAS_KEEP:
+                del _REGION_AREAS[next(iter(_REGION_AREAS))]
+    return scalp, area, floating
+
+
 def _spine_point_values(g) -> list[tuple[list, list, list]]:
     """Per prim of a spine geometry: its points' lock width, thickness and twist in vertex order (what
     prim.points() and floatAttribValue give, read in bulk); 0.0 where an attribute is missing."""
@@ -1483,18 +1544,26 @@ def _stored_crumb_ids(geo, flags: Sequence[bool], data: model.GroomData) -> list
 
 def _winding(node, assign_geo, unit_cm: float) -> list[tuple[str, float, float]]:
     """(lock name, spine cm, spine length / mesh bbox diagonal) of the locks whose spine winds (`logic.winds`)."""
+    import numpy as np
     pieces = node.node("pieces")
     if pieces is None:
         return []
     mesh = pieces.geometry()
-    of_point = mesh.pointIntAttribValues("piece")
-    at = mesh.pointFloatAttribValues("P")
+    # t199 OL19: each piece's box in bulk (a loop over every point took 150 ms on Helen), as that loop's min / max
+    # kept it: a NaN counts only on the piece's first point. Read as 64-bit, the values the per-point reads gave
+    of_point = np.frombuffer(mesh.pointIntAttribValuesAsString("piece", int_type=hou.numericData.Int64), np.int64)
+    at = np.frombuffer(mesh.pointFloatAttribValuesAsString("P", float_type=hou.numericData.Float64), np.float64)
     lo: dict[int, list[float]] = {}
     hi: dict[int, list[float]] = {}
-    for i, k in enumerate(of_point):
-        p = at[3 * i:3 * i + 3]
-        lo[k] = [min(a, b) for a, b in zip(lo.get(k, p), p)]
-        hi[k] = [max(a, b) for a, b in zip(hi.get(k, p), p)]
+    if len(of_point):
+        order = np.argsort(of_point, kind="stable")
+        ks, P = of_point[order], at.reshape(-1, 3)[order]
+        cut = np.flatnonzero(np.r_[True, ks[1:] != ks[:-1]])
+        nan0 = np.isnan(P[cut])
+        mins = np.where(nan0, np.nan, np.fmin.reduceat(P, cut, axis=0))
+        maxs = np.where(nan0, np.nan, np.fmax.reduceat(P, cut, axis=0))
+        for k, a, b in zip(ks[cut].tolist(), mins.tolist(), maxs.tolist()):
+            lo[k], hi[k] = a, b
     spines = _cooked(node, NODE_SPINES_RAW)
     names = {i: n for i, n in zip(_prim_values(assign_geo, "piece", "i"), _prim_values(assign_geo, "name", "s"))}
     out = []
@@ -2928,7 +2997,9 @@ def measure_records(node, lock_ids: Iterable[int] | None = None,
     unit = float(node.evalParm("unit_cm")) if node.parm("unit_cm") is not None else 100.0
     n_samples = int(node.evalParm("measure_samples")) if node.parm("measure_samples") is not None else 0
     edges = _piece_edges(dg, DP, dpc)          # t164: the card's own cuts at the stations near its tip
-    faces = _piece_faces(dg, dpc) if method == config.MEASURE_LOOP else {}
+    # t199 OL16: the face lists of the measured locks' pieces only (every piece's took 0.36 s on Helen)
+    wanted = None if want is None else {int(pc) for lid, pc in zip(ids, pieces) if lid >= 0 and lid in want}
+    faces = _piece_faces(dg, dpc, wanted) if method == config.MEASURE_LOOP else {}
     dist = np.asarray(dg.pointFloatAttribValues("dist"), dtype=float) if faces and dg.findPointAttrib("dist") else None
     round_section = float(node.evalParm("round_section")) if node.parm("round_section") is not None else 0.15
     today = _dt.date.today().isoformat()
@@ -3008,9 +3079,9 @@ def measure_records(node, lock_ids: Iterable[int] | None = None,
     return out
 
 
-def _piece_faces(geo, piece_of_point) -> dict:
+def _piece_faces(geo, piece_of_point, only=None) -> dict:
     """t165: {piece: (its points' numbers, its faces as lists of indices into them)} of the hair mesh as modelled
-    (`dist_from_root`), read in bulk (`grooming_masks._vertex_tables`)."""
+    (`dist_from_root`), read in bulk (`grooming_masks._vertex_tables`); `only`: these pieces' (None: every one)."""
     import numpy as np
     from apps.houdini import grooming_masks
     if not geo.intrinsicValue("primitivecount"):
@@ -3023,6 +3094,8 @@ def _piece_faces(geo, piece_of_point) -> dict:
     pcs = np.asarray(piece_of_point)[first]
     out: dict = {}
     for pc in np.unique(pcs):
+        if only is not None and int(pc) not in only:
+            continue
         prs = np.flatnonzero(pcs == pc)
         pts = np.unique(np.concatenate([vpt[cut[r]:cut[r + 1]] for r in prs]))
         index = {int(p): j for j, p in enumerate(pts)}
@@ -3595,10 +3668,13 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     shared = lock_key([CACHE_NET_VERSION, _definition_stamp(top), _key_parms(top)])
 
     pattrs = [a for a in geo.pointAttribs() if a.dataType() == hou.attribData.Float
-              and a.name() not in _KEY_SKIP_POINT_ATTRIBS]
+              and a.name() not in _KEY_SKIP_POINT_ATTRIBS and a.name() not in _KEY_MEASURED_POINT_ATTRIBS]
     parrays = [np.frombuffer(geo.pointFloatAttribValuesAsString(a.name()), dtype=np.float32).reshape(-1, a.size())
                for a in pattrs]
     auto_parrays = [arr for a, arr in zip(pattrs, parrays) if a.name() in AUTO_POINT_ATTRIBS]
+    meas_arrays = [(a.name(), np.frombuffer(geo.pointFloatAttribValuesAsString(a.name()), dtype=np.float32)
+                    .reshape(-1, a.size())) for a in geo.pointAttribs()
+                   if a.dataType() == hou.attribData.Float and a.name() in _KEY_MEASURED_POINT_ATTRIBS]
     rattrs = sorted((a for a in geo.primAttribs() if a.name() not in _KEY_SKIP_ATTRIBS), key=lambda a: a.name())
     n_prims = geo.intrinsicValue("primitivecount")
     columns = []                    # per attribute its values by prim, read in one call
@@ -3622,7 +3698,7 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     # t169 round 2: the automatic roots' own columns (AUTO_PRIM_ATTRIBS), read whatever the skip list says
     auto_columns = []
     for name in AUTO_PRIM_ATTRIBS:
-        at = geo.findPrimAttrib(name)
+        at = geo.findPrimAttrib(name) if name != ATTR_MEASURED else None    # t200 OL21: per row, below
         if at is not None:
             auto_columns.append((name, [prim.attribValue(at) for prim in geo.iterPrims()]
                                  if at.isArrayType() or at.size() > 1 else
@@ -3634,6 +3710,14 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
 
     def column(name, default):
         return list(geo.primIntAttribValues(name)) if geo.findPrimAttrib(name) is not None else [default] * n_prims
+
+    # t200 OL21: a lock's measured record (prim `measured`, its rails `rail_d` / `rail_n`, its points' meas_cx /
+    # meas_cy) is in its key only when it has one, as take_ex below: the first Measure adds the attributes to every
+    # spine, 0 / empty where a lock has none, which the loop reads as no attribute (`prim()` 0, `rail_d` only under
+    # rail_n > 0, the section box moved by 0), so the other locks keep their hair
+    meas, rail_n = column(ATTR_MEASURED, 0), column(ATTR_RAIL_N, 0)
+    rails = ([np.asarray(r, np.float64).tobytes() for r in geo.primFloatListAttribValues(ATTR_RAILS)]
+             if geo.findPrimAttrib(ATTR_RAILS) is not None else [b""] * n_prims)
 
     # the tilt (an array a prim) is in a lock's key only when it has one: an untilted lock's key stays what it was
     # before the attribute existed (no recook of the groom for a new, empty attribute)
@@ -3728,6 +3812,9 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
             parts.append((config.ATTR_EDIT_TILT, tilts[row]))
         if take_ex[row]:
             parts.append(("take_ex", take_ex[row]))
+        if meas[row] or rail_n[row] or rails[row] or any(arr[idx].any() for _n, arr in meas_arrays):
+            parts.append((ATTR_MEASURED, lock_key([meas[row], rail_n[row], rails[row]]
+                                                  + [x for n, arr in meas_arrays for x in (n, arr[idx].tobytes())])))
         if ovals[row]:
             parts.append(("oval_only", 1, tuple((name, values[row]) for name, values in oval_cols)))
         for name, values in sections:
@@ -3741,6 +3828,8 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
         aparts.append(rk.get(lid, ()))
         aparts.append(tuple(sk[piece * 9:piece * 9 + 9]) if piece >= 0 else ())
         aparts.extend((f, cap, int(drag)))
+        if meas[row]:       # t200 OL21: as in the lock's key, only a measured lock's
+            aparts.append((ATTR_MEASURED, meas[row]))
         if ovals[row]:
             aparts.append(("oval_only", 1, tuple((name, values[row]) for name, values in auto_ovals)))
         akey = lock_key(aparts)
@@ -4940,6 +5029,28 @@ def _made_columns(g, names, kind: str) -> list:
     return out
 
 
+# t200 OL5 (t199 P38): attributes that appear on every spine the first time one lock needs them, at a default the made
+# mesh's VEX reads as it reads no attribute: edit_wf / edit_tf (edit_section adds both, 1 on a lock without a Width or
+# Depth handle; read only as `hw ? point(1, "edit_wf", p) : 1.0`) and edit_share (cook_assign, [] on a lock with even
+# handles; read only as `prim(1, "edit_share", pr)`, [] when missing; input 2's never). Their existence is left out of
+# made_shared_key and a lock's values out of made_lock_keys while they are that default, so the scene's first Width /
+# Depth handle or uneven handle builds the made mesh of the locks it changed, not of every lock
+_MADE_ONE_F32 = b"\x00\x00\x80\x3f"         # float32 1.0, as pointFloatAttribValuesAsString gives it
+
+
+def _made_quiet(g) -> set:
+    """(kind, name) of the t200 OL5 attributes `g` has in the form the VEX reads (edit_wf and edit_tf both, floats)."""
+    out = set()
+    fs = [g.findPointAttrib(n) for n in (config.ATTR_EDIT_WF, config.ATTR_EDIT_TF)]
+    if all(a is not None and a.dataType() == hou.attribData.Float and a.size() == 1 and not a.isArrayType()
+           for a in fs):
+        out |= {("pt", config.ATTR_EDIT_WF), ("pt", config.ATTR_EDIT_TF)}
+    sh = g.findPrimAttrib(config.ATTR_EDIT_SHARE)
+    if sh is not None and sh.isArrayType() and sh.dataType() == hou.attribData.Float:
+        out.add(("pr", config.ATTR_EDIT_SHARE))
+    return out
+
+
 def made_lock_keys(spines, fx, names, shared: str) -> tuple:
     """(per spine prim its key, the prims' lock ids) for the made mesh: what VEX_DRAWN_CARDS reads of that lock only,
     the spine prim's attributes, its points', the effects stack's prim of its lock id, on top of `shared` (the code,
@@ -4956,22 +5067,29 @@ def made_lock_keys(spines, fx, names, shared: str) -> tuple:
     pts = np.split(vpoint[order], np.cumsum(np.bincount(vprim, minlength=n_prims))[:-1])
     pr_cols = _made_columns(spines, names, "pr")
     pt_cols = _made_columns(spines, names, "pt")
+    quiet, fx_quiet = _made_quiet(spines), set()      # t200 OL5: their defaults hash as no attribute
+    one = np.frombuffer(_MADE_ONE_F32, np.uint8)
     fx_row: dict = {}
     fx_cols: list = []
     if fx is not None and fx.findPrimAttrib(config.ATTR_LOCK_ID) is not None:
         for i, l in enumerate(np.frombuffer(fx.primIntAttribValuesAsString(config.ATTR_LOCK_ID), np.int32)):
             fx_row.setdefault(int(l), i)
         fx_cols = _made_columns(fx, names, "pr")
+        fx_quiet = _made_quiet(fx)
     keys = []
     for row in range(n_prims):
         h = hashlib.sha1(shared.encode())
         for n, vals in pr_cols:
-            h.update(n.encode())
             v = vals[row]
+            if ("pr", n) in quiet and v == b"":
+                continue
+            h.update(n.encode())
             h.update(v if isinstance(v, bytes) else v.tobytes())
         idx = pts[row]
         h.update(b"|pt%d|" % len(idx))
         for n, vals in pt_cols:
+            if ("pt", n) in quiet and (vals[idx] == one).all():
+                continue
             h.update(n.encode())
             if isinstance(vals, list):
                 for i in idx:
@@ -4982,8 +5100,10 @@ def made_lock_keys(spines, fx, names, shared: str) -> tuple:
         h.update(b"|fx|" if f is not None else b"|no fx|")
         if f is not None:
             for n, vals in fx_cols:
-                h.update(n.encode())
                 v = vals[f]
+                if ("pr", n) in fx_quiet and v == b"":
+                    continue
+                h.update(n.encode())
                 h.update(v if isinstance(v, bytes) else v.tobytes())
         keys.append(h.hexdigest())
     return keys, [int(x) for x in lids]
@@ -4997,8 +5117,11 @@ def made_shared_key(top, code: str, spines, fx, names) -> str:
         h.update(b"|in%d|" % i)
         if g is None:
             continue
+        quiet = _made_quiet(g)          # t200 OL5: hashed as missing (made_lock_keys hashes a lock's when not default)
         for kind, attribs in (("pt", g.pointAttribs()), ("pr", g.primAttribs()), ("dt", g.globalAttribs())):
             for a in sorted(attribs, key=lambda x: x.name()):
+                if (kind, a.name()) in quiet:
+                    continue
                 h.update(f"{kind}:{a.name()}:{a.dataType()}:{a.size()}:{a.isArrayType()};".encode())
                 if kind == "dt" and a.name() in names:
                     h.update(_attrib_bytes(g, kind, a))
@@ -5441,7 +5564,7 @@ def lock_handles(node, lock_ids: Sequence[int] | None = None) -> dict[int, dict]
     (radians, one a handle of `count`: `logic.lock_tilts`, zeros when the lock has none; positive turns the width axis
     towards the thickness axis about the spine's tangent, root -> tip), `tilted`."""
     import numpy as np
-    data = read_data(node)
+    data = view_data(node)      # t199 OL4: read only, no copy
     unit = _unit(node)
     measured = _spine_rows(_cooked(node, NODE_SPINES_MEASURED))
     after = _spine_rows(_cooked(node, NODE_SPINES))

@@ -409,13 +409,21 @@ class SpineMixin:
 
     def _on_state_write(self, node: Any = None, result: Any = None) -> None:
         """The state wrote the node (a drag's release, a draw): cook in the panel's loading line; a draw's result
-        names the locks that gave skin (Properties' Skin from)."""
+        names the locks that gave skin (Properties' Skin from). t199 P3: the panel's poll then runs as soon as the
+        state's handler has returned (`poll_soon`: the timer's own poll), not up to SELECTION_POLL_MS later; a record
+        change alone still waits for the timer (`_on_tool_record`)."""
         if isinstance(result, dict) and result.get("id") is not None and result.get("gave"):
             self.skin_from[int(result["id"])] = list(result["gave"])
         if isinstance(result, dict) and ("deleted" in result or "excluded" in result) and result.get("message"):
             self.view.set_message(str(result["message"]))   # t145: Del in the viewport says what went, on the panel too
         with self._busy("Lock shape"):
             pass
+        soon = getattr(self.view, "poll_soon", None)
+        if callable(soon):
+            try:
+                soon()
+            except Exception:       # the timer's poll still comes; the state's write must go on
+                pass
 
     def tool_now(self) -> str:
         return TOOL_PAINT if getattr(self, "paint_layer_id", None) is not None else self.tool

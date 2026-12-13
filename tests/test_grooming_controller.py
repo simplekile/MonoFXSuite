@@ -569,6 +569,56 @@ def test_a_change_and_its_cook_show_the_loading_line(env) -> None:
     assert seen[seen.index("Isolate") + 1] == "cook" and seen[-1] is None
 
 
+def test_publish_shows_the_loading_line_from_the_click(env) -> None:
+    """t199 OL20: Publish arms the loading line before its checks (preflight, the warnings, the bones strip: 0.3-0.6 s
+    before the export); a click that stops at a check clears it, and so does a check that raises."""
+    adapter, view, c = env
+    c.confirm_all()
+    seen = []
+    view.set_busy = lambda what: seen.append(what)
+    adapter.cook_display = lambda node: seen.append("cook")
+    adapter.preflight = lambda node: seen.append("preflight") or {}
+    assert c.publish("v008") is not None
+    assert seen == ["Publish", "preflight", "Publish", "cook", None]
+    adapter.rig_review = lambda node: {"changed": True, "new": [(3, "back_01")]}
+    del seen[:]
+    assert c.publish("v009") is None                           # the bones strip first
+    assert seen == ["Publish", "preflight", None]
+    assert c.publish("v009") is not None and seen[-5:] == ["Publish", "preflight", "Publish", "cook", None]
+    del adapter.rig_review
+    c.set_visible(ctl.SEL_LOCKS, [3], False)
+    del seen[:]
+    assert c.publish("v010") is None and "hidden" in view.publish_warning   # the first click only warns
+    assert seen == ["Publish", "preflight", None]
+    adapter.preflight = lambda node: seen.append("preflight") or {"undetected": 2}
+    del seen[:]
+    assert c.publish("v010") is None and "2 pieces" in view.messages[-1][0]
+    assert seen == ["Publish", "preflight", None]
+    adapter.preflight = lambda node: seen.append("preflight") or {}
+
+    def broken(data):
+        raise RuntimeError("a check failed")
+
+    c.publish_warning = broken
+    del seen[:]
+    with pytest.raises(RuntimeError):
+        c.publish("v010")
+    assert seen == ["Publish", "preflight", None]
+
+
+def test_detect_keeps_the_loading_line_over_its_checks(env) -> None:
+    """t199 OL20: Detect's checks after the cook (preflight, 0.2-0.4 s) run under the loading line too."""
+    adapter, view, c = env
+    seen = []
+    view.set_busy = lambda what: seen.append(what)
+    adapter.cook_display = lambda node: seen.append("cook")
+    adapter.preflight = lambda node: seen.append("preflight") or {"warnings": ["the scalp is 3 cm across"]}
+    adapter.report = DetectReport(matches=[Match(0, 1, "ok")])
+    assert c.detect() is not None
+    assert seen == ["Detect locks", "cook", None, "Detect locks", "preflight", None]
+    assert view.messages[-1][1] and "Check: the scalp is 3 cm across" in view.messages[-1][0]
+
+
 def test_isolate_selects_the_same_locks_again(env) -> None:
     """Isolating changes the output's prim numbers: the viewport selection follows the locks."""
     adapter, view, c = env
@@ -801,6 +851,27 @@ def test_a_drag_shows_the_real_strand_count_up_to_the_budget(env, monkeypatch) -
     c.select_locks([1])
     c.preview_value("density", 300.0)              # density 150 -> 300 doubles its strands: 2000
     assert adapter.drag_factor < 1.0
+
+
+def test_a_density_drag_parses_its_origin_once_a_tick(env, monkeypatch) -> None:
+    """t199 OL13: a density tick's strands scale each lock by its density before the drag; that data is parsed once a
+    tick, not once a lock (20 locks: 19.6 -> 1.4 ms), and not at all for another setting."""
+    adapter, view, c = env
+    data = c.data()                                # the tick's data: every lock at the slider's 300
+    for lk in data.locks:
+        lk.overrides["density"] = 300.0
+    origin = c.data()                              # before the drag: back_01 100, back_02 200
+    origin.lock(3).overrides["density"] = 100.0
+    origin.lock(4).overrides["density"] = 200.0
+    c._drag_origin = origin.to_json()
+    parsed = []
+    real = GroomData.from_json.__func__
+    monkeypatch.setattr(GroomData, "from_json", classmethod(lambda cls, *a, **k: parsed.append(1) or real(cls, *a, **k)))
+    assert c._drag_strands(data, [3, 4], "density", 300.0) == 1000 * 300 / 100 + 1000 * 300 / 200
+    assert len(parsed) == 1
+    assert c._drag_strands(data, [1, 2, 3, 4], "clump", 0.5) == 4000 and len(parsed) == 1
+    c._drag_origin = None                          # no drag origin: the data's own density
+    assert c._drag_strands(data, [3, 4], "density", 300.0) == 2000 and len(parsed) == 1
 
 
 def test_drag_factor_snaps_to_steps() -> None:
@@ -1262,6 +1333,20 @@ def test_parent_levels_say_whether_the_levels_below_follow(env) -> None:
     assert {r["key"]: r for r in view.props["settings"]}["clump"]["below"]["locks"] == []
     c.select_locks([1])
     assert view.props["settings"][0]["below"] is None                 # nothing below a lock
+
+
+def test_a_parent_edit_names_the_levels_below_from_the_data_just_shown(env, monkeypatch) -> None:
+    """t199 OL15: the edit's message reads the levels below from the data its refresh just read (no other copy)."""
+    adapter, view, c = env
+    seen = []
+    real = c._below
+    monkeypatch.setattr(c, "_below", lambda data, key: seen.append(data) or real(data, key))
+    c.select(ctl.SEL_DEFAULTS)
+    c.set_value("clump", 0.4)
+    assert seen[-1] is c._data and "fringe_02 keep their own" in view.messages[-1][0]
+    c.select_group("fringe")
+    c.set_value("clump", 0.5)
+    assert seen[-1] is c._data and "fringe_02 keep their own" in view.messages[-1][0]
 
 
 def test_alt_click_on_an_eye_shows_only_that_and_again_puts_the_eyes_back(env) -> None:

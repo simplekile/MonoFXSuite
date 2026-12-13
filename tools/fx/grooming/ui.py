@@ -1037,7 +1037,7 @@ class _RowDelegate(QStyledItemDelegate):
         r = option.rect.adjusted(z.px(4), 0, -z.px(6), 0)
         icon = index.data(Qt.ItemDataRole.DecorationRole)
         size = self._tree.iconSize().width()
-        row = index.data(ROLE_ROW) or {}
+        row = self._tree._state(index)[0] or {}   # t200 P4: the ROLE_ROW drawRow read
         if row.get("kind") in ST.CELL_ROW_KINDS:   # A5: the row's Skin and Guide cells instead of its icon
             r.setLeft(ST.paint_cells(self._tree, painter, option.rect, index, row))
             icon = None
@@ -1111,7 +1111,7 @@ class _RowDelegate(QStyledItemDelegate):
     def _status(self, painter: QPainter, r: QRect, index) -> None:
         """Status: ● edited (neutral), "check match" / "new" in their status colours, the row's own display mode
         in grey, a layer's numbers. Plain text, no chips: they looked like buttons."""
-        row = index.siblingAtColumn(COL_NAME).data(ROLE_ROW) or {}
+        row = self._tree._state(index)[0] or {}   # t200 P4: the ROLE_ROW drawRow read
         z = self._tree.z
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setFont(z.font("small"))
@@ -1252,6 +1252,11 @@ class _WrapRow(QWidget):
         self._place(cols)
         super().resizeEvent(event)
 
+    def refit(self) -> None:
+        """P1 (t200): placed again for the width it has, after a button's text changed in place (a folder tab's
+        count), as a row made with that text would be."""
+        self._place(self._fit(self.width()))
+
     def _lines_height(self, cols: int) -> int:
         """The height of the lines it takes at `cols` columns (A5 look B: the checkboxes' row was laid out one line
         high while its buttons went to two, and the folder tabs under it covered the second)."""
@@ -1286,23 +1291,38 @@ class _LayerTree(QTreeWidget):
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.setMouseTracking(True)
         self._hover = None   # the row under the mouse (its item: a (parent row, row) key was the same for two rows)
+        self._painting = None   # t200 P4: (the row's item id, `_state`) while drawRow paints that row
         self.setAlternatingRowColors(False)
 
     def _item_of(self, index):
         return self.itemFromIndex(index.siblingAtColumn(COL_NAME)) if index.isValid() else None
 
+    def _state(self, index) -> tuple:
+        """(the row's ROLE_ROW, selected, hovered, its colour) for the index's row. t200 P4: drawRow reads it once for
+        the row it paints; the row's fill, branch area and three cells took it from there instead of reading it about
+        eight times a row (each ROLE_ROW read is a copy of the row's dict)."""
+        memo = self._painting
+        if memo is not None and memo[0] == index.internalId():
+            return memo[1]
+        name = index.siblingAtColumn(COL_NAME)
+        sel = self.selectionModel().isSelected(name)
+        hov = self._hover is not None and self._item_of(index) is self._hover
+        row = name.data(ROLE_ROW)
+        if sel:
+            color = K.SELECTED_HOVER if hov else SELECTED
+        else:
+            color = BG_HOVER if hov else ST.base_color(self, index, row)
+        return row, sel, hov, color
+
     def is_hovered(self, index) -> bool:
-        return self._hover is not None and self._item_of(index) is self._hover
+        return self._state(index)[2]
 
     def is_selected(self, index) -> bool:
-        return self.selectionModel().isSelected(index.siblingAtColumn(COL_NAME))
+        return self._state(index)[1]
 
     def row_color(self, index) -> str:
         """One background for every row (the Loader's rule): the pane, hover, the selection, selected + hover."""
-        sel, hov = self.is_selected(index), self.is_hovered(index)
-        if sel:
-            return K.SELECTED_HOVER if hov else SELECTED
-        return BG_HOVER if hov else ST.base_color(self, index, index.siblingAtColumn(COL_NAME).data(ROLE_ROW))
+        return self._state(index)[3]
 
     # t145 (the Goat's items 9 / 18): a QShortcut for Del on the tree never fired in Houdini (most likely ambiguous
     # with Houdini's own Delete); the tree takes the key itself: ShortcutOverride accepted, so Qt sends it the
@@ -1332,26 +1352,40 @@ class _LayerTree(QTreeWidget):
     def forget_hover(self) -> None:
         self._hover = None
 
+    def _update_row(self, item) -> None:
+        """t200 P4: repaint one row, across the tree (a hover change colours only the row it leaves and the row it
+        enters; it repainted every row)."""
+        if item is None:
+            return
+        try:
+            r = self.visualItemRect(item)
+        except RuntimeError:   # the item is gone (a stack row taken out): every row, as before
+            self.viewport().update()
+            return
+        if not r.isEmpty():
+            self.viewport().update(QRect(0, r.top(), self.viewport().width(), r.height()))
+
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
         item = self._item_of(self.indexAt(event.position().toPoint()))
         if item is not self._hover:
-            self._hover = item
-            self.viewport().update()
+            old, self._hover = self._hover, item
+            self._update_row(old)
+            self._update_row(item)
         super().mouseMoveEvent(event)
 
     def leaveEvent(self, event) -> None:  # noqa: N802
-        self._hover = None
-        self.viewport().update()
+        old, self._hover = self._hover, None
+        self._update_row(old)
         super().leaveEvent(event)
 
     def drawBranches(self, painter, rect, index) -> None:  # noqa: N802
         """The branch area takes the row's colour and its line, and a chevron drawn to the indentation (the
         Loader's `_MeshTree.drawBranches`): the sheet's branch images neither followed the row nor the scale."""
-        color = self.row_color(index)
+        row, _sel, _hov, color = self._state(index)
         painter.fillRect(rect, QColor(color))
         if color in (PANE, ST.STACK_BG):
             painter.fillRect(QRect(rect.left(), rect.bottom(), rect.width(), 1), QColor(LINE))   # pixel exact
-        ST.paint_guide_line(self, painter, rect, index, index.siblingAtColumn(COL_NAME).data(ROLE_ROW) or {})
+        ST.paint_guide_line(self, painter, rect, index, row or {})
         if not self.model().hasChildren(index):
             return
         painter.save()
@@ -1510,14 +1544,20 @@ class _LayerTree(QTreeWidget):
             self.viewport().update()
 
     def drawRow(self, painter, option, index) -> None:  # noqa: N802
-        painter.fillRect(option.rect, QColor(self.row_color(index)))   # under Houdini's own row panel
-        if getattr(self, "_dragging", False) and self.selectionModel().isSelected(index):
-            painter.save()
-            painter.setOpacity(0.4)
-            super().drawRow(painter, option, index)
-            painter.restore()
-        else:
-            super().drawRow(painter, option, index)
+        self._painting = None
+        state = self._state(index)
+        self._painting = (index.internalId(), state)   # t200 P4: the branch area and the cells read it from here
+        try:
+            painter.fillRect(option.rect, QColor(state[3]))   # under Houdini's own row panel
+            if getattr(self, "_dragging", False) and state[1]:
+                painter.save()
+                painter.setOpacity(0.4)
+                super().drawRow(painter, option, index)
+                painter.restore()
+            else:
+                super().drawRow(painter, option, index)
+        finally:
+            self._painting = None
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
         if event.source() is self:
@@ -1607,11 +1647,20 @@ class _LayerTree(QTreeWidget):
 # ---------------------------------------------------------------------------
 # Properties keys whose setting rows a value refresh sets in place (t147)
 IN_PLACE_KEYS = ("settings", "advanced")
+# P1 (t200, the lag audit t199): keys whose widgets a refresh also sets in place while their parts stay the same (the
+# same fact names, measured cells, effect rows: `GroomingUI._in_place_shape`): the head, the checkboxes line, the
+# Measured and Effects tabs
+IN_PLACE_PARTS = ("title", "subtitle", "details", "state", "measured", "attribs", "effects_here")
 
 
 def label_width(z: Sz, compact: bool) -> int:
     """The parm label column (A5 look B): setting names, the facts' keys and the checkboxes line up on it."""
     return z.px(108 if compact else 150)
+
+
+def _fact_color(row: tuple) -> str:
+    """A fact's value colour: its own (a warning), else the primary text."""
+    return row[2] if len(row) > 2 and row[2] else TEXT_PRIMARY
 
 
 # Properties' folder tabs (A5 look B, the user's pick "B", 2026-12-08): one shown at a time, the last one picked is
@@ -1685,13 +1734,14 @@ class _FolderTabs(QWidget):
         self.setObjectName("FolderTabs")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.buttons: dict[str, QToolButton] = {}
+        self._titles = {key: title for key, title, _count in tabs}
         made = []
         for key, title, count in tabs:
             b = QToolButton()
             b.setObjectName("FolderTab")
             b.setCheckable(True)
             b.setChecked(key == current)
-            b.setText(f"{title}  {count}" if count else title)
+            b.setText(self.tab_text(title, count))
             b.setAccessibleName(f"{title} tab")
             b.setToolTip({"settings": "The settings of the selection: bold = set here",
                           "measured": "Measured from the hair mesh in the last cook",
@@ -1704,11 +1754,23 @@ class _FolderTabs(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(z.px(6), z.px(4), z.px(6), 0)
         lay.setSpacing(0)
-        lay.addWidget(_WrapRow(made, z.px(2)))
+        self._wrap = _WrapRow(made, z.px(2))
+        lay.addWidget(self._wrap)
+
+    @staticmethod
+    def tab_text(title: str, count: str) -> str:
+        return f"{title}  {count}" if count else title
 
     def set_current(self, key: str) -> None:
         for k, b in self.buttons.items():
             b.setChecked(k == key)
+
+    def set_count(self, key: str, count: str) -> None:
+        """P1 (t200): a tab's count set in place ("Settings  2 set"), the tabs placed again as new ones would be."""
+        b = self.buttons.get(key)
+        if b is not None and b.text() != self.tab_text(self._titles[key], count):
+            b.setText(self.tab_text(self._titles[key], count))
+            self._wrap.refit()
 
 
 class _SettingRow(QWidget):
@@ -2079,6 +2141,7 @@ class GroomingUI(QWidget):
         apply_theme()   # A5 look B: Houdini's theme colours before anything is built (MonoFX palette outside it)
         self._theme_off = TT.on_theme_change(lambda: QTimer.singleShot(0, self._on_theme_changed))
         self._props_pages, self._props_tabs = {}, None
+        self._props_parts: dict[str, Any] = {}   # P1 (t200): the widgets a refresh sets in place (`_parts_in_place`)
         self._ui_size = prefs.get(PREF_UI_SIZE) or _UI_SIZE_RENAMED.get(prefs.get("ui_size", ""), DEFAULT_UI_SIZE)
         if self._ui_size not in UI_SIZES:
             self._ui_size = DEFAULT_UI_SIZE
@@ -3134,6 +3197,14 @@ class GroomingUI(QWidget):
             self._timer.timeout.connect(lambda: self._fire("poll") if self.isVisible() else None)
         self._timer.start(ms)
 
+    def poll_soon(self) -> None:
+        """t199 P3: the timer's poll once more, as soon as Qt is back in its event loop (a viewer state's write: its
+        handler still reads the node and its record after the write), not at the timer's next tick. The same call
+        and the same check as the timer's; nothing while the panel does not poll."""
+        if self._timer is None or not self._timer.isActive():
+            return
+        QTimer.singleShot(0, self, lambda: self._fire("poll") if self.isVisible() else None)
+
     # =====================================================================
     # What the controller shows
     # =====================================================================
@@ -3413,6 +3484,7 @@ class GroomingUI(QWidget):
     def _clear_props(self) -> None:
         self._setting_rows: dict[str, _SettingRow] = {}
         self._props_pages, self._props_tabs = {}, None
+        self._props_parts = {}
         self._shading_page = None
         self._props_shown = None
         while self._props_lay.count():
@@ -3438,11 +3510,27 @@ class GroomingUI(QWidget):
             w = lay.itemAt(i).widget()
             if w is not None and w.isHidden() and not w.testAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide):
                 w.show()
+        in_place = bool(getattr(self, "_in_place", False))
+        if in_place:
+            # P1 (t200): what was set in place (a row's Reset shown, a line made again) lays out on Qt's next passes,
+            # one level a pass (a pick set in place drew the checkboxes and tabs in the old columns); the shown widgets
+            # now, inner layouts first
+            for i in range(lay.count()):
+                top = lay.itemAt(i).widget()
+                if top is None or not top.isVisible():
+                    continue
+                for w in reversed(top.findChildren(QWidget)):
+                    if w.layout() is not None and w.isVisible():
+                        w.layout().activate()
+                if top.layout() is not None:
+                    top.layout().activate()
         host = lay.parentWidget()
         while host is not None and host is not self._scroll:
             if host.layout() is not None:
                 host.layout().activate()
             host = host.parentWidget()
+        if in_place:   # the column's new height too (the scroll area sizes it on its next pass: the page 1 px short)
+            QApplication.sendEvent(self._scroll, QEvent(QEvent.Type.LayoutRequest))
 
     def _show_properties(self, props: dict) -> None:
         z = self.z
@@ -3458,6 +3546,7 @@ class GroomingUI(QWidget):
         L.update_tree_tools(self, props)
         SP.update_tree_tools(self, props)
         if self._settings_open:   # the settings page stays until Back or another selection
+            self._in_place = False   # nothing was set in place: _settle_props leaves the page alone
             return
         self._in_place = self._settings_in_place(props)   # the GUI check reads it
         if self._in_place:
@@ -3488,20 +3577,25 @@ class GroomingUI(QWidget):
         # sets its row in place (`_settings_in_place` needs every setting row) and a tab click rebuilds nothing.
         compact = self._compact()
         lw = label_width(z, compact)
+        parts = self._props_parts   # P1 (t200): what a refresh sets in place (`_parts_in_place`)
         title = _label(props["title"], "title")
         title.setWordWrap(True)
         lay.addWidget(title)
+        parts["title"] = title
         if props.get("details"):
             lay.addSpacing(z.px(4))
-            lay.addWidget(self._facts(props["details"], lw))
+            parts["facts"] = []
+            lay.addWidget(self._facts(props["details"], lw, parts["facts"]))
         elif props.get("subtitle"):
             lay.addSpacing(z.px(2))
             sub = _label(props["subtitle"], "meta")
             sub.setWordWrap(True)
             lay.addWidget(sub)
+            parts["subtitle"] = sub
         lay.addSpacing(z.px(8))
         if props.get("state"):
-            lay.addWidget(self._action_row(props["state"], lw))
+            parts["state"] = self._action_row(props["state"], lw)
+            lay.addWidget(parts["state"])
             lay.addSpacing(z.px(10))
         SP.drawn_section(self, props)   # a drawn lock: Width, Depth, Tip taper, Delete lock
         if kind == SEL_ORPHAN:
@@ -3560,17 +3654,17 @@ class GroomingUI(QWidget):
                     props["motion_row"], z, lambda key, value: self._fire("set_motion", value),
                     lambda key: self._fire("set_motion", 0.0), None, compact=compact, level=level,
                     tight=bool(getattr(self, "_tight", False))))
-            n_own = sum(1 for s in props.get("settings") or [] if s.get("resettable") and not s.get("mixed"))
-            counts["settings"] = f"{n_own} set" if n_own and level else ""
+            counts["settings"] = self._settings_count(props)
             pages["settings"] = w
         if props.get("measured"):
             w, pl = page()
-            pl.addWidget(self._measured_box(props["measured"]))
-            self._attribs_line(props, pl)
+            parts["measured"] = []
+            pl.addWidget(self._measured_box(props["measured"], parts["measured"]))
+            parts["attribs"] = self._attribs_line(props, pl)
             pages["measured"] = w
         if props.get("effects_here"):
             w, pl = page()
-            E.lock_extras(self, props, lay=pl, parts=("effects",))   # Effects on this lock
+            parts["effects"] = E.lock_extras(self, props, lay=pl, parts=("effects",))   # Effects on this lock
             counts["effects"] = str(len(props["effects_here"]))
             pages["effects"] = w
         if props.get("advanced"):   # Root spread, Max reach where a level sets its own
@@ -3597,10 +3691,13 @@ class GroomingUI(QWidget):
 
     def _settings_in_place(self, props: dict) -> bool:
         """t147 (the user's "the panel flickers on every edit"): when the new Properties differ from the shown ones only
-        in setting values (a slider or field edit, an undo of one), those rows are set in place; True then. Anything
-        else (another row, a measured number, a title, the panel's width class) rebuilds as before, and
-        `_in_place_miss` says why. The panel's own callers pass the shown dict itself to rebuild it (a resize, Back):
-        that never goes in place."""
+        in setting values (a slider or field edit, an undo of one), those rows are set in place; True then. P1 (t200,
+        the lag audit t199: a rebuild took 55-104 ms of each edit's refresh): the head (title, facts), the checkboxes
+        line, the Measured and Effects tabs and the tabs' counts too, while their parts stay the same
+        (`_in_place_shape`: the same fact names, measured cells and effect rows), as a rebuild would show them. Anything
+        else (another row, a fact or a measured cell more or less, a badge of the settings legend, the panel's width
+        class) rebuilds as before, and `_in_place_miss` says why. The panel's own callers pass the shown dict itself to
+        rebuild it (a resize, Back): that never goes in place."""
         old = getattr(self, "_props_shown", None)
         rows = getattr(self, "_setting_rows", None) or {}
         self._in_place_miss = ""
@@ -3609,7 +3706,8 @@ class GroomingUI(QWidget):
             return False
 
         def shape(p: dict) -> dict:
-            return {k: ([s["key"] for s in v] if k in IN_PLACE_KEYS else v) for k, v in p.items()}
+            return {k: ([s["key"] for s in v] if k in IN_PLACE_KEYS else
+                        self._in_place_shape(k, p) if k in IN_PLACE_PARTS else v) for k, v in p.items()}
         a, b = shape(props), shape(old)
         if a != b:
             self._in_place_miss = "changed: " + ", ".join(sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k)))
@@ -3619,16 +3717,113 @@ class GroomingUI(QWidget):
             if set(new) != set(rows) or not all(row.can_update(new[key]) for key, row in rows.items()):
                 self._in_place_miss = "a setting row changed"
                 return False
+            miss = self._parts_miss(props, old)
+            if miss:
+                self._in_place_miss = miss
+                return False
             for key, row in rows.items():
                 row.update_from(new[key])
             orow = getattr(self, "_overlap_row", None)
             if orow is not None and "overlap_strength" in new:
                 orow.set_preset(new["overlap_strength"].get("preset") or "")
+            self._parts_in_place(props, old)
         except RuntimeError:   # a row Qt deleted under its wrapper: build again
             self._in_place_miss = "a row was deleted"
             return False
         self._props_shown = props
         return True
+
+    @staticmethod
+    def _in_place_shape(key: str, p: dict) -> Any:
+        """P1 (t200): what must stay the same of an `IN_PLACE_PARTS` key for its widgets to be set in place: the
+        widgets made for it (the fact names, the measured cells' names, the effect rows and their head), never the texts
+        a refresh sets on them."""
+        v = p.get(key)
+        if key == "details":
+            return [str(row[0]) for row in v or []]
+        if key == "subtitle":       # shown only without facts
+            return bool(v) and not p.get("details")
+        if key == "measured":
+            return [str(name) for name, _value in v or []]
+        if key == "attribs":        # its line is on the Measured tab
+            return bool(v) and bool(p.get("measured"))
+        if key == "effects_here":
+            return [(r["id"], r["effect"], r["name"]) for r in v or []] + [E.effects_head(p)] if v else []
+        if key == "state":          # the checkboxes line: made again when it changes (`_parts_in_place`)
+            return bool(v)
+        return None                 # the title: one label
+
+    def _parts_miss(self, props: dict, old: dict) -> str:
+        """P1 (t200): why the parts shown cannot be set in place ("" when they can): one not kept at the last build, or
+        the checkboxes line to make again while one of its boxes has the keyboard focus (rebuilt then, as before)."""
+        parts = self._props_parts
+        settings = props.get("settings") or []
+        kept = {"title": True, "subtitle": bool(props.get("subtitle")) and not props.get("details"),
+                "state": bool(props.get("state")),
+                "attribs": bool(props.get("attribs")) and bool(props.get("measured")),
+                "more": any(s.get("section") == "more" for s in settings)}
+        sized = {"facts": "details", "measured": "measured", "effects": "effects_here"}
+        if (any((parts.get(k) is not None) != on for k, on in kept.items())
+                or any(len(parts.get(k) or ()) != len(props.get(key) or ()) for k, key in sized.items())
+                or self._props_tabs is None or "settings" not in self._props_tabs.buttons):
+            return "a part was not kept"
+        line = parts.get("state")
+        focus = QApplication.focusWidget()
+        if line is not None and props.get("state") != old.get("state") and focus is not None \
+                and (focus is line or line.isAncestorOf(focus)):
+            return "changed: state, with the focus on its line"
+        return ""
+
+    def _parts_in_place(self, props: dict, old: dict) -> None:
+        """P1 (t200): the head, the checkboxes line, the Measured and Effects tabs and the tabs' counts as a rebuild
+        would show them, on the widgets shown (`_settings_in_place` checked their parts are the same). The checkboxes
+        line is made again when its state changed (its boxes act on the selection and values it was made for)."""
+        parts = self._props_parts
+
+        def put(label: QLabel, text: str) -> None:
+            if label.text() != text:
+                label.setText(text)
+
+        put(parts["title"], props["title"])
+        if parts.get("subtitle") is not None:
+            put(parts["subtitle"], props["subtitle"])
+        for label, row in zip(parts.get("facts") or (), props.get("details") or ()):
+            put(label, str(row[1]))
+            sheet = f"color: {_fact_color(row)};"
+            if label.styleSheet() != sheet:
+                label.setStyleSheet(sheet)
+        for label, (_name, value) in zip(parts.get("measured") or (), props.get("measured") or ()):
+            put(label, value)
+        if parts.get("attribs") is not None:
+            put(parts["attribs"], self._attribs_text(props))
+        for (button, why), r in zip(parts.get("effects") or (), props.get("effects_here") or ()):
+            E.effect_flags(self, button, why, r)
+        if parts.get("more") is not None:
+            put(parts["more"], self._more_words([s for s in props["settings"] if s.get("section") == "more"]))
+        self._props_tabs.set_count("settings", self._settings_count(props))
+        line = parts.get("state")
+        if line is not None and props["state"] != old.get("state"):
+            lay = self._props_lay
+            at = lay.indexOf(line)
+            if at < 0:
+                raise RuntimeError("the checkboxes line is not in Properties")   # build again
+            new = self._action_row(props["state"], label_width(self.z, self._compact()))
+            lay.insertWidget(at, new)   # into the layout first; `_settle_props` shows it before any paint
+            # Tab goes through its boxes where it went through the old ones (a new widget is last in the chain)
+            last = line.layout().itemAt(0).widget()._buttons[-1]
+            for b in new.layout().itemAt(0).widget()._buttons:
+                QWidget.setTabOrder(last, b)
+                last = b
+            lay.removeWidget(line)
+            line.hide()
+            line.deleteLater()
+            parts["state"] = new
+
+    @staticmethod
+    def _settings_count(props: dict) -> str:
+        """The Settings tab's count: the settings set on this level ("2 set")."""
+        n_own = sum(1 for s in props.get("settings") or [] if s.get("resettable") and not s.get("mixed"))
+        return f"{n_own} set" if n_own and props.get("own", "") else ""
 
     def _overview(self, props: dict) -> None:
         """Nothing selected: the whole groom, the keys, how to start."""
@@ -3663,21 +3858,27 @@ class GroomingUI(QWidget):
             lay.addWidget(holder)
         lay.addStretch(1)
 
-    def _attribs_line(self, props: dict, lay: QVBoxLayout | None = None) -> None:
-        """The hair's attribute names by class, under the measured cells (selectable, to copy one)."""
+    def _attribs_line(self, props: dict, lay: QVBoxLayout | None = None) -> QLabel | None:
+        """The hair's attribute names by class, under the measured cells (selectable, to copy one); the line made, if
+        any."""
         if not props.get("attribs"):
-            return
+            return None
         lay = lay if lay is not None else self._props_lay
         lay.addSpacing(self.z.px(8))
-        line = _label(f"Attributes: {props['attribs']}", "small")
+        line = _label(self._attribs_text(props), "small")
         line.setWordWrap(True)
         line.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         line.setToolTip("Attributes on the strands as cooked now (Geometry Spreadsheet names)")
         lay.addWidget(line)
+        return line
 
-    def _facts(self, rows: list, lw: int) -> QWidget:
+    @staticmethod
+    def _attribs_text(props: dict) -> str:
+        return f"Attributes: {props['attribs']}"
+
+    def _facts(self, rows: list, lw: int, values: list | None = None) -> QWidget:
         """The selection's facts (Kind, Group, Shape, Section, Effects) as Houdini's parm rows: the key right-aligned
-        in the label column, the value beside it (never joined by dots)."""
+        in the label column, the value beside it (never joined by dots). `values` (P1, t200) gets the value labels."""
         z = self.z
         box = QWidget()
         grid = QGridLayout(box)
@@ -3686,7 +3887,7 @@ class GroomingUI(QWidget):
         grid.setVerticalSpacing(z.px(2))
         for n, row in enumerate(rows):
             key, value = row[0], row[1]
-            color = row[2] if len(row) > 2 and row[2] else TEXT_PRIMARY
+            color = _fact_color(row)
             k = _label(str(key), "small")
             k.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             k.setFixedWidth(lw)
@@ -3694,6 +3895,8 @@ class GroomingUI(QWidget):
             v.setWordWrap(True)
             grid.addWidget(k, n, 0)
             grid.addWidget(v, n, 1)
+            if values is not None:
+                values.append(v)
         grid.setColumnStretch(1, 1)
         return box
 
@@ -3755,13 +3958,13 @@ class GroomingUI(QWidget):
         b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         b.setMinimumHeight(max(24, z.px(28)))
         b.setAccessibleName("More settings")
-        n_set = sum(1 for s in rows if s.get("resettable") and not s.get("mixed"))
         names = ", ".join(s["label"] for s in rows)
         b.setToolTip(f"Show or hide: {names}")
         h.addWidget(b)
-        t = _label(names + (f"  ({n_set} set here)" if n_set else ""), "small")
+        t = _label(self._more_words(rows), "small")
         t.setWordWrap(True)
         h.addWidget(t, 1)
+        self._props_parts["more"] = t   # P1 (t200): its count set in place
 
         def flip(on: bool) -> None:
             self._more_open = on
@@ -3778,6 +3981,12 @@ class GroomingUI(QWidget):
         b.toggled.connect(flip)
         self._more_button = b
         return w
+
+    @staticmethod
+    def _more_words(rows: list[dict]) -> str:
+        """The More line: the settings it folds, and how many are set here."""
+        n_set = sum(1 for s in rows if s.get("resettable") and not s.get("mixed"))
+        return ", ".join(s["label"] for s in rows) + (f"  ({n_set} set here)" if n_set else "")
 
     def set_props_tab(self, key: str) -> None:
         """Open one of Properties' folder tabs (view state, saved in the panel prefs; nothing is rebuilt)."""
@@ -3833,8 +4042,9 @@ class GroomingUI(QWidget):
         hl.addWidget(_WrapRow(made, z.px(14)), 1)
         return holder
 
-    def _measured_box(self, measured: list[tuple[str, str]]) -> QWidget:
-        """Measured shape as small stat cells, three per row: value over its name."""
+    def _measured_box(self, measured: list[tuple[str, str]], values: list | None = None) -> QWidget:
+        """Measured shape as small stat cells, three per row: value over its name. `values` (P1, t200) gets the value
+        labels."""
         z = self.z
         box = QWidget()
         box.setObjectName("Measured")
@@ -3854,6 +4064,8 @@ class GroomingUI(QWidget):
                 lab = _label(text, role)
                 lab.setWordWrap(tight)
                 cell.addWidget(lab)
+                if values is not None and role == "name":
+                    values.append(lab)
             grid.addLayout(cell, n // cols, n % cols)
         for c in range(cols):
             grid.setColumnStretch(c, 1)

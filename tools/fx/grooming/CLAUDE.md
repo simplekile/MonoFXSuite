@@ -210,6 +210,12 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     strand (116 k) made each selection and every poll lag.
   - `lock_infos` reads the scalp areas in bulk, and the panel re-reads it only when settings, regions
     or flags change (`_infos_key`: not eyes, displays, order). It cost 2 s, then 0.12 s, on every edit.
+    Its per-lock skin and floating skin are kept per node (`_region_areas`, t199 P2: 29 of 43 ms on Helen) by
+    what makes those prims with a split (`_region_area_key`: frozen_regions' and SCALP_FINE's cook counts, the
+    token, SCALP_FINE's P / topology ids, unit_cm, root_far_cm), never by SCALP_REGIONS' cook (density from SPINES
+    recooks it on every edit); no split, nothing kept. The key is read before SCALP_REGIONS cooks, after it and
+    after the reads: Houdini handles Qt events mid-cook, so if they differ the prims are read as before and
+    nothing is kept. A new input of region_prims' owners, area or owner_dist goes in that key.
   - A slider drag writes each tick with no undo step (`write_data_live`, at most every 120 ms); the
     dragged locks (`set_drag_preview`, hidden parm `preview_ids`, read by `lock_keys`) grow at their
     real strand count with `DRAG_SEGMENTS` points a strand (cache mode "drag", hairgen's segments read
@@ -1039,6 +1045,16 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     beat an item's own colour, so per-row lines, separators and a hover over the branch area needed the delegate.
     Check tree colours in the live window (`QWidget.grab` of the tree inside Houdini, t74 `t74_gui.py`
     `live_tree_*`), not only offscreen.
+    t200 P4 (the lag audit t199): `_LayerTree._state` is a row's ROLE_ROW, selected, hovered and colour; `drawRow`
+    reads it once and keeps it while it paints that row (`_painting`, by the index's `internalId`), so the branch area
+    and the three cells take it from there (each ROLE_ROW read is a copy of the row's dict). A hover move repaints the
+    row it leaves and the row it enters, a leave the row it leaves (`_update_row`, the viewport's width); both
+    repainted every row. Offscreen, 150 locks, medians: a repaint of the 28 rows in view 8.5-9.3 ms instead of
+    11-15.5, a hover move 0.7 ms (2 rows) instead of 11.5 (28 rows). `ST.show_guides` repaints the tree
+    only when it changed a stack. `show_tree` still builds every item again when the rows change: the rebuild resets
+    Qt's pressed row, Shift anchor and editor, which a click relies on (a press whose pick rebuilds gives no click on
+    its release, t110 p05), and it gives every row the current context. Check: pytest
+    `tests/test_grooming_t200_tree_paint.py` (each step's window against a repaint of every row).
   - One background for every row (the user's rule on the Loader): layer rows are not tinted; t70's "row tint: not
     built" is closed as decided. Separators (the user, 2026-11-19): a `LINE` hairline under each row, vertical lines
     eye | name | status, all covered by a hovered or selected row; so the status column takes ONE width for the whole
@@ -1254,9 +1270,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - B3's modules are imported lazily: `adapter.points_state` (tests), else `apps.houdini.grooming_points_state` only
     when the adapter is Houdini's own module; `tools.fx.grooming.points_keys.HOOKS["tool"]` is a LIST of callables
     (B3's interface; the panel appends `_on_tool_record`, shown on the next poll) and `HOOKS["write"](node, result)`
-    cooks the state's write in the loading line and keeps a draw's `gave` for Properties' "Skin from". Without the
-    state the tool is the panel's own view state and the strip's Reset / Handles / drawn values still work (the
-    message says the state is not installed).
+    cooks the state's write in the loading line and keeps a draw's `gave` for Properties' "Skin from", then asks the
+    view for its poll at once (t199 P3, `ui.poll_soon`: the timer's own poll on Qt's next loop turn, through the idle
+    loop). Never a refresh inside the hook: the state's handler goes on after it (`load`, its message, `show`).
+    Without the state the tool is the panel's own view state and the strip's Reset / Handles / drawn values still work
+    (the message says the state is not installed).
   - Edit points never refuses: no lock -> the strip says "Select a lock"; a group = its locks; locks not drawn
     (hidden, isolated out) get no handles and the line says why (`edit_targets`). Minus / plus act on each lock
     (`stepped_counts`: one `set_handle_count` per target count, all in one undo step through `adapter.undo_group`
@@ -1641,6 +1659,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     - Now (`points_keys.field_echo`: an echo shows nothing; `bar_put`: a toolbar parm is written only when its text
       changed): 0 events, 0 shows, 0 draws over 10 s, 0.16 core.
     - The docstring's "writing it calls no onParmChangeEvent" was wrong for that field.
+    - The Tool menu's echo too (t199 OL23, as its token or index): with the record in Select and the viewer still in
+      the node's state (`exit_tool(leave_viewer=False)`), it dropped `bar_put` and showed again, 16-18 times a second.
     Also guarded (not the cause measured; no loop was seen): the panel's poll draws
     lost overlays again at most `OVERLAY_RETRIES` (2) times in a row for one tool, setting and viewer state
     (`adapter.viewer_states`). Before, a viewer that disabled the new drawables at once got the scalp / source mesh
@@ -1786,6 +1806,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Width / thickness per handle: `Lock.widths` / `thicks` (multipliers, `logic.section_*`, `set_section`), prim
     arrays edit_width / edit_thick -> node `edit_section` -> point factors edit_wf / edit_tf (only once a lock has
     one; `_KEY_SKIP_POINT_ATTRIBS` keeps them out of every lock's key, the prim arrays are in it when not empty).
+    The made mesh's keys too (t200 OL5, also edit_share, which cook_assign adds once a lock has uneven handles):
+    `made_shared_key` leaves their existence out and `made_lock_keys` a lock's values while they are the default the
+    VEX reads as no attribute (1; []), so the scene's first Width / Depth handle or uneven handle builds one lock's
+    made mesh, not every lock's (t199 P38: 150-330 ms). Making them always exist instead (t199 OL5) would add them to
+    output 0 (Guides). Pytest `tests/test_grooming_first_edit_keys.py` reads the VEX's reads.
   - `thick_min` (setting, default 0.3, the user's pick): the strands' spread through the lock raised to thick_min x
     its width, an oval across (`logic.thick_floor`), after Lock thickness x. 0.4 failed lock_outside (0.386).
   - The MADE MESH (item 14, the user's call): `made_mesh` (VEX_DRAWN_CARDS) -> `MADE_MESH` builds EVERY lock (a drawn
@@ -1833,6 +1858,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     three locks it took skin from, then "and N more" (`logic.names_text`, t106 nit 2); Draw's names them all.
   - Mesh-only drag (`_live_mesh`): while the view draws no hair, a drag writes the moved handles with undo off and
     cooks at most every `LIVE_MESH_S` (0.03 s), the data put back before the release's one undo step (and on Esc).
+    The release event's own tick (`c["releasing"]`) writes nothing live once a tick wrote (t199 OL1): `_live_back` put
+    it back at once, 54-132 ms after a still hand. A drag released on its first tick still writes as before.
     GUI tick ~0.05-0.06 s for 1 lock (61 locks 0.052 s); never in a view that draws hair (3.7 s for 61 locks).
 - v0.3 effects stack, B1 model (2026-12-03; plan `docs/plans/grooming_v0_3.md`, block "B1 model": the contract for
   B2-B4; pytest `tests/test_grooming_effects.py`):
@@ -2427,9 +2454,24 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     with no scroll to them (an edit kept pulling the tree back to the lock). Properties: when only setting values
     changed (`_settings_in_place`: the same dict with settings / advanced as key lists, every row `can_update`), each
     `_SettingRow.update_from` sets value, mixed, bold / grey and tooltips on its own widgets: the slider under the
-    mouse and the field with the focus stay. Anything else (a title, a measured number, a badge, a resize; the panel's
-    own `show_properties(self._props)`, the same dict) rebuilds as before; `_in_place_miss` says why. Measured in
+    mouse and the field with the focus stay. Anything else (other parts, a badge, a resize; the panel's own
+    `show_properties(self._props)`, the same dict) rebuilds as before; `_in_place_miss` says why. Measured in
     Houdini (GUI f1): an edit's refresh repainted neither viewport, the scroll stayed; before, both were rebuilt.
+  - P1 (t200, the lag audit t199: a Properties rebuild was 55-104 ms of each write's refresh): the head (title, the
+    facts' values and colours), the Measured cells and Attributes line, the Effects tab's rows (icon and colour by
+    `runs`, the why: `ui_effects.effect_flags`, shared with the build), the Settings tab's count and the More line are
+    set in place too, while their parts stay the same (`IN_PLACE_PARTS`, `_in_place_shape`: the facts' names, the
+    measured cells' names, the effect rows' id / kind / name and their head "On this lock"; the widgets in
+    `_props_parts`). The checkboxes line is made again in its place when `state` changes (its boxes act on the ids and
+    values they were made with), its boxes put in the Tab chain where the old ones were (a new widget is last in it);
+    with the keyboard focus on one of its boxes Properties rebuild as before. So a lock-to-lock pick with the same
+    parts, a tool switch, a cook's new numbers and the effects a first edit flips no longer rebuild; main left the
+    Settings count and More's "(N set here)" as built after a first edit set in place. A fact more or less (Viewport:
+    hidden, Match), a legend change, another kind, a resize still rebuild. After an in-place refresh `_settle_props`
+    also lays out the shown widgets inner first and has the scroll area size the column (a pick set in place drew the
+    checkboxes and folder tabs in their old columns and the page 1 px short; main's rebuild still does). Check: pytest
+    `tests/test_grooming_t200_props_in_place.py` (each case against the panel's own rebuild: texts, visibility,
+    tooltips, icons, places, Tab order).
   - A drawn lock is named after its group (`logic.drawn_lock_prefix`: the group's name as shown, spaces to "_";
     drawn_NN only with no group or in Deleted locks), the next free number (`logic.lock_name`). Duplicate and Paste
     lock go through the same `_new_drawn` and are named so too.
@@ -2732,6 +2774,13 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - A lock of the mesh may hold `measured` (`model.Measured`, schema 11; 10 is Territory): its card measured once
     (stations, width, depth, twist, 32-ray outline, centre, root gap), and it then grows from that record, never from
     its modelled piece (`inject_measured`, piece -1, its piece in `mesh_piece`). An unmeasured lock writes no key.
+    The first Measure adds prim `measured`, point meas_cx / meas_cy and, with rails, `rail_d` / `rail_n` to every
+    spine, 0 / empty off the measured locks; a lock's hair key and automatic roots' key hold them only when it has a
+    record (t200 OL21, as `take_ex`), so the first Measure regrows the locks it measured, not all (t199: Helen 2.44 ->
+    1.19 s, Goat 3.69 -> 0.53 s simulated). The loop reads a missing record as none: no step tests their existence,
+    `rail_d` only under rail_n > 0, and the section box moves by meas_c* (0: the same float32 bits but for a box of
+    size exactly 0). Pytest `tests/test_grooming_first_edit_keys.py`. The made mesh keeps its rule (all locks rebuilt on
+    the first Measure): its VEX divides by the box, where a signed zero can matter.
   - Only the artist measures (the user's pick, "Chi khi bam"): the lock menu's Measure from the mesh / Measure again
     from the mesh, on the lock or the picked locks, one undo step (`measure_locks`, `measure_again`; Measure again asks
     once when it drops Section edits, the controller's `_measure_armed`). Detect never measures, so a scene stays byte
@@ -3179,6 +3228,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
       (`t169_edit_speed/out/r4/parallel_lloyd_attempt.diff`). Do not retry it as nodes inside the loop.
     - Cooks that only read the groom (`cook_assign`, `cook_drawn_locks`, fx_read, fx_stack) take
       `grooming_store.view` (the kept object, no deepcopy); never change what it returns. `read` still copies.
+      t199 (OL2-OL4): `_split_inputs_changed`, `lock_handles` and `PointsTool.pickable` (its `self.data`, read by
+      `_hud_locks` / `_tip_text`) only read too and take `view_data`.
     - Equality checks (sandbox `py/heq.py` per-lock strand hashes, `py/meq.py` mesh attributes): run strands with
       HOUDINI_MAXTHREADS=1; with threads some whorl locks already differ between two runs of the base build.
 - Edit speed t169 round 4f (2026-12-10, lead 105; sandbox `tests/t169_edit_speed/`, note `t169f_round4.md` in the shared
@@ -3485,6 +3536,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   (`faces_after_anim`: each face from its last corner), not the rig mesh's: check any change to face order with
   `accept_w4_table.py` on a real Blender anim cache. Each lock's mesh is named after its chain base (`cook_weights`),
   so only Rename bones renames it. ROP FBX Character Output needs `cliprangemode` off for a rest pose.
+  `export_meshes` reads the rig mesh's vertices in bulk (t199 OL17 / OL18: one hou call a vertex was 3.4 s of each
+  Publish on Helen): `_vertex_tables`, uv / groom_id read as Float64 (the floats `attribValue` gave), the vertices put
+  lock by lock, then prim by prim. A polygon's own vertices keep their bulk order, which is its vertex order only
+  because VEX_RIG_MESH adds them in order: a node before rig_weights that reorders a polygon's vertices (Reverse) needs
+  a change there (`tests/test_grooming_rig_export.py` holds main's per-vertex read as the reference).
 - Shot from the rig mesh (v0.4 W5 network, plan block "W5 network"; `apps/houdini/grooming_shot.py`, region
   `_shot_net` after `_rig_bones_net`): input 3 is a rig mesh when it carries `groom_id` (RIG_TOPO's detail
   `rig_input`; a packed USD input is unpacked with that primvar first). The rig branch sits behind the switches that
