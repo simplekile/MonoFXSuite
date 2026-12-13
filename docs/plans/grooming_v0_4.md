@@ -1890,7 +1890,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   Move 1 after Measure changes only the moved lock (Helen hair_base_10, Goat hair_top_07 on `goat_split4.hiplc`);
   regions after Measure equal a full Update regions (owners and hair). pytest 2816 (3 new), accept_shells --only
   loft,cap equal to main. Left: the "regions out of date ... Update regions" line still shows after a local update
-  (main too). Trạng thái: ◐ 5148af92, chờ anh: PR.
+  (main too). Trạng thái: ◐ PR #147 chờ anh merge.
 - **2026-12-13, first root move changes every lock (the user's report in the test Houdini).** Lead's repro (hython,
   helen_fresh copy, sandbox `t204_first_move/`): Detect + Measure, then move hair_base_10's root 0.5 cm twice. Move 1:
   all 61 locks' hair changes, 44 lose 10-30 % of their points (hair_back_01 3564 -> 2484); move 2: only hair_base_10.
