@@ -2823,7 +2823,9 @@ under section 4 on its own branch and a handoff line in section 10.
   fill_d_high 1.53 -> 1.46 (fail -> pass), outside 0.247 -> 0.193; Goat measured width_mid_off 0.441 -> 0.454 (limit
   0.45, hair_top_12, also main's lowest_inside lock): the one new fail. pytest 2824; accept fx,check only main's 2.
   The user: "Open PR with it".
-  Trạng thái: ◐ 134 mở PR (kèm 1 fail sát ngưỡng).
+  Trạng thái: ◐ PR #151 chờ anh merge.
 - **2026-12-13, #150 merged (ad87845b; the user: "Merge #150").** It was based on 69fe8c00; main also has #148 and
   #149 since, so 138 re-runs opts on ad87845b against det_base_69fe8c00.
   Trạng thái: ✅ #150 ad87845b; ◐ 138 chạy lại opts trên main mới.
+- **2026-12-13, root order PR #151 (134, head 0fce483f, base 925c79b4), not merged.** Mergeable; description holds
+  the crossings, the four-scene table, the known Goat measured width_mid_off fail and the dropped variants.
