@@ -625,6 +625,8 @@ CLUMP_EDGE_ROOT_FADE = 0.1             # the restore eases in over this share of
 # hair_bang_01 / 11 (22-24 strands) at edge reach 0.87; (2, 6): Helen's lowest 0.905, widest tenth 1.16 (t202).
 EDGE_RANK_M = (2.0, 6.0)
 ROOT_ORDER = True                      # t202: root_spread hands the strips' places out in the roots' order across the whole lock
+TIP_GATHER = 0.85                      # t202: strand_smooth eases a strand's offset from the spine to this share of itself...
+TIP_GATHER_FROM = 0.94                 # ... from this u to the tip (Helen / Goat fresh tip_end_wide with root order)
 # t202: Section's outer ring on a measured / drawn lock with the strip ranks (SECTION_BLUE_NOISE off), as a share of
 # the shape's radius (1.0 put a star's hair outside its made mesh)
 EDGE_RHO = 0.97

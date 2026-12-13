@@ -3763,3 +3763,17 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
 - Clump stays on by default (t202, 2026-12-13): the user asked to try it off. With blue noise, hair_base_17's spacing read
   gap CV 0.15-0.20 off against 0.30-0.31 on, but off Helen fresh hair_base_03's tip read 1.53 its mesh's width
   (tip_end_wide, limit 1.5; 1.42 on) and Goat fresh maxseg_p95 2.11 cm (limit 2); the user's call: Clump back on.
+- Roots in order across the lock (t202, the user's ask 2026-12-13: strands cross on their way from the root):
+  root_spread still works out each strip's (s, t) places, then (`config.ROOT_ORDER`) hands the strips' places out
+  over the whole lock in the order of the roots' offset across it, each place's s with its own t; each strip keeps its
+  two edge strands. Close pairs that swap sides from the root to 0.3 of the lock: Helen hair_base_03 45 % -> 20 %,
+  hair_back_17 fresh 43 % -> 26 %, Goat hair_tail_06 42 % -> 33 %. Tried and dropped: a plain rank over the lock
+  (2 strands on the edge instead of 2 a strip, s paired with a new t: Goat fresh hair_tail_06 fill_w 0.709, Helen fresh
+  hair_back_17 fill_d 1.64); handing out the edge places too (a stretch's edge went to late joiners: 0.771); half way
+  between strip and lock rank (45 % -> 42 %). `CACHE_NET_VERSION` root-spread-8.
+- Tip gather (t202, with root order): strand_smooth eases a strand's offset from the spine to `TIP_GATHER` 0.85 of
+  itself from u `TIP_GATHER_FROM` 0.94 to the tip. With root order alone tip_end_wide read Helen fresh 1.50, Goat fresh
+  1.53 (limit 1.5; main 1.42 / 1.47); now 1.34 / 1.35. 0.8 from 0.9 was too strong: Helen fresh uncovered 0.100, Goat
+  fresh tip_width_off 0.604 (limits 0.1, 0.6). Against main 925c79b4 the four scenes keep every passing check but one:
+  Goat measured width_mid_off 0.441 -> 0.454 (limit 0.45; hair_top_12, main's lowest_inside lock too). Helen
+  measured lock_fill_d_high 1.53 -> 1.46 goes to pass, lock_outside 0.247 -> 0.193.

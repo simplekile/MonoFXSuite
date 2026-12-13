@@ -2595,7 +2595,14 @@ for (int k = 0; k < it; k++) {
     M = W;
 }
 vector P[]; resize(P, n);
-for (int i = 0; i < n; i++) P[i] = i == 0 ? P0[0] : S[i] + M[i] * WN[i];
+// t202 tip gather: over the last stretch of the lock the strand's offset from the spine eases to TIP_GATHER of
+// itself, so the lock's end comes to a point like its mesh (with the roots in order across the whole lock the
+// last 4 % of Helen hair_base_03 read 1.50 its mesh's width, Goat hair_neck_11 1.53; limit 1.5)
+float tg0 = @TG0@, tgk = @TGK@;
+for (int i = 0; i < n; i++) {
+    float ui = lerp(u0, 1, float(i) / (n - 1));
+    P[i] = i == 0 ? P0[0] : S[i] + M[i] * WN[i] * lerp(1.0, tgk, smooth(tg0, 1.0, ui));
+}
 // the root sits on the scalp while the next points already follow the mesh: the first joint was the
 // sharpest corner of most strands (Helen: 5 % of points in the first 5 % bent over 60 deg). The first
 // fifth of the strand is relaxed in place, root held, fading out along it (a hard stop made its own
@@ -2617,7 +2624,7 @@ for (int k = 0; k < it * 2; k++) {
 // setpointattrib per point from this prim wrangle is applied one by one after the threads are done, and
 // was most of this node's time
 v[]@smooth_p = P;
-"""
+""".replace("@TG0@", repr(float(config.TIP_GATHER_FROM))).replace("@TGK@", repr(float(config.TIP_GATHER)))
 
 VEX_STRAND_SMOOTH_APPLY = """// each point takes its place from its strand's smooth_p (strand_smooth); the root stays
 int pr = pointprims(0, @ptnum)[0];
