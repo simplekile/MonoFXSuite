@@ -1864,7 +1864,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   of the mesh width in the body (depth ~0.87); not the effects (clump / section +0.03 each), not density; grooming-check
   passes it (fill_w 1.15 reads p5-p95, width_profile 0.83-0.88 over the 0.80 limit). Started by the user as 134
   (local_eb332db3), branch from origin/main: find the stage, reach ~0.95 of the mesh width, add an edge check.
-  Trạng thái: ◐ af3db45b, chờ anh.
+  Trạng thái: ◐ 134 gỡ 2 fail mới (anh: "Clear fails, then PR"), rebase lên bb46218a rồi mở PR.
 - **2026-12-13, 134 pushed af3db45b on `claude/grooming-lock-edge-fill` (base b9f2d7fa), no PR.** Three stages narrowed
   hair_base_17 (measured): root_spread alone 0.915, + Clump 0.858, + Section 0.907, all 0.812. Fix: the two outer strands
   of each root strip go to the edge (`EDGE_RANK_M`); new `fx_clump_edge` pulls clumped hair back to its pre-clump width
