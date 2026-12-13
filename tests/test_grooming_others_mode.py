@@ -67,13 +67,16 @@ def test_as_displayed_keeps_each_display_dimmed() -> None:
     asis = config.OTHERS_MODES.index(config.OTHERS_AS_DISPLAYED)
     assert asis >= 3
     ghost = build_hda._vex_ghost(2, "i@lock_id", "prim")
-    assert "others_mode" not in ghost and 'chf("../xray_opacity")' in ghost
+    assert 'chi("../others_mode") == %d' % asis in ghost and "1.0 - chf(\"../xray_opacity\")" in ghost
+    assert config.as_displayed_mix(0.15) == 0.85 and config.as_displayed_mix(0.4) == 0.6   # higher level, more shown
+    assert config.as_displayed_mix(0.15) > config.GHOST_MIX                                 # dimmer than the 0.5 mix
     src = pathlib.Path(build_hda.__file__).read_text(encoding="utf-8")
     assert 'if(ch("../%s") >= 3, 0, 1)' in src                       # Hidden and As displayed embed nothing
     adapter = (pathlib.Path(__file__).resolve().parents[1] / "apps" / "houdini" / "grooming_adapter.py")
     text = adapter.read_text(encoding="utf-8")
     body = text[text.index("def cook_hair_packed"):text.index("def _outline_store")]
     assert "focus = set()" not in body and 'others == "Hidden"' in body
+    assert "config.as_displayed_mix(alpha)" in body and "|{gmix}" in body       # the copy is kept per mix
 
 
 def test_every_mode_has_a_tip() -> None:

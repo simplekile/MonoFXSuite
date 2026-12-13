@@ -3273,15 +3273,18 @@ def _vex_ghost(focus_input: int, lock_id: str, cls: str) -> str:
     in focus the geometry carries no Alpha (the viewport draws no transparency pass)."""
     tint = "{%s, %s, %s}" % config.GHOST_TINT
     return """
-// focus: the panel's selection keeps its colour, the other locks are see-through grey
+// focus: the panel's selection keeps its colour, the other locks are see-through grey (As displayed: towards the
+// grey by 1 - the X-ray level, config.as_displayed_mix)
 int fo[] = detail(%(i)d, "focus");
 if (len(fo) > 0 && find(fo, %(lid)s) < 0) {
-    v@Cd = lerp(v@Cd, %(tint)s, %(mix)s);
+    float gmix = chi("../others_mode") == %(asis)d ? clamp(1.0 - chf("../xray_opacity"), 0.0, 1.0) : %(mix)s;
+    v@Cd = lerp(v@Cd, %(tint)s, gmix);
     add%(cls)sattrib(0, "Alpha", 1.0);
     set%(cls)sattrib(0, "Alpha", @%(num)s, chf("../xray_opacity"));
 }
 """ % {"i": focus_input, "lid": lock_id, "tint": tint, "mix": config.GHOST_MIX, "cls": cls,
-       "num": "primnum" if cls == "prim" else "ptnum"}
+       "num": "primnum" if cls == "prim" else "ptnum",
+       "asis": config.OTHERS_MODES.index(config.OTHERS_AS_DISPLAYED)}
 
 
 VEX_SHADE_COLOR = """// Quick shade (t166): one hair colour, darker roots, lighter tips, a random per strand, the lock's (or group's)
