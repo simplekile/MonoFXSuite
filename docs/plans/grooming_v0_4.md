@@ -1864,7 +1864,17 @@ counted: the production pilot after the release, and any spike that sends a deci
   of the mesh width in the body (depth ~0.87); not the effects (clump / section +0.03 each), not density; grooming-check
   passes it (fill_w 1.15 reads p5-p95, width_profile 0.83-0.88 over the 0.80 limit). Started by the user as 134
   (local_eb332db3), branch from origin/main: find the stage, reach ~0.95 of the mesh width, add an edge check.
-  Trạng thái: ◐ 134.
+  Trạng thái: ◐ af3db45b, chờ anh.
+- **2026-12-13, 134 pushed af3db45b on `claude/grooming-lock-edge-fill` (base b9f2d7fa), no PR.** Three stages narrowed
+  hair_base_17 (measured): root_spread alone 0.915, + Clump 0.858, + Section 0.907, all 0.812. Fix: the two outer strands
+  of each root strip go to the edge (`EDGE_RANK_M`); new `fx_clump_edge` pulls clumped hair back to its pre-clump width
+  (at most 1.5x, inside the section box); Section scales its rings so the outer one sits at 0.97 (`EDGE_RHO`). Result
+  0.937 (slices 0.90-0.97, depth 0.863 -> 0.942); 0.965 broke two accept star checks, so backed off. New check
+  `lock_edge_reach_low` (min 0.90, hair p1-p99 width over an even fill's): Helen fresh 0.746 -> 0.983 pass (53/53 >=
+  0.95, `uncovered` now passes); Helen measured 0.695 -> 0.832 still fails, new fail lock_outside_worst 0.277 -> 0.305
+  (limit 0.30); Goat fresh 0.647 -> 0.704 fails, no new fail; Goat measured 0.490 -> 0.604 fails, new fail width_bulge
+  1.23 -> 1.43 (limit 1.4, hair_top_26 near the root); the measured scenes already failed 9-15 checks on main. pytest
+  grooming 2090, accept_v03 --only fx,check: only the 2 fails main has.
 - **2026-12-13, "As displayed" for Other locks while editing (the user: "test xem").** A fifth option beside Ghost /
   Outline / Nearby / Hidden: unpicked locks keep their own display while a lock is in focus; Ghost stays the default.
   To 135 (local_1b3e902d), branch `claude/grooming-others-as-displayed` from bb46218a; cost against Ghost measured
