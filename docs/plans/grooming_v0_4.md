@@ -1825,6 +1825,15 @@ counted: the production pilot after the release, and any spike that sends a deci
   OL21, OL13, OL5; other OLs only when results stay identical). Branch `claude/grooming-lag-fix-1` from origin/main
   041164f; groom output equal to main, before / after timings headless, pytest, accept --only. No PR until the user says.
   Trạng thái: ◐ 133.
+- **2026-12-13, lag fix batch 1 pushed: 173ba7b7 on `claude/grooming-lag-fix-1` (133), no PR yet.** Output equal to
+  main (Helen exact; Goat within main's own run-to-run spread). pytest 2810 passed (81 new); accept_v03_crumb and
+  accept_w4_truth equal. Headless medians, Helen main -> fix: export_meshes 3571 -> 297 ms, Publish (no change) 6.4 ->
+  2.1 s, release -> panel refresh 348 -> 133 ms, lock to lock 84 -> 26 ms, first field edit 308 -> 208 ms, tool echo
+  537 -> 53 ms, _drag_strands 63 -> 0.9 ms, Measure again 1.66 -> 0.56 s; first Measure 793 -> 707 ms (OL21 small
+  headless). P4 partial (paint only, no headless gain; needs a GUI check). P1 visible change: Settings count and
+  "(N set here)" now update right after the first edit. Not done: OL14, OL6 (not identical), OL7-12 (shells), OL22.
+  No GUI run (accept_t147_gui f1/f2 waits for the user), no HDA rebuild.
+  Trạng thái: ◐ 173ba7b7, chờ anh: PR / GUI.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
