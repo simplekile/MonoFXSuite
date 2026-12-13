@@ -1886,7 +1886,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   after Measure, move 1 changes only hair_base_10. So Measure changes the split's inputs (root ovals, mesh distances)
   without updating the regions, and the first write re-splits every lock (`_changed_since` / `_split_inputs_changed`).
   The lead's test-Houdini reopen ran Detect + Measure without Update regions; from now on it runs split_regions after.
-  Trạng thái: ○ chờ anh.
+  The user: fix it. To 136 (local_cf718ef7), branch `claude/grooming-measure-regions` from bb46218a: Measure updates
+  the regions of the locks it changes in the same undo step. Trạng thái: ◐ 136.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
