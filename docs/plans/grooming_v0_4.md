@@ -1876,6 +1876,9 @@ counted: the production pilot after the release, and any spike that sends a deci
   (Helen 3.40 M points against 24 k with Ghost, Goat 574 k against 29 k) when the camera turns. Test Houdini reopened
   on 8d655b68 (pid 29500, port 8101): 61 locks, no errors.
 - **2026-12-13, the user tried As displayed: keep it. PR #146 (8d655b68), not merged.**
+- **2026-12-13, the user: the other locks should dim in As displayed.** Back to 135 on the same branch / PR #146: keep
+  `_vex_ghost`'s tint and Alpha at the X-ray level for the locks out of focus (mesh, guide, hair), the edited lock clear;
+  report the cost if the hair needs per-lock packing to dim. Trạng thái: ◐ 135.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
