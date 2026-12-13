@@ -2791,3 +2791,9 @@ under section 4 on its own branch and a handoff line in section 10.
   69fe8c00, HDA rebuilt, pytest 2820, not pushed. Measured scenes no new fail (Helen outside 0.247, Goat bulge 1.36).
   Two new fresh fails from Clump off: Helen hair_base_03 tip width 1.53 (limit 1.5; Clump on 1.42), Goat maxseg
   2.11 cm (limit 2). Waiting on the user's pick.
+- **2026-12-13, #148 merged (a1e55dd6, head 11a9483c).** The user tried Clump off in 134 and chose on (11a9483c);
+  blue noise for measured / drawn locks kept (bb690721, sunflower spiral, hair_base_17 gap CV 0.15-0.31). pytest 2819;
+  accept fx,check only main's 2 fails; hair_base_17 0.943, Helen measured outside 0.247, Goat measured bulge 1.36.
+  qc was compared with bb46218a, not 69fe8c00. 137 rebases #149 on a1e55dd6; 134 tries root ordering across the lock
+  (the user's ask) on a new branch / PR. Test Houdini reopens after #149.
+  Trạng thái: ✅ #148 a1e55dd6; ◐ #149 rebase (137); ◐ root ordering (134).
