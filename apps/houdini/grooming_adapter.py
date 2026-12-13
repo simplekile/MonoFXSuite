@@ -3195,10 +3195,19 @@ def measure_summary(data: model.GroomData, ids: Iterable[int]) -> str:
 def _measure_into(node, data: model.GroomData, lock_ids: Iterable[int] | None,
                   method: str = config.MEASURE_DEFAULT) -> list[int]:
     recs = measure_records(node, lock_ids, method)
+    got = []
     for lid, rec in recs.items():
         lk = data.lock(lid)
         if lk is not None and not lk.drawn:
             lk.measured = rec
+            got.append(lk.id)
+    if got:
+        # t205: a record gives the lock its card's root oval and moves its mesh, both split inputs: the measured locks
+        # are named for the split, so write_data updates the regions in Measure's own undo step. Unnamed, the next
+        # edit's split found every measured lock's key changed and re-split them all (the user's report 2026-12-13:
+        # the first root move of any lock changed all 61 locks' hair, 44 lost 10-30 % of their points)
+        who = data.lock(got[0]).name if len(got) == 1 else f"{len(got)} locks"
+        data.mark_stale(f"{who}: measured from the mesh", got)
     return sorted(recs)
 
 
