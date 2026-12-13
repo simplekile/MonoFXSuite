@@ -2762,8 +2762,13 @@ under section 4 on its own branch and a handoff line in section 10.
   nothing (hairclump's strayamount is gated on stray_rate, never shown, always 0); preserve_length and the level
   profile are stored but not in the panel (profile not wired to the HDA at all). 137 exposes them, wires profile if
   hairclump has a ramp for it, then opens a PR.
-  Trạng thái: ◐ 137 đang làm.
+  Trạng thái: ◐ PR #149 mở; 137 chạy nốt opts.
 - **2026-12-13, merges (the user: "Merge all three").** #147 merged (e8d58462), #146 merged (69fe8c00). #148 conflicts
   with #146 (both rebuild the HDA): sent back to 134 to rebase onto 69fe8c00, rebuild the HDA, re-run pytest, accept
   and the edge-fill numbers; the lead merges it then and reopens the test Houdini on the new main.
   Trạng thái: ✅ #147 e8d58462, ✅ #146 69fe8c00; ◐ #148 134 rebase.
+- **2026-12-13, Clump params PR #149 (137), not merged.** Stray share (Hair Clump Stray Rate) + Stray amount (greyed
+  at share 0, default 1; the `if()` gate removed), Preserve length toggle, Clump Profile ramp per level (8 keys set
+  per lock from data). Helen hair_back_05, strands > 0.3 cm off their clump centre: share 0 31, 0.5/0.3 41, 0.5/1
+  111, 1/1 182. pytest 2822 / 13 skipped; accept fx,check only main's 2 fails. opts not run yet (sent back: add
+  clump_stray_crossover to KNOWN_OPTS). Only the HDA binary conflicts with #148: #149 rebases after #148 lands.
