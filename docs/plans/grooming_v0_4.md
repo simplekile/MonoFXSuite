@@ -2884,3 +2884,8 @@ under section 4 on its own branch and a handoff line in section 10.
   rest on the skin", counts for several locks, a line for Houdini sim, none for Rig mesh. pytest 2845; hython sh025 f23
   both states; grabs t210_modelled_per_lock/grabs (400 / 760 / 1100, scale 1 / 1.5), contrast 7.55 / 10.13. GUI untested.
   Trạng thái: Mesh gốc từng lọn ◐ #153 chờ anh merge.
+- **2026-12-14, #153 merged (dc081c61; the user: "Merge + reopen").** Test Houdini reopened on dc081c61 (pid 12404,
+  port 8101): Detect + Measure + Update regions 7.5 s, no errors. Follow-ups from 141: viewport Shot deform path and the
+  GUI untested; the Blender anim publish keeping the cards beside the tubes unchecked; a packed USD with both meshes and
+  no Modelled-mesh lock still runs v0.2b for every lock (main's behaviour).
+  Trạng thái: ✅ Mesh gốc từng lọn #153 dc081c61.
