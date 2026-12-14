@@ -1796,6 +1796,21 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-14, Motion Modelled mesh per lock built (t210, branch `claude/grooming-modelled-per-lock`; plan 5.6b).**
+  Engine and the menu's third value done; the panel row's look waits for the user's pick of t210 `mockups/` (A third
+  menu item / B + a line under the row, amber when the card is missing (recommended) / C three-way switch).
+  pytest 2837 passed, 13 skipped. Accept item 16 (`accept_v04_modelled.py`, 5 frames each of sh025 / sh020 sandbox copies,
+  main = f3e5e646 run twice per input; the 20 back locks on Modelled mesh, bangs and base on the rig mesh): roots 0
+  lock-frames over 0.1 cm (worst 0.0000 cm); Modelled-mesh locks against v0.2b's piece deform of the same frame beyond
+  the zone p95 0.0 cm (the same VEX on the same card points); 20 / 20 locks follow on every frame; rig-mesh locks, the
+  all-rig-mesh run and the cards-only run with the back locks set all equal to main (0 cm). One sh020 run's lock 40
+  differed by 0.0078 cm because its REST groom already differed (0.0018 cm, the cold cook's known variant, upstream of
+  any shot node); a rerun matched main, and `compare` now lists such locks apart. Frame cook on sh025 with 20
+  Modelled-mesh locks: 1.5-1.8 s on consecutive frames (all rig mesh 0.9 s); the first frame ~8 s (capture). Not
+  tested: the display path (Shot deform on) and anything in the GUI; a packed USD holding tubes and cards with no
+  lock on Modelled mesh still goes v0.2b for every lock (main's rule, follow-up); the Blender add-on's anim USD
+  keeping the card meshes beside the rig mesh (follow-up check, no add-on change made).
+
 - **2026-12-09, X-ray mode picked (the user: "Ok thay cho dim").** While editing, the other locks show by a switch
   Ghost (default) / Outline / Nearby / Hidden, plus an X-ray toggle for the edited lock. Ghost = smooth shaded, no
   wire, translucent, in each lock's own colour at 0.2 (it takes Dim's place, which kept lock colours; sheet

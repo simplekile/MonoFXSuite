@@ -2,6 +2,7 @@
 2026-12-14), one shot in a process of its own (hython), and the comparison of runs (plain python):
 
     hython accept_v04_modelled.py run <suite> <scene> <anim dir> <out dir> --mode mixed|cards [--back] [--frames a,b,c]
+                                  [--no-ref]   (no roots / v0.2b reference: the frame cook alone)
     python accept_v04_modelled.py compare <runs dir> <out.json>
 
 <scene>: t134_s_anim's `<shot>_s_anim.hiplc` copy (input 2 = the shot's animated modelled cards, OUT_HAIR_ANIM).
@@ -106,7 +107,7 @@ def run(argv):
     node.setInput(3, a_scalp)
     gnode = node.node("GROOM")
     roots = None
-    if back and mode == "mixed":
+    if back and mode == "mixed" and "--no-ref" not in args:
         om_g = net.createNode("object_merge", "accept_mm_groom")
         om_g.parm("objpath1").set(gnode.path())
         om_g.parm("xformtype").set(0)
@@ -225,8 +226,24 @@ def compare(runs_dir, out_json):
                     out[k] = max(out.get(k, 0.0), v)
         return out
 
+    def rest_moved(new, mains):
+        """Locks whose REST groom (GROOM_REST, upstream of every shot node) already differs from every main run: the
+        cold cook's own variants (main's sh025 gave lock 40 one of two ways, CLAUDE.md W6), not the shot code's."""
+        lp, _c = _lock_points(runs[new]["dir"])
+        r0 = np.load(runs[new]["dir"] + "/rest.npy").astype(float)
+        out = None
+        for m in mains:
+            d = np.linalg.norm(r0 - np.load(runs[m]["dir"] + "/rest.npy"), axis=1)
+            moved = {int(k) for k in np.unique(lp) if d[lp == k].max() > 2e-4}
+            out = moved if out is None else out & moved
+        return out or set()
+
     def equal(new, mains, label, locks=None):
         worst, bad = 0.0, []
+        at_rest = rest_moved(new, mains)
+        if at_rest:
+            rep.setdefault("rest_variants", {})[new] = sorted(at_rest)
+            locks = (locks if locks is not None else set(range(10 ** 6))) - at_rest
         for f in runs[new]["frames_run"]:
             sp = spread(mains, f)
             best = None
@@ -244,7 +261,9 @@ def compare(runs_dir, out_json):
                 if over > 2e-4:
                     bad.append((f, k, round(v, 5), round(sp.get(k, 0.0), 5)))
         add(label, not bad, round(worst, 6), "within main's own run-to-run move (+2e-4 cm)",
-            f"{len(bad)} lock-frames over; first {bad[:6]}")
+            f"{len(bad)} lock-frames over; first {bad[:6]}"
+            + (f"; left out, their rest groom already differs from main's (cold-cook variant): {sorted(at_rest)}"
+               if at_rest else ""))
 
     m_rig = [t for t, r in runs.items() if r["mode"] == "mixed" and not r["back"] and "main" in t]
     m_cards = [t for t, r in runs.items() if r["mode"] == "cards" and "main" in t]
