@@ -3051,3 +3051,13 @@ under section 4 on its own branch and a handoff line in section 10.
   verdict from W8's rows: 4 script FAIL (items 9, 10 = P7 / back ring), 12 by-hand rows. No full run yet.
   #161 -> #162 -> #163 merge without conflict (merge-tree). Trạng thái: F5 ◐ #162, script ◐ #163, L1-L4 ◐ #161 chờ anh
   merge; F3 tốc độ ◐ 152 chạy i11 / i16; F4 ◐ 150 fix7.
+- **2026-12-14, F4 Measure PR #164 (150), not merged.** Fresh Helen measured: 10 / 49 failing on main -> 4 / 49. Fixes:
+  root kinks of measured locks without rails (a smoothing step after Section on the first fifth, only bends > 40 deg);
+  tip width from the card's own cross-sections near the tip (hair_back_20 / 04 11.4 cm -> as their twins); **check
+  change for the user: Section's outline checks skip locks on their card's rails** (46 locks, the count is reported).
+  Left: hair_base_08 / 09 (kink 64, turned 0.217: the card bends ~30 deg a station while it narrows 2.9 -> 0.8 cm;
+  whole-strand smoothing took it to 49.5 but broke Section's checks), hair_bang_13 reach 0.864 (= main), density_off
+  (fails before Measure). helen_edited 12 -> 8 (none new); Goat 28 -> 28 (one new: lock_uncovered_worst 0.34 -> 0.41
+  on hair_top_10 / 11, which kink 103-128 deg on main). Groom before Measure byte-equal to main; pytest 2366; accept_v03
+  check rows as W8. #161 -> #162 -> #163 -> #164 merge without conflict.
+  Trạng thái: F4 ◐ #164 chờ anh duyệt đổi check + base_08; 152 ◐ chạy i11 sh020 / i16.
