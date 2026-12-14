@@ -2990,3 +2990,5 @@ under section 4 on its own branch and a handoff line in section 10.
   characters takes a full row, long names break after _ . -. New test fails 8 / 8 without the fix; grooming pytest
   2267; grabs t217_overview_clip, no horizontal scroll at 400 / 760 / 1100, UI 1 / 1.5. GUI untested. Touches `ui.py`
   as 148 does: check conflicts at the second merge. Trạng thái: sửa F4 ◐ #159 chờ anh merge; F2 ◐ 148 chạy lại test.
+- **2026-12-14, #158 merged (0306f956; the user: "Merge #158 now").** F1 fixed on main; test Houdini not reopened
+  (not asked). #159 and 148 wait. Trạng thái: ✅ sửa F1 #158 0306f956.
