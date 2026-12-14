@@ -1292,3 +1292,50 @@ def test_the_view_bar_never_lays_a_toggle_over_a_combo(app, prefs, monkeypatch) 
         if wrapped is not None:
             assert (toggles[0][1] > combos[0][1] + combos[0][3] - 1) == wrapped, (scale, width, toggles, combos)
         ui.close()
+
+
+LONG_NAME = "hair_back_left_side_behind_the_ear_long_lock_04"
+STALE = ["hair_back_04: measured from the mesh", "Regions were split by an older rule: Update regions"]
+
+
+@pytest.mark.parametrize("what", ["overview", "lock", "group", "drawn lock"])
+@pytest.mark.parametrize("scale", [1.0, 1.5])
+def test_long_texts_never_widen_properties(app, prefs, real_font, monkeypatch, scale, what) -> None:
+    """The reasons regions are out of date (W8 F4: one line, a sideways scroll bar) and a lock or group renamed without
+    spaces wrap inside the pane."""
+    from PySide6.QtWidgets import QLabel
+
+    from tools.fx.grooming import ui as U
+
+    monkeypatch.setattr(U, "houdini_scale", lambda: scale)
+    adapter = SpineAdapter()
+    _helen(adapter)
+    data = adapter.read_data(adapter.node)
+    data.regions_stale, data.stale_why = True, list(STALE)
+    data.lock(3).name = data.lock(901).name = LONG_NAME
+    data.groups[0].name = LONG_NAME + "_group"   # "bang": the group row selected below
+    adapter.text = data.to_json()
+    ui = U.GroomingUI()
+    c = ctl.GroomController(adapter, ui)
+    ctl.bind(ui, c)
+    c.set_node(adapter.node)
+    if what != "overview":
+        kind, ids = {"group": (ctl.SEL_GROUP, ("bang",))}.get(what) or SELECTIONS[what]
+        c.select(kind, ids)
+        ui.set_selection(c.selection)
+    ui.show()
+    cut = []
+    for width in (400, 760, 1100):
+        ui.resize(int(width * scale), int(820 * scale))
+        for _ in range(4):
+            app.processEvents()
+        need, room = ui._props_widget.minimumSizeHint().width(), ui._scroll.viewport().width()
+        if need > room or ui._scroll.horizontalScrollBar().maximum():
+            cut.append((width, need, room))
+    shown = [w.text().replace("\u200b", "") for w in ui._props_widget.findChildren(QLabel)]
+    ui.close()
+    assert not cut, cut
+    if what == "overview":
+        assert "out of date: " + "; ".join(STALE) in shown   # every reason still in words
+    else:
+        assert any(LONG_NAME in s for s in shown)

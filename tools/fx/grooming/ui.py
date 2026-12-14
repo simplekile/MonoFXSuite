@@ -244,6 +244,7 @@ PUBLISH_ARMED = "#8a5a12"   # v14: Publish while a warning stands (hidden / isol
 NARROW_PX = 760      # below this width (at size 1) the tree sits above the settings
 TREE_SHARE = 0.4     # wide: the tree's part of the window at least (docked ~1150 px, the tree had ~350, the user)
 MESSAGE_MS = 6000    # the result line fades after this; errors stay twice as long
+LONG_STAT = 24       # characters: a longer stat value takes a whole row of its box, a longer word may break
 FILTER_WORDS = {      # words the tree's filter knows besides names
     "new": lambda r: "new" in r.get("badges", []),
     "check": lambda r: "unsure" in r.get("badges", []),
@@ -626,6 +627,16 @@ def _label(text: str, role: str, color: str | None = None) -> QLabel:
     if color:
         label.setStyleSheet(f"color: {color};")
     return label
+
+
+def _breakable(text: str) -> str:
+    """`text` with zero-width spaces in any word longer than LONG_STAT (a lock or group renamed without spaces), after
+    its _ . - and else every LONG_STAT characters: a wrapped label then stays in its column instead of widening it.
+    What is read is the same."""
+    def word(match: "re.Match[str]") -> str:
+        return "\u200b".join(part[i:i + LONG_STAT] for part in re.split(r"(?<=[_.\-])", match.group(0))
+                             for i in range(0, len(part), LONG_STAT))
+    return re.sub(rf"\S{{{LONG_STAT + 1},}}", word, text)
 
 
 class _FitLabel(QLabel):
@@ -3810,7 +3821,7 @@ class GroomingUI(QWidget):
         compact = self._compact()
         lw = label_width(z, compact)
         parts = self._props_parts   # P1 (t200): what a refresh sets in place (`_parts_in_place`)
-        title = _label(props["title"], "title")
+        title = _label(_breakable(props["title"]), "title")
         title.setWordWrap(True)
         lay.addWidget(title)
         parts["title"] = title
@@ -3820,7 +3831,7 @@ class GroomingUI(QWidget):
             lay.addWidget(self._facts(props["details"], lw, parts["facts"]))
         elif props.get("subtitle"):
             lay.addSpacing(z.px(2))
-            sub = _label(props["subtitle"], "meta")
+            sub = _label(_breakable(props["subtitle"]), "meta")
             sub.setWordWrap(True)
             lay.addWidget(sub)
             parts["subtitle"] = sub
@@ -4030,16 +4041,16 @@ class GroomingUI(QWidget):
             if label.text() != text:
                 label.setText(text)
 
-        put(parts["title"], props["title"])
+        put(parts["title"], _breakable(props["title"]))
         if parts.get("subtitle") is not None:
-            put(parts["subtitle"], props["subtitle"])
+            put(parts["subtitle"], _breakable(props["subtitle"]))
         for label, row in zip(parts.get("facts") or (), props.get("details") or ()):
-            put(label, str(row[1]))
+            put(label, _breakable(str(row[1])))
             sheet = f"color: {_fact_color(row)};"
             if label.styleSheet() != sheet:
                 label.setStyleSheet(sheet)
         for label, (_name, value) in zip(parts.get("measured") or (), props.get("measured") or ()):
-            put(label, value)
+            put(label, _breakable(value))
         if parts.get("attribs") is not None:
             put(parts["attribs"], self._attribs_text(props))
         for (button, why), r in zip(parts.get("effects") or (), props.get("effects_here") or ()):
@@ -4137,7 +4148,7 @@ class GroomingUI(QWidget):
             k = _label(str(key), "small")
             k.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             k.setFixedWidth(lw)
-            v = _label(str(value), "small", color)
+            v = _label(_breakable(str(value)), "small", color)
             v.setWordWrap(True)
             grid.addWidget(k, n, 0)
             grid.addWidget(v, n, 1)
@@ -4303,16 +4314,22 @@ class GroomingUI(QWidget):
         # Properties 119 px sideways and moved the folder tabs under the mouse)
         tight = bool(getattr(self, "_tight", False))
         cols = 1 if tight else 2 if self._compact() else 3
-        for n, (name, value) in enumerate(measured):
+        row = col = 0
+        for name, value in measured:
             cell = QVBoxLayout()
             cell.setSpacing(z.px(1))
-            for text, role in ((value, "name"), (name, "small")):
+            for text, role in ((_breakable(value), "name"), (name, "small")):
                 lab = _label(text, role)
-                lab.setWordWrap(tight)
+                lab.setWordWrap(True)   # never wider than its column (W8 F4: the Regions reasons widened the pane)
                 cell.addWidget(lab)
                 if values is not None and role == "name":
                     values.append(lab)
-            grid.addLayout(cell, n // cols, n % cols)
+            # a sentence (why regions are out of date) takes a row of its own, not a third of one
+            span = cols if len(value) > LONG_STAT else 1
+            if col + span > cols:
+                row, col = row + 1, 0
+            grid.addLayout(cell, row, col, 1, span)
+            col += span
         for c in range(cols):
             grid.setColumnStretch(c, 1)
         box.setToolTip("Measured from the hair mesh in the last cook (scene units shown in cm)")
