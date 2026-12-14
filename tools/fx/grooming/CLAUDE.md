@@ -2213,7 +2213,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   importers guess bone lengths: the import step puts each tail on the next joint. Roll: first joint's Z outward,
   later joints keep the previous side (a per-joint outward test flipped Z 24 times on Helen).
 - v0.4 acceptance (W7, `tests/houdini/grooming/accept_v04.py`; plan section 7 "W7 scaffold"): a wave adds its step to
-  `Run` and takes its rows out of `NOT_HERE`; the limits there and in `qc_metrics.SHOT_LIMITS` are the plan's and are
+  `Run` and takes its rows out of `BY_HAND` (rows no step measures: never logged as PASS, listed in `verdict`
+  beside `v04_accepted`, which counts script checks only); the limits there and in `qc_metrics.SHOT_LIMITS` are the plan's and are
   held equal by `tests/test_grooming_accept_v04.py`. The module must import without `hou`. Shot metrics (grooming-check
   section 1b) grade every pair of frames and every strand; "nothing measured" fails.
 - **A crumb of the hair mesh is not a lock** (v0.3 patch, 2026-12-07, t139). Skin no root oval covers goes to the hair

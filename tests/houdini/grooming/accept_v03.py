@@ -813,8 +813,7 @@ try:
             C.log("step", step)
             C.run(f"step_{step}", fn)
     for item, (owner, what) in NOT_HERE.items():
-        C.add(item, True, "not_here", None, note=f"{owner}: {what}")
-        C.items[-1]["pass"] = "not_here"
+        C.add(item, "not_here", "not_here", None, note=f"{owner}: {what}")
 finally:
     C.write(done=True)
 print(json.dumps({"passed": all(i["pass"] is not False for i in C.items), "failed": [i["item"] for i in C.items

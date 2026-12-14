@@ -1,15 +1,15 @@
 """Acceptance of MONO Grooming v0.4, the anim mesh and hair rig (docs/plans/grooming_v0_4.md, section 7). In v0.3's
-shape (accept_v03.py). W7's scaffold: items 1, 5, 6 and 15 run (W4), W5's shot items 8-11 and 14's control run,
-W6's item 12 runs (accept_v04_sim.py, --sim-base); the others are named and report "not_here" until their wave lands.
+shape (accept_v03.py). Items 1, 4, 5, 6 and 15 run (15: the publish part), W5's shot items 8-11 and 14's control,
+W6's item 12 (accept_v04_sim.py, --sim-base), item 16. What no step measures is a BY_HAND row (the verdict rule below).
 
     hython accept_v04.py <suite> <out_dir> --work <scenes dir> --eq-base <v0.3 suite> [--only i1,i8] [--jobs N]
                          [--blender <blender.exe>] [--sides <hand-made sides .json>] [--anims <dir>]
                          [--shot-work <dir>] [--sim-base <main suite>]
 
 <scenes dir> holds v0.3's sandbox scene copies (accept_v03.py's list). <v0.3 suite> is the v0.3 build the bytes are
-held to: sandbox `tests/t119_w2b/det_base_ffeb23c` (it differs from v0.3's merge 630486b by the node icon only).
+held to: sandbox `tests/t119_w2b/det_base_fe09afe3`.
 <out_dir> is a new folder: a publish never overwrites; a re-run into it resumes (runs whose JSON says done are kept).
---only takes item names i1..i14 ("eq" = i1). <dir> (--anims) holds W2's clean rig mesh anims, `<shot>/rig_mesh.$F4.bgeo.sc`
+--only takes item names i1..i16 ("eq" = i1). <dir> (--anims) holds W2's clean rig mesh anims, `<shot>/rig_mesh.$F4.bgeo.sc`
 (sandbox `tests/t136_clean_anim/out`): items 8-11 and 14's control run each shot of SHOT_RUNS once (accept_v04_shot.py)
 on its scene in --shot-work (default --work): copies of t134_s_anim's `<shot>_s_anim.hiplc`, the anims' own grooms.
 Item 12 (W6) runs SIM_RUN's shot eight times (accept_v04_sim.py): --sim-base (a build without W6, main's) three times,
@@ -19,10 +19,18 @@ Item 16 (Motion "Modelled mesh" per lock, 2026-12-14) runs accept_v04_modelled.p
 (main's build) twice on the rig mesh + cards input and twice on the cards alone, this build three ways (all rig mesh,
 cards with the back locks on Modelled mesh, the back locks on Modelled mesh on the mixed input), at most two at a time.
 
+Item 4 runs accept_v04_topology.py twice (edits, save and reopen, add / delete; then the saved scene in a new process).
+
+Verdict (the user, 2026-12-14). A row is one of: PASS, FAIL, KNOWN, or BY_HAND: a line of plan section 7 that this
+script does not measure (it needs the GUI, the user's look, or a test made outside it). Items 2 and 3 moved to v0.3.x
+and are not v0.4's gate (MOVED). `v04_accepted` is true for a whole run (no --only) in which no script check fails; it
+says nothing about the BY_HAND rows, which `verdict` and `by_hand` in accept.json list beside it: "script items all
+pass; N rows graded by hand, ...". A BY_HAND row is never logged as PASS. A wave that scripts one adds its step to
+`Run` and takes the row out of BY_HAND.
+
 Every scene runs in a process of its own (accept_v04_eq.py), single-threaded, its JSON beside accept.json. Hython's
 exit code is not reliable: read accept.json ({item, pass, value, limit, evidence}; pass null = a KNOWN miss the user
-accepted, counted neither way; "not_here" = a line whose wave has not landed). `v04_accepted` in accept.json is true
-only for a whole run with no fail and no "not_here".
+accepted, counted neither way; "by_hand" as above).
 
 Definitions this script makes for item 1 (for the checker to judge):
   1. Output 1: v0.3's digest (P, GROOM_ATTRIBS, topology). Output 2: P, every attribute of every class, topology.
@@ -78,41 +86,47 @@ HELENS = [("helen_fresh", "helen_v01.hiplc", ("--fresh",)), ("helen_edited", "he
 KNOWN: dict = {}
 
 # ---------------------------------------------------------------------------------------------------------------------
-# items 2-14: {check: (wave, its number from plan section 7, what)}. Never loosened; a wave replaces its rows with
-# steps that measure them (add to STEPS, remove from here).
+# What plan section 7 asks and no step measures: {row: (limit, what, how it is graded)}. Never loosened; a step that
+# measures a row takes it out. "how" says what to do by hand, not a result: nothing here is graded.
 # ---------------------------------------------------------------------------------------------------------------------
-NOT_HERE = {
-    "i2_measured_width_depth": ("W1", {"off_share": 0.02},
-                                "after Measure on Helen: stored width / depth at each station within 2 % of the card's"),
-    "i2_input1_unwired": ("W1", "byte-equal", "output 1 with input 1 unwired as wired"),
-    "i2_outside_made_mesh": ("W1", {"over_mm": 2, "median": 0.0018, "worst": 0.033, "locks_over_1pct": 11},
-                             "hair outside its made mesh past the root fan, no worse than today's oval"),
-    "i2_grooming_check": ("W1", "today's limits unchanged", "grooming-check on the converted groom"),
-    "i3_centreline_p95": ("W1", {"under_cm": 0.2},
-                          "converted against unconverted, per lock root-to-tip centreline p95 (proposed: W1 measures "
-                          "it before the limit is written; the lead brings a miss to the user)"),
-    "i4_topology_after_edits": ("W2", "point count, order hash of (lock_id, ring, side) and groom_id UVs identical",
-                                "after handle move, insert / delete, ramps, Section edit, every effect add / edit / "
-                                "remove, Influence, density layer, rename, regroup, Update regions, save and reopen"),
-    "i4_second_process": ("W2", "identical", "the rig mesh built in a second process"),
-    "i4_new_and_deleted_lock": ("W2", "appends a tube and a slot; leaves its slot empty", "slots are never reused"),
-    "i7_points_matched": ("W5", {"share": 1.0}, "S-ORDER's cases that keep groom_id (rename, join, separate, re-sort)"),
-    "i7_breaks_reported": ("W5", "that lock only, at rest", "point count, re-unwrap, copied cell"),
-    "i7_other_locks": ("W5", "byte-equal to the clean run", "the locks a breaking case does not touch"),
-    "i7_silent_wrong": ("W5", {"matches": 0}, "no silent wrong match"),
-    "i8_transfer_and_blender_anims": ("W4 / W5", {"p95_cm": 0.1, "lock_frames": 0},
+BY_HAND = {
+    "i7_points_matched": ({"share": 1.0}, "S-ORDER's cases that keep groom_id (rename, join, separate, re-sort)",
+                          "outside the script: the S-ORDER cases in Houdini (unit cases: test_grooming_shot.py)"),
+    "i7_breaks_reported": ("that lock only, at rest", "point count, re-unwrap, copied cell",
+                           "outside the script: as i7_points_matched"),
+    "i7_other_locks": ("byte-equal to the clean run", "the locks a breaking case does not touch",
+                       "outside the script: as i7_points_matched"),
+    "i7_silent_wrong": ({"matches": 0}, "no silent wrong match", "outside the script: as i7_points_matched"),
+    "i8_transfer_and_blender_anims": ({"p95_cm": 0.1, "lock_frames": 0},
                                       "items 8-10 on the transfer anim and the Blender anim (W4's round trip); the "
-                                      "shot step runs the clean anims of W2's rig mesh only"),
-    "i10_sh025_curl": ("W5", {"diff_cm": 0.1}, "the same on the sh025 Curl case (t113 blocker 2)"),
-    "i11_cache_flow": ("W5", {"within_share": 0.10}, "disk and time as S-SHOT measured them"),
-    "i13_undo_steps": ("W3", {"edit": 1, "view": 0},
-                       "Bones toggle, hover names, pre-publish strip, Measured, Measure again, Rename bones, Motion "
-                       "(also W1 / W6; on 076's A5)"),
-    "i13_real_input": ("W8", {"ui_scales": [1.0, 1.5]}, "real input on the secondary monitor (needs the user's yes)"),
-    "i13_grabs_and_contrast": ("W3", {"widths_px": [400, 760, 1100]}, "grabs and the contrast pairs"),
-    "i14_faults_fail": ("W5", {"cases": ["tube moved 1 cm", "root zone off", "wrong match"]},
-                        "each fault run fails grooming-check (metrics' synthetic cases: test_grooming_check_shot.py)"),
+                                      "shot step runs the clean anims of W2's rig mesh only",
+                                      "outside the script: needs a Blender anim of the published rig"),
+    "i10_sh025_curl": ({"diff_cm": 0.1}, "item 10 on the sh025 Curl case (t113 blocker 2)",
+                       "outside the script: needs the Curl shot's anim; the user's look"),
+    "i11_cache_flow": ({"within_share": 0.10}, "disk and time as S-SHOT measured them",
+                       "outside the script: a cache run on a shot"),
+    "i13_undo_steps": ({"edit": 1, "view": 0},
+                       "Bones toggle, hover names, pre-publish strip, Measured, Measure again, Rename bones, Motion",
+                       "GUI"),
+    "i13_real_input": ({"ui_scales": [1.0, 1.5]}, "real input on the secondary monitor", "GUI (needs the user's yes)"),
+    "i13_grabs_and_contrast": ({"widths_px": [400, 760, 1100]}, "grabs and the contrast pairs",
+                               "GUI and the user's look (contrast pairs: test_dcc_panel_design_scripts.py)"),
+    "i14_faults_fail": ({"cases": ["tube moved 1 cm", "root zone off", "wrong match"]},
+                        "each fault run fails grooming-check",
+                        "outside the script: fault runs in Houdini (synthetic cases: test_grooming_check_shot.py)"),
+    "i15_scene_without_mesh": ("as plan item 15",
+                               "a new node without a hair mesh: no error, Detect's line, outputs, save / reopen / second "
+                               "process, then wiring a mesh in (the script grades the publish part only)",
+                               "outside the script: hython or GUI on a new node"),
 }
+MOVED = {"i2": "v0.3.x (Measured conversion, the user's split 2026-12-08: plan section 1)",
+         "i3": "v0.3.x (the converted groom keeps the look: with item 2)"}
+
+# item 4's steps (accept_v04_topology.py) that must leave the rig mesh's topology as the opened scene's
+TOPOLOGY_EDITS = ("handle_move", "handle_insert", "handle_delete", "width_depth_twist", "section_edit",
+                  *(f"effect_{what}_{kind}" for kind in ("clump", "curl", "kink", "frizz", "length", "bend")
+                    for what in ("add", "edit", "remove")),
+                  "influence", "density_layer", "rename", "regroup", "update_regions", "save_reopen")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -210,8 +224,57 @@ def compare_states(bases, news, spread):
             "publish_mesh": all(n["publish"]["mesh"] in [b["publish"]["mesh"] for b in bases] for n in news)}
 
 
+def judge_topology(first, second):
+    """Item 4 from accept_v04_topology.py's two JSONs: [(item, ok, value)] (no Houdini)."""
+    steps = first.get("steps") or {}
+    ran = bool(first.get("done")) and not first.get("errors")
+
+    def good(name):
+        s = steps.get(name) or {}
+        return bool(s.get("topo")) and not s.get("errors") and not s.get("raised")
+    ref = (steps.get("open") or {}).get("topo")
+    moved = [n for n in TOPOLOGY_EDITS if not good(n) or steps[n]["topo"] != ref]
+    idle = [n for n in TOPOLOGY_EDITS if n != "save_reopen" and good(n) and not steps[n].get("changed")]
+    rows = [("i4_topology_after_edits", ran and good("open") and not moved and not idle,
+             {"steps": len(TOPOLOGY_EDITS), "topology_differs_or_failed": moved, "changed_nothing": idle,
+              "points": (steps.get("open") or {}).get("points")})]
+    other = (second.get("steps") or {}).get("open") or {}
+    rows.append(("i4_second_process", bool(second.get("done") and ref and other.get("topo") == ref
+                                           and not other.get("errors")),
+                 {"first": ref, "second": other.get("topo")}))
+
+    order = ("save_reopen", "draw_a", "draw_b", "freeze_record", "drawn_ramps", "delete_a", "draw_c")
+    if not (ran and all(good(n) for n in order)):
+        return rows + [("i4_new_and_deleted_lock", False, {"missing": [n for n in order if not good(n)]})]
+    cells = {n: {k: v[1] * 8 + v[0] for k, v in steps[n]["cells"].items()} for n in order}      # {lock: UV slot}
+    bad, used = [], set(cells["save_reopen"].values())
+    for before, after in (("save_reopen", "draw_a"), ("draw_a", "draw_b"), ("delete_a", "draw_c")):
+        new = set(cells[after]) - set(cells[before])
+        if len(new) != 1 or set(cells[before]) - set(cells[after]):
+            bad.append(f"{after}: not one new lock")
+            continue
+        slot = cells[after][new.pop()]
+        if slot <= max(used):
+            bad.append(f"{after}: slot {slot} is not after {max(used)}")
+        used.add(slot)
+        if any(cells[after][k] != v for k, v in cells[before].items()):
+            bad.append(f"{after}: another lock changed slot")
+    gone = set(cells["drawn_ramps"]) - set(cells["delete_a"])
+    if len(gone) != 1 or any(cells["drawn_ramps"].get(k) != v for k, v in cells["delete_a"].items()):
+        bad.append("delete_a: not that lock only")
+    if steps["drawn_ramps"]["topo"] != steps["freeze_record"]["topo"] or not steps["drawn_ramps"].get("changed"):
+        bad.append("drawn_ramps: a drawn lock's Width / Depth ramp changed the topology, or nothing")
+    rows.append(("i4_new_and_deleted_lock", not bad, {"misses": bad,
+                                                      "last_slots": sorted(cells["draw_c"].values())[-4:]}))
+    return rows
+
+
 # items 5 and 6 (W4): the checks steps i5 / i6 make, with their limits (plan section 7, never loosened)
 STEP_ROWS = {
+    "i4_topology_after_edits": "point count, order hash of (lock_id, ring, side) and groom_id UVs identical after every "
+                               "edit, save and reopen",
+    "i4_second_process": "identical in a second process",
+    "i4_new_and_deleted_lock": "a new lock appends a tube and a slot; a deleted one leaves its slot empty",
     "i5_names_and_counts_frozen": "equal to the first publish's (three publishes: rename, lengthen 50 %, add, delete)",
     "i5_joints_on_the_guide": {"within_cm": 0.01},
     "i5_end_and_group_bones": {"end_joints_in_blender": 0, "group_bones_a_group": 1},
@@ -391,14 +454,15 @@ def _sim_local_diff(a, b):
     return out
 
 
-def _nearest_base_cm(npz, bases, frame, lock):
-    """cm: lock `lock`'s sampled points at `frame` in nosim against the nearest of the base runs (inf: not sampled)."""
+def _nearest_base_cm(npz, bases, frame, lock, mode="nosim"):
+    """cm: lock `lock`'s sampled points at `frame` in run `mode` against the nearest of runs `bases` (inf: not
+    sampled)."""
     def pts(m):
         z = npz.get(m) or {}
         if f"O{lock}" not in z or "frames" not in z or frame not in list(z["frames"]):
             return None
         return np.asarray(z[f"O{lock}"][list(z["frames"]).index(frame)], float)
-    new = pts("nosim")
+    new = pts(mode)
     got = [np.linalg.norm(new - b, axis=1).max() for b in map(pts, bases) if new is not None and b is not None and b.shape == new.shape]
     return float(min(got)) if got else float("inf")
 
@@ -444,14 +508,30 @@ def judge_sim(runs, npz=None):
                  "the sim locks marked, input 4 not wired, against a build without W6 (nothing marked), run 3 times"))
 
     def others_equal(m):
-        frames = sorted(set(by["nosim"]) & set(by[m]))
-        off = sorted({k for f in frames for k, h in by["nosim"][f]["per_lock"].items()
-                      if k not in sim and by[m][f]["per_lock"].get(k) != h})
-        return bool(frames) and bool(sim) and not off, {"frames": len(frames), "locks_differing": off[:12]}
+        """same_as_main's nearest-run rule, the runs without a sim being the base runs and nosim: a lock's SHA-1 is
+        one of theirs, else its sampled points lie within SIM_NOISE_CM of the nearest (a cold cook is not byte-stable,
+        so one run is not the reference)."""
+        bases = [b for b in SIM_BASES if ran[b]]
+        refs = [*bases, "nosim"]
+        frames = sorted(set(by[m]).intersection(*(set(by[r]) for r in refs)))
+        off, noisy = set(), {}
+        for f in frames:
+            for k in by["nosim"][f]["per_lock"]:
+                h = by[m][f]["per_lock"].get(k)
+                if k in sim or (h is not None and any(by[r][f]["per_lock"].get(k) == h for r in refs)):
+                    continue
+                d = _nearest_base_cm(npz, refs, f, k, mode=m) if h is not None else float("inf")
+                noisy[k] = max(noisy.get(k, 0.0), d)
+                if not d <= SIM_NOISE_CM:
+                    off.add(k)
+        return (len(bases) == len(SIM_BASES) and bool(frames) and bool(sim) and not off,
+                {"frames": len(frames), "locks_differing": sorted(off)[:12],
+                 "not_byte_equal_max_cm": {k: round(v, 5) for k, v in sorted(noisy.items())}})
     other = {m: others_equal(m) for m in ("pass", "moved", "vellum") if ran[m] and ran["nosim"]}
     rows.append(("i12_other_locks", len(other) == 3 and all(o for o, _v in other.values()),
                  {m: v for m, (_o, v) in other.items()} or {"ran": ran},
-                 "byte-equal to the run without a sim, every frame", "locks not marked Houdini sim, in every sim run"))
+                 {"lock": "the SHA-1 of one of the runs without a sim (base runs, nosim), else within noise_cm of the "
+                  "nearest", "noise_cm": SIM_NOISE_CM}, "locks not marked Houdini sim, in every sim run"))
 
     passd = _sim_local_diff(npz.get("nosim"), npz.get("pass"))
     worst = max((x[1] for x in passd.values()), default=None)
@@ -505,18 +585,40 @@ def judge_sim(runs, npz=None):
     return rows
 
 
-def not_here_rows(steps):
-    return [{"item": name, "pass": "not_here", "value": "not_here", "limit": limit, "evidence": "plan section 7",
-             "note": f"{wave}: {what}"}
-            for name, (wave, limit, what) in NOT_HERE.items() if name.split("_")[0] in steps]
+def by_hand_rows(steps):
+    return [{"item": name, "pass": "by_hand", "value": "by_hand", "limit": limit, "evidence": "plan section 7",
+             "note": f"{how}. {what}"}
+            for name, (limit, what, how) in BY_HAND.items() if name.split("_")[0] in steps]
+
+
+def verdict(failed, passed, known, by_hand, only=()):
+    """The run's verdict in words (the docstring's rule): the script's checks, then what is left to grade by hand."""
+    if only:
+        head = (f"partial run (--only {','.join(only)}), not an acceptance: {passed} script checks pass, "
+                f"{len(failed)} FAIL" + (f": {', '.join(failed)}" if failed else ""))
+    elif failed:
+        head = f"not accepted: {len(failed)} script checks FAIL: {', '.join(failed)}"
+    elif passed:
+        head = "script items all pass"
+    else:
+        head = "not accepted: no script check ran"
+    if known:
+        head += f"; {len(known)} KNOWN misses: {', '.join(known)}"
+    if by_hand:
+        head += f"; {len(by_hand)} rows graded by hand, not checked by this script: {', '.join(by_hand)}"
+    if not only:
+        head += "; items " + ", ".join(k[1:] for k in MOVED) + " moved to v0.3.x"
+    return head
 
 
 def summary(items, only=()):
     failed = [i["item"] for i in items if i["pass"] is False]
-    not_here = [i["item"] for i in items if i["pass"] == "not_here"]
-    return {"checks": len(items), "passed_checks": sum(1 for i in items if i["pass"] is True), "failed": failed,
-            "known": [i["item"] for i in items if i["pass"] is None], "not_here": not_here,
-            "v04_accepted": bool(items) and not failed and not not_here and not only}
+    known = [i["item"] for i in items if i["pass"] is None]
+    by_hand = [i["item"] for i in items if i["pass"] == "by_hand"]
+    passed = sum(1 for i in items if i["pass"] is True)
+    return {"checks": len(items) - len(by_hand), "passed_checks": passed, "failed": failed, "known": known,
+            "by_hand": by_hand, "moved": MOVED, "v04_accepted": bool(passed) and not failed and not only,
+            "verdict": verdict(failed, passed, known, by_hand, only)}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -734,6 +836,28 @@ class Run:
         """Item 5: bones frozen over three publishes (W4 publishes them; W3 made the record)."""
         self._rig_rows("i5")
 
+    def step_i4(self):
+        """Item 4: the rig mesh's topology through every edit, a second process, add and delete
+        (accept_v04_topology.py on the Helen copy)."""
+        scene = f"{self.work}/helen_v01.hiplc"
+        if not self.work or not os.path.isfile(scene):
+            self.add("i4_inputs", False, "no helen_v01.hiplc in --work", "there")
+            return
+        out = f"{self.out}/topo"
+        os.makedirs(out, exist_ok=True)
+        env = dict(os.environ, HOUDINI_USER_PREF_DIR=self.prefs, PYTHONDONTWRITEBYTECODE="1",
+                   PYTHONPATH=os.pathsep.join([self.suite, self.suite + "/packages/monofx_pipeline_common/src"]))
+
+        def job(name, src, *extra):
+            path = f"{out}/{name}.json"
+            argv = [self.hython, f"{HERE}/accept_v04_topology.py", self.suite, src, path, *extra]
+            return f"topo_{name}", argv, env, path
+        first = self._one(job("first", scene))[1]
+        saved = first.get("saved")
+        second = self._one(job("second", saved, "--second"))[1] if saved else {}
+        for item, ok, value in judge_topology(first, second):
+            self.add(item, ok, value, STEP_ROWS[item], evidence="topo/*.json")
+
     def step_i15(self):
         """Item 15, the publish part (W4): drawn locks only, from a new node; the scene part is W1's."""
         scene = f"{self.work}/helen_v01.hiplc"
@@ -890,7 +1014,7 @@ class Run:
                          "accept_v04_modelled.py", f"mm_{tag}.json")
 
     def run(self):
-        steps = {"i1": self.step_i1, "i5": self.step_i5, "i6": self.step_i6, "i15": self.step_i15,
+        steps = {"i1": self.step_i1, "i4": self.step_i4, "i5": self.step_i5, "i6": self.step_i6, "i15": self.step_i15,
                  "i12": self.step_i12, "i16": self.step_i16,
                  **{k: (lambda k=k: self.step_shot(k)) for k in ("i8", "i9", "i10", "i11", "i14")}}
         wanted = self.only or ["i%d" % k for k in range(1, 17)]
@@ -899,15 +1023,15 @@ class Run:
                 if name in steps:
                     self.checks.log("step", name)
                     self.checks.run(f"{name}_ran", steps[name])
-            for row in not_here_rows(wanted):
-                self.checks.add(row["item"], True, row["value"], row["limit"], evidence=row["evidence"],
+            for row in by_hand_rows(wanted):
+                self.checks.add(row["item"], row["pass"], row["value"], row["limit"], evidence=row["evidence"],
                                 note=row["note"])
-                self.checks.items[-1]["pass"] = "not_here"
-            unknown = [x for x in wanted if x not in steps and not not_here_rows([x])]
+            unknown = [x for x in wanted if x not in steps and x not in MOVED and not by_hand_rows([x])]
             if unknown:
-                self.add("only_names", False, unknown, "i1..i14")
+                self.add("only_names", False, unknown, "i1..i16")
         finally:
             self.checks.meta.update(summary(self.checks.items, self.only))
+            self.checks.log("VERDICT", self.checks.meta["verdict"])
             self.checks.write(done=True)
         print(json.dumps(summary(self.checks.items, self.only), indent=1))
 

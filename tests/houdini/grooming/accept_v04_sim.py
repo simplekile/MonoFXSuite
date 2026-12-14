@@ -262,10 +262,9 @@ def main():
 
     sim_set = set(sim_ids)
     rows, cook_s = [], []
-    # base / nosim: every OTHER_STEP-th point of each other lock per frame (cm), so a lock whose SHA-1 differs from
-    # main's can be measured (a cold cook is not byte-stable: t198 lock 40)
-    keep_other = MODE == "nosim" or MODE.startswith("base")
-    other_pts = {k: [] for k in LP if k not in sim_set} if keep_other else {}
+    # every mode: every OTHER_STEP-th point of each other lock per frame (cm), so a lock whose SHA-1 differs from a run
+    # without a sim can be measured (a cold cook is not byte-stable: t198 lock 40)
+    other_pts = {k: [] for k in LP if k not in sim_set}
     for fi, f in enumerate(frames):
         hou.setFrame(f)
         t0 = time.perf_counter()
