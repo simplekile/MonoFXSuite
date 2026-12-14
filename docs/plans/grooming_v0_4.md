@@ -2876,3 +2876,6 @@ under section 4 on its own branch and a handoff line in section 10.
   pytest 2837. Frame 1.5-1.8 s with 20 modelled locks vs 0.9 s. Left: the panel row (mockup A / B / C, the user's pick;
   141 and the lead recommend B), viewport Shot deform path and GUI untested, Blender publish keeping the cards untested.
   Trạng thái: Mesh gốc từng lọn ◐ #153, chờ chọn mockup.
+- **2026-12-14, #153 panel row: mockup B (the user: "Mockup B").** Motion menu + one line under it (what the pick does,
+  amber when input 2 has no card), read from the last shot cook. 141 builds it on #153.
+  Trạng thái: Mesh gốc từng lọn ◐ 141 làm UI B.
