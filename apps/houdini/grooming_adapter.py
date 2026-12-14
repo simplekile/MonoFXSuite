@@ -43,7 +43,7 @@ from apps.houdini.grooming_effects import (  # noqa: F401  (v0.3 B3: the panel's
     effects_solo_ids, effects_view, effects_view_id,
 )
 from apps.houdini.grooming_rig import (  # noqa: F401  (v0.4 W3: the hair rig's panel commands)
-    adopt_rig, bones_shown, joint_near, rename_bones, set_bones_overlay)
+    adopt_rig, bones_shown, joint_near, rename_bones, rename_check, set_bones_overlay)
 from apps.houdini.grooming_rig import review as rig_review  # noqa: F401
 from apps.houdini.grooming_rig import auto_sides as rig_auto_sides  # noqa: F401  (P8: the Side row's Auto)
 from apps.houdini.grooming_shells import (  # noqa: F401  (hair shells: the panel's and the Shell tool's writes)
@@ -7108,7 +7108,7 @@ __all__ = [
     "set_node_setting",
     # v0.4 W3: the hair rig (apps/houdini/grooming_rig.py)
     "rig_review", "rename_bones", "set_bones_overlay", "bones_shown", "joint_near", "rig_bone_info",
-    "rig_auto_sides", "adopt_rig",
+    "rig_auto_sides", "adopt_rig", "rename_check",
     # v0.4 W5: the shot from the animated rig mesh (apps/houdini/grooming_shot.py)
     "shot_status",
 ]
