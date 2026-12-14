@@ -3011,3 +3011,10 @@ under section 4 on its own branch and a handoff line in section 10.
 - **2026-12-14, W8 low findings L1-L4 (the user: "sửa luôn mấy lỗi nhỏ L1-L4").** 151 (local_6227d4ae, Sonnet):
   L1 Side note after Rename bones, L2 needless Rename bones warning and wording, L3 Blender re-import keeps the rigger's
   weights (or says what it drops), L4 action bar elides too early. Trạng thái: sửa L1-L4 ◐ 151.
+- **2026-12-14, L1-L4 PR #161 (151), not merged.** L1 Side note "Bones end in .l at v003; .r from the next publish";
+  L2 locks with nothing to rename left out up front, wording fixed; L3 Blender re-import with unchanged topology updates
+  the mesh in place (painted weights, own groups and attributes stay, weights follow renamed bones; changed topology
+  is named in the report; rigs imported before this always keep their weights); L4 result line takes the action bar's
+  whole free width, two lines at most, full text in the tooltip. pytest 2412; blender -b 120 checks; hython rename on
+  sandbox Helen; grabs t219_w8_low. GUI untested. Touches two lines of `grooming_adapter.py` that 150 may also edit.
+  Trạng thái: sửa L1-L4 ◐ #161 chờ anh merge; F3 ◐ 150 chạy Goat / helen_edited / accept_v03 nền.
