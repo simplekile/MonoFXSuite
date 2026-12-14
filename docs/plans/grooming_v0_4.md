@@ -3033,3 +3033,9 @@ under section 4 on its own branch and a handoff line in section 10.
   with no step) and logs not_here rows as PASS. Not checked: S-ORDER matching in Houdini, item 8 on a Blender anim,
   sh025 Curl, cache flow cost, fault runs in Houdini, Goat width, real input, panel grabs. Items 9, 10 wait on P7.
   Trạng thái: ✅ W8 146 667d64ae; vòng sửa: F3-mới, F5, script accept chưa giao.
+- **2026-12-14, W8 fix round 2 (the user: "Fix all three").** 152 (local_426b93c9, Opus): Modelled mesh shot frames
+  under item 11's 1.1 s, results unchanged, a timing row in accept_v04. 153 (local_72deff3a, Sonnet): a drawn lock on
+  an old-rule scene grows hair at once, or the message says the truth with Update regions; `terr_first_draw_keeps_the_rule`
+  follows. 154 (local_8c5d75e6, Sonnet): accept scripts (not_here logged apart, items 2 / 3 out of v0.4's gate, verdict
+  reports hand-graded items, i12 nearest base run, persist check after publishes, item 1 docstring).
+  Trạng thái: F3 tốc độ ◐ 152; F5 ◐ 153; script accept ◐ 154.
