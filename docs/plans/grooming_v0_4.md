@@ -2932,3 +2932,7 @@ under section 4 on its own branch and a handoff line in section 10.
 - **2026-12-14, #155 merged (bfc41441; the user: "Merge + reopen").** Test Houdini reopened on bfc41441 (pid 36744,
   port 8101): Detect + Measure + Update regions, no errors. Trạng thái: ✅ ô số như Houdini #155 bfc41441.
 - **2026-12-14, 143 archived (the user: "Archive 143").**
+- **2026-12-14, node picker + Follows selection (the user: "làm cả hai").** The panel stays on the node it opened on
+  and cannot pick another. 144 (local_70c46ca7) adds a node menu in the panel's top (switch, Show in Network Editor)
+  and a Follows selection toggle (never mid-tool), view state only; mockups to the user first.
+  Trạng thái: chọn node ◐ 144.
