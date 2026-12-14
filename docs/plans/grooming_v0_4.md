@@ -2889,3 +2889,5 @@ under section 4 on its own branch and a handoff line in section 10.
   GUI untested; the Blender anim publish keeping the cards beside the tubes unchecked; a packed USD with both meshes and
   no Modelled-mesh lock still runs v0.2b for every lock (main's behaviour).
   Trạng thái: ✅ Mesh gốc từng lọn #153 dc081c61.
+- **2026-12-14, archived 140 and 141 (the user: "Archive both").** 140's spike doc stays on `claude/grooming-pd-bang-sh020`
+  (d5428611); 141's work is on main (#153).
