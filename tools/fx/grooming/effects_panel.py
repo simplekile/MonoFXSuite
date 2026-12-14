@@ -72,7 +72,7 @@ def _pct(v: float) -> int:
 
 
 def _fmt(v: float) -> str:
-    return f"{v:.3g}" if abs(v) < 1000 else f"{v:,.0f}"
+    return f"{v:.3g}" if abs(v) < 1000 else f"{v:.0f}"
 
 
 def shape_word(key: dict, outlines: dict | None = None) -> str:

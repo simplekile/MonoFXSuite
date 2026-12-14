@@ -271,8 +271,8 @@ def test_the_minimum_thickness_is_a_setting_0_3_by_default():
 def test_the_strip_reads_and_writes_multipliers():
     from tools.fx.grooming import spine
     assert spine.x_text(1.3) == "×1.3" and spine.x_text(1) == "×1"
-    assert spine.parse_x("1.3") == 1.3 and spine.parse_x("x1,5") == 1.5 and spine.parse_x("×2") == 2.0
-    assert spine.parse_x("abc") is None and spine.parse_x(0) is None and spine.parse_x(True) is None
+    assert spine.parse_x("1.3") == 1.3 and spine.parse_x("x1.5") == 1.5 and spine.parse_x("×2") == 2.0
+    assert spine.parse_x("abc") is None and spine.parse_x("x1,5") is None and spine.parse_x(0) is None and spine.parse_x(True) is None
     assert spine.parse_x(config.SECTION_RANGE[1] + 1) is None
 
 

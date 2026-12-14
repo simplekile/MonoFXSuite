@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (QBoxLayout, QComboBox, QFrame, QHBoxLayout, QLabe
 from tools.fx.auto_material.ui import (ACCENT, BG_APP, BG_RAISED, LINE, LUCIDE, STATUS_COLORS, TEXT_LABEL, TEXT_META,
                                        TEXT_PRIMARY, _lucide_pixmap)
 from tools.fx.grooming import config
+from tools.fx.grooming import numfield
 from tools.fx.grooming import ui_look as K
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK, SHAPE_LABELS, SHAPE_TIPS
 
@@ -723,6 +724,8 @@ class _ParamRow(QWidget):
         self._lo, self._hi = (v * self._scale for v in s["range"])
         self._value = float(s["value"]) * self._scale
         self._commit_cb = commit
+        self._ui, self._label = ui, s["label"]
+        self._units = numfield.units_of(s.get("unit")) + ("%", "°")
         lay = QHBoxLayout(self)
         lay.setContentsMargins(z.px(4), z.px(4), z.px(2), z.px(4))
         lay.setSpacing(z.px(6 if compact else 10))
@@ -755,7 +758,7 @@ class _ParamRow(QWidget):
             name.setEnabled(False)
 
     def _text(self, v: float) -> str:
-        return f"{int(round(v))}" if self._int else (f"{v:.3g}" if abs(v) < 1000 else f"{v:,.0f}")
+        return str(numfield.whole(v)) if self._int else numfield.text(v)
 
     def _steps(self, v: float) -> int:
         U = _ui()
@@ -764,7 +767,7 @@ class _ParamRow(QWidget):
 
     def _from(self, steps: int) -> float:
         v = self._lo + (self._hi - self._lo) * steps / _ui().SLIDER_STEPS
-        return float(round(v)) if self._int else v
+        return float(numfield.whole(v)) if self._int else numfield.dragged(v)
 
     def _moved(self, steps: int) -> None:
         self.field.setText(self._text(self._from(steps)))
@@ -772,11 +775,17 @@ class _ParamRow(QWidget):
             self._commit(self._from(steps))
 
     def _typed(self) -> None:
-        try:
-            v = float(self.field.text().strip().replace(",", ".").rstrip("%°"))
-        except ValueError:
-            self.field.setText(self._text(self._value))
+        typed, shown = self.field.text().strip(), self._text(self._value)
+        if typed == shown:
             return
+        v = numfield.parse(typed, self._units)
+        if v is None:
+            self.field.setText(shown)
+            self._ui.set_message(numfield.refusal(typed, self._label, shown), error=True)
+            return
+        if self._int:
+            v = float(numfield.whole(v))
+        self.field.setText(self._text(v))
         self._commit(v)
 
     def _commit(self, v: float) -> None:

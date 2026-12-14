@@ -20,6 +20,7 @@ import math
 from typing import Any, Callable
 
 from tools.fx.grooming import config, logic, model, workspace
+from tools.fx.grooming import numfield
 from tools.fx.grooming.bones import BonesMixin
 from tools.fx.grooming.layers import SEL_LAYER, LayersMixin
 from tools.fx.grooming.effects_panel import EFFECT_KINDS_SEL, EffectsMixin
@@ -99,7 +100,7 @@ def setting_text(key: str, value: float) -> str:
     """A setting's stored value as the panel says it: a menu's word (Compete / Overlap), else the number."""
     if key in SETTING_CHOICES:
         return SETTING_CHOICES[key][choice_index(key, value)][1]
-    return _fmt(float(value) * SETTING_SCALE.get(key, 1.0)) + ("°" if key == "twist_add" else "")
+    return numfield.text(float(value) * SETTING_SCALE.get(key, 1.0)) + ("°" if key == "twist_add" else "")
 
 
 # v0.4 root areas (docs/plans/grooming_territory.md; the user, 2026-12-08): Exclusive is a setting like Density;

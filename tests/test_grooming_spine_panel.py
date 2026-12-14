@@ -196,7 +196,7 @@ def test_shape_who_and_typed_values() -> None:
     assert S.who_text([]) == S.SELECT_A_LOCK
     assert S.who_text([data.lock(1)]) == "fringe_01, edited"
     assert S.who_text([data.lock(1), data.lock(2)]) == "2 locks, 1 edited"
-    assert S.clean_value("width_cm", "2,5") == 2.5 and S.clean_value("width_cm", "0") is None
+    assert S.clean_value("width_cm", "2.5 cm") == 2.5 and S.clean_value("width_cm", "2,5") is None and S.clean_value("width_cm", "0") is None
     assert S.clean_value("taper", 3) == 1.0 and S.clean_value("thick_cm", "nan") is None
     assert S.clean_value("taper", "x") is None
 
@@ -1238,11 +1238,21 @@ def test_properties_show_the_tilt_of_the_handles(penv) -> None:
     assert "Tilt" not in dict(d[:2] for d in view.props["details"])
 
 
+def test_the_next_lock_refuses_a_comma_and_keeps_its_width(penv) -> None:
+    adapter, view, c = penv
+    before = dict(c.new_lock)
+    c.set_new_lock(width_cm="2,5")
+    assert c.new_lock == before
+    assert view.messages[-1][0].startswith('"2,5" is not a number: ') and view.messages[-1][1]
+    c.set_new_lock(width_cm="5/2")
+    assert c.new_lock["width_cm"] == 2.5
+
+
 def test_tilt_texts_and_degrees() -> None:
     import math
 
-    assert S.parse_degrees("12") == 12.0 and S.parse_degrees(" -7,5 deg ") == -7.5 and S.parse_degrees("30°") == 30
-    assert S.parse_degrees("nan") is None and S.parse_degrees("inf") is None and S.parse_degrees("") is None
+    assert S.parse_degrees("12") == 12.0 and S.parse_degrees(" -7.5 deg ") == -7.5 and S.parse_degrees("30°") == 30
+    assert S.parse_degrees("-7,5") is None and S.parse_degrees("nan") is None and S.parse_degrees("inf") is None and S.parse_degrees("") is None
     assert S.deg_text(12.04) == "12°" and S.deg_text(-0.01) == "0°" and S.deg_text(-7.5) == "-7.5°"
     assert S.handle_name(0) == "root" and S.handle_name(2) == "handle 3"
     lk = Lock(id=9, name="x", group="g", tilt=[0.0, math.radians(45)])

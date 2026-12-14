@@ -33,8 +33,6 @@ the only accent button; Shade on is a checked toggle (tinted fill, accent icon) 
 """
 from __future__ import annotations
 
-import math
-
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QToolButton,
@@ -42,6 +40,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QHBoxLayout, QLabel, QLi
 
 from tools.fx.auto_material.ui import ACCENT, BG_APP, LINE, LUCIDE, TEXT_LABEL, TEXT_META, TEXT_PRIMARY
 from tools.fx.grooming import config, shade_ramp
+from tools.fx.grooming import numfield
 
 LUCIDE.setdefault("blend", '<circle cx="9" cy="9" r="7"/><circle cx="15" cy="15" r="7"/>')
 
@@ -892,14 +891,18 @@ class RampRow(QWidget):
         self._send(shade_ramp.preset(name, *self.classic), 0)
 
     def _typed(self, i: int, field: str, text: str) -> None:
-        try:
-            v = float(text)
-        except ValueError:
+        base = self.base()
+        if not 0 <= i < len(base["keys"]):
             self.update_from(self.spec)
             return
-        base = self.base()
-        if not 0 <= i < len(base["keys"]) or not math.isfinite(v):
+        shown = _num_text(base["keys"][i].get(field, 0.0))
+        if text.strip() == shown:
+            return
+        v = numfield.parse(text)
+        if v is None:
             self.update_from(self.spec)
+            label = f"Key {i + 1} {'place' if field == 'pos' else 'brightness'}"
+            self.ui.set_message(numfield.refusal(text, label, shown), error=True)
             return
         if abs(base["keys"][i].get(field, -1e9) - v) < 1e-9:
             return
@@ -910,4 +913,4 @@ class RampRow(QWidget):
 
 
 def _num_text(v: float) -> str:
-    return f"{v:.3f}".rstrip("0").rstrip(".") if v else "0"
+    return numfield.text(v, 3)
