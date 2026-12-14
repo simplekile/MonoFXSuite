@@ -6378,7 +6378,8 @@ def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: f
     H[0] = Q[0]
     lk, gave, gave_ids, no_regions = _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name,
                                                 config.UNDO_SPINE[label])
-    msg = f"Drew {lk.name}" + (f"; skin from {', '.join(gave)}" if gave else "") + _gap_text(gap, len(H), tol_cm)
+    took = "shares skin with" if _regions_by_older_rule(node) else "skin from"     # older rule: nobody loses skin
+    msg = f"Drew {lk.name}" + (f"; {took} {', '.join(gave)}" if gave else "") + _gap_text(gap, len(H), tol_cm)
     if no_regions:
         msg += "; no regions yet: Update regions gives it skin"
     return {"id": lk.id, "name": lk.name, "gave": gave, "gave_ids": gave_ids, "gap_cm": float(gap),
@@ -6443,6 +6444,9 @@ def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edi
                 # it, in the same undo step (as Detect does); with a mesh wired nothing changes
                 split_regions(node)
                 has_regions = True
+            elif has_regions and _regions_by_older_rule(node):
+                # F5 (W8): the local update leaves an older rule's split alone, so the lock had no skin and no hair
+                _edit_old_split(node, sel, add=lk.id)
     if res["mode"] != "none":
         # note 30: the new lock takes skin by the split rule (its root area), the skin near it split again; who gave
         # skin = the locks that left a prim it now holds
@@ -6700,6 +6704,68 @@ def give_back(owners: Sequence[Sequence[int]], gone: set[int]) -> tuple[list[int
     return freed, kept
 
 
+def add_owner(owners: Sequence[int], values: dict, lock_id: int) -> tuple[list[int], dict]:
+    """Pure: one frozen region point with `lock_id` added as a co-owner that takes nothing from the others (an older
+    rule's split). `owner_div`, what each owner's density is divided by, keeps every old owner's divisor (its own,
+    else by `owner_weight`, else the number of owners) and gives the new one 1: their strands do not change and the
+    new lock grows at full density. `owner_dist` gets -1 (not measured); `owner_weight` is left as it is."""
+    out = dict(values)
+    n = len(owners)
+    if lock_id in owners:
+        return list(owners), out
+    if len(out.get("owner_dist", ())) == n and "owner_dist" in out:
+        out["owner_dist"] = list(out["owner_dist"]) + [-1.0]
+    if n:
+        div, w = list(out.get("owner_div") or ()), list(out.get("owner_weight") or ())
+        if len(div) != n:
+            div = [sum(w) / max(x, 1e-6) for x in w] if len(w) == n else [float(n)] * n
+        out["owner_div"] = div + [1.0]
+    return list(owners) + [lock_id], out
+
+
+def drop_owners(owners: Sequence[int], values: dict, gone: set[int]) -> tuple[list[int], dict]:
+    """Pure: one frozen region point without the `gone` locks, its per-owner arrays cut alike. An `owner_div` that
+    only says the number of owners is emptied again (as before `add_owner`)."""
+    keep = [k for k, o in enumerate(owners) if o not in gone]
+    out = {n: [v[k] for k in keep] if len(v) == len(owners) else list(v) for n, v in values.items()}
+    if out.get("owner_div") and all(x == len(keep) for x in out["owner_div"]):
+        out["owner_div"] = []
+    return [owners[k] for k in keep], out
+
+
+def _edit_old_split(node, points=(), add: int | None = None, gone: set[int] | None = None) -> int:
+    """A split made by an older rule is never split again piece by piece (`update_regions` leaves it until Update
+    regions), so a drawn lock's skin is written into it directly: `add` joins the owners of `points` (nobody loses a
+    prim or a strand), and `gone` (a deleted drawn lock) leaves every point it is in, which puts those points back as they were.
+    Call inside the edit's undo step. Returns how many points changed."""
+    parm = node.parm(PARM_REGIONS)
+    frozen = hou.Geometry(parm.evalAsGeometry())
+    if add is not None and frozen.findPointAttrib(ATTR_OWNER_DIV) is None:
+        frozen.addArrayAttrib(hou.attribType.Point, ATTR_OWNER_DIV, hou.attribData.Float)
+    pts = frozen.points()
+    owners = frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS)
+    arrays = {n: frozen.pointFloatListAttribValues(n) for n in (ATTR_OWNER_DIST, ATTR_OWNER_DIV, ATTR_OWNER_WEIGHT)
+              if frozen.findPointAttrib(n) is not None}
+    primary = frozen.findPointAttrib(config.ATTR_LOCK_OWNER) is not None
+    rows = points if add is not None else [i for i, own in enumerate(owners) if set(own) & gone]
+    changed = 0
+    for i in rows:
+        values = {n: list(a[i]) for n, a in arrays.items()}
+        own, new = (add_owner(list(owners[i]), values, add) if add is not None
+                    else drop_owners(list(owners[i]), values, gone))
+        if own == list(owners[i]):
+            continue
+        pts[i].setAttribValue(ATTR_LOCK_OWNERS, own)
+        if primary:
+            pts[i].setAttribValue(config.ATTR_LOCK_OWNER, own[0] if own else config.NO_OWNER)
+        for n, v in new.items():
+            pts[i].setAttribValue(n, v)
+        changed += 1
+    if changed:
+        parm.set(frozen)
+    return changed
+
+
 def delete_drawn_locks(node, lock_ids: Iterable[int]) -> dict:
     """Delete drawn locks, ONE undo step "Delete drawn lock" that also gives their skin back (the user,
     2026-11-20): the regions are split again where their going can change them (note 30, `update_regions`: the
@@ -6729,6 +6795,8 @@ def delete_drawn_locks(node, lock_ids: Iterable[int]) -> dict:
         if res["mode"] == "none":
             data.regions_stale, data.stale_why = stale_before
             grooming_store.store(node, data)
+            if before is not None and _regions_by_older_rule(node):
+                _edit_old_split(node, gone=set(done))
     if before is not None and res["mode"] != "none":
         after = node.parm(PARM_REGIONS).evalAsGeometry().pointIntListAttribValues(ATTR_LOCK_OWNERS)
         if len(after) == len(before):

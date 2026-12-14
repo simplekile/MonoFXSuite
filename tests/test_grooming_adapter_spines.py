@@ -635,3 +635,17 @@ def test_the_strand_turn_runs_after_the_smoothing_and_the_clump():
     order = config.EFFECT_BASE_ORDER
     assert order.index("clump") < order.index("tilt") < order.index("length") < order.index("frizz")
     assert "tilt_at(" in build_hda.VEX_MESH_CARRY and "edit_tilt" in build_hda.VEX_SPINE_EDIT
+
+
+def test_a_drawn_lock_on_an_older_rules_split_is_added_and_dropped_without_taking_anyones_skin():
+    # F5: that split is never split again piece by piece, so the new lock becomes a co-owner of its footprint
+    values = {"owner_dist": [0.1, 0.2], "owner_div": []}
+    own, new = ga.add_owner([1, 2], values, 7)
+    assert own == [1, 2, 7] and new["owner_dist"] == [0.1, 0.2, -1.0]
+    assert new["owner_div"] == [2.0, 2.0, 1.0]                          # the others keep their half, 7 all of it
+    assert ga.add_owner(own, new, 7) == (own, new)                      # once only
+    assert ga.add_owner([1, 2], {"owner_div": [1.0, 1.0]}, 7)[1]["owner_div"] == [1.0, 1.0, 1.0]
+    assert ga.add_owner([1, 2], {"owner_weight": [1.0, 0.5]}, 7)[1]["owner_div"] == [1.5, 3.0, 1.0]
+    assert ga.add_owner([], {"owner_div": []}, 7) == ([7], {"owner_div": []})
+    assert ga.drop_owners(own, new, {7}) == ([1, 2], values)            # deleting it puts the point back
+    assert ga.drop_owners([7], {"owner_dist": [-1.0]}, {7}) == ([], {"owner_dist": []})
