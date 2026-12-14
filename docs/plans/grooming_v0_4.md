@@ -2948,3 +2948,5 @@ under section 4 on its own branch and a handoff line in section 10.
   port 8101): Detect + Measure + Update regions, no errors; the scene holds one grooming node
   (/obj/Helen_grooming/mono_grooming), so the picker needs a second node to show a switch.
   Trạng thái: ✅ chọn node #156 a2a9a9c2.
+- **2026-12-14, 144 archived (the user: "Archive 144").** Test scene got a second node
+  /obj/Helen_grooming/mono_grooming_copy (the user: "Add a second node"; unsaved) for the picker check.
