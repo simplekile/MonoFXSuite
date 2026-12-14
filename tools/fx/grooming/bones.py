@@ -10,6 +10,10 @@ part. No Qt, no `hou`: the view is `ui_bones.py`, the rig itself `rig.py` and `a
   - Rename bones (a lock row's menu): the first click warns on the action bar ("breaks anim that keyed them"), a
     second click with the same locks renames (one undo step, `adapter.rename_bones`).
   - Properties of one lock: "Bones 6, frozen at v003" (`adapter.rig_bone_info`).
+  - A scene without the last publish's record (W8 F1: an undo after Publish, the scene reopened as last saved): the
+    strip counts against the published record ("61 frozen", never "61 new"). When Publish cannot take it by itself
+    (a published chain whose lock is not found by id and name), the strip says which and its Publish becomes "Use
+    v001's bone names" (`adapter.adopt_rig`, one undo step); the strip then shows what the next publish does.
 """
 
 from __future__ import annotations
@@ -29,12 +33,26 @@ BONES_OFF = "Bones hidden"
 BONES_NONE = "Bones: pick a MONO Grooming node first"
 
 
+ADOPT_AUTO = "Bone names from {version}'s publish: this scene had no copy of them"
+
+
+def adopt_label(version: str) -> str:
+    return f"Use {version}'s bone names"
+
+
 def review_view(summary: dict, version: str) -> dict:
     """What the review strip shows for `rig_review`'s summary: the title, the counts (word, state; zeros left out,
-    frozen last), the warn lines, and each lock's state for the rows."""
+    frozen last), the warn lines, each lock's state for the rows, and `adopt` (the published version whose names
+    the scene must take first, "" when Publish may go on)."""
     if summary.get("error"):
         return {"title": f"Bones in {version}" if version else "Bones", "counts": [],
-                "warnings": [f"The hair rig cannot be made: {summary['error']}"], "states": {}, "gone_rows": []}
+                "warnings": [f"The hair rig cannot be made: {summary['error']}"], "states": {}, "gone_rows": [],
+                "adopt": ""}
+    adopt = summary.get("adopt") or {}
+    first = []
+    if adopt:
+        first = [str(adopt.get("text") or "")] if not adopt.get("auto") else [
+            ADOPT_AUTO.format(version=adopt.get("version", ""))]
     counts = []
     for key in ("new", "renamed", "gone", "frozen"):
         n = len(summary.get(key) or ())
@@ -46,12 +64,13 @@ def review_view(summary: dict, version: str) -> dict:
             states[int(lid)] = key
     gone_rows = [(int(lid), name) for lid, name in summary.get("gone") or ()]
     return {"title": f"Bones in {version}" if version else "Bones in the next publish", "counts": counts,
-            "warnings": list(summary.get("warnings") or ()), "states": states, "gone_rows": gone_rows}
+            "warnings": first + list(summary.get("warnings") or ()), "states": states, "gone_rows": gone_rows,
+            "adopt": "" if not adopt or adopt.get("auto") else str(adopt.get("version") or "")}
 
 
 def review_key(summary: dict) -> str:
     """What the strip was shown for: a second Publish goes on only while this is the same."""
-    keep = {k: summary.get(k) for k in ("new", "gone", "renamed", "warnings", "error")}
+    keep = {k: summary.get(k) for k in ("new", "gone", "renamed", "warnings", "error", "adopt")}
     return json.dumps(keep, sort_keys=True, default=str)
 
 
@@ -125,7 +144,8 @@ class BonesMixin:
             self.bones_back()
             return True
         key = review_key(summary)
-        if self._bones_review is not None and self._bones_key == key:
+        # while the names must be taken first (W8 F1) the strip stays: a second Publish never goes on
+        if self._bones_review is not None and self._bones_key == key and not self._bones_review.get("adopt"):
             self.bones_back()
             return True
         self._bones_key = key
@@ -133,6 +153,22 @@ class BonesMixin:
         if hasattr(self.view, "show_bones_review"):
             self.view.show_bones_review(self._bones_review)
         return False
+
+    def bones_adopt(self, version: str | None = None) -> bool:
+        """The strip's "Use vNNN's bone names": the last publish's record into the scene (one undo step), then the
+        strip again for what the next publish does (or the bar when nothing changes)."""
+        call = getattr(self.adapter, "adopt_rig", None)
+        if call is None or self.node is None:
+            self.view.set_message("Bone names need Houdini")
+            return False
+        result = self._run("Bone names", lambda: call(self.node))     # a refusal says why on the line
+        if result is None:
+            return False
+        self._bones_review, self._bones_key = None, None
+        self.refresh()
+        self.bones_gate(version)
+        self.view.set_message(str(result))
+        return True
 
     def bones_back(self) -> bool:
         """Back / Esc: the action bar again, the tree unfiltered."""
@@ -248,4 +284,5 @@ class BonesMixin:
         return props
 
 
-__all__ = ["BONE_STATES", "BonesMixin", "COUNT_WORDS", "RENAME_WARN", "ROW_WORDS", "review_key", "review_view"]
+__all__ = ["ADOPT_AUTO", "BONE_STATES", "BonesMixin", "COUNT_WORDS", "RENAME_WARN", "ROW_WORDS", "adopt_label",
+           "review_key", "review_view"]

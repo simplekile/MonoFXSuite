@@ -82,6 +82,7 @@ class PublishResult:
     path: str
     version: str
     message: str
+    note: str = ""      # a word the panel adds to its line (W8 F1: "took v001's bone names from its publish")
 
 
 # ---------------------------------------------------------------------------

@@ -635,6 +635,91 @@ def publish_has_rig(copy: RigRecord | None, excluded: Sequence[bool]) -> bool:
 # ---------------------------------------------------------------------------
 # P2: the scene's copy against the last publish
 
+def _version_number(version: str) -> int | None:
+    m = _VERSION_RE.match(version or "")
+    return int(m.group(1)) if m else None
+
+
+@dataclass
+class Adoption:
+    """The last publish's record taken into a scene that has no copy of it, or an older one (W8 F1: one undo after
+    Publish, or the scene reopened as last saved, left the copy behind and P2 refused every publish after).
+
+    `record` is the published record itself, never changed: P2 compares the copy with it byte for byte. `auto` when
+    every chain still live in it finds its lock in the scene by lock id with the lock name it was published with:
+    Publish takes it without asking. Else `missing` (no lock with that id) and `renamed` (the id is there under
+    another name, maybe another lock) stop it until the artist says "Use vNNN's bone names": a missing lock's chain
+    is then gone (W3), a renamed one keeps its bones' names as any renamed lock does."""
+    record: RigRecord
+    pending: list[RigPending]
+    missing: list[str] = field(default_factory=list)     # lock names as published
+    renamed: list[tuple[str, str]] = field(default_factory=list)    # (published lock name, the scene's)
+
+    @property
+    def version(self) -> str:
+        return self.record.version
+
+    @property
+    def auto(self) -> bool:
+        return not self.missing and not self.renamed
+
+    def done_text(self) -> str:
+        """The result line once taken."""
+        text = f"took {self.version}'s bone names from its publish"
+        if self.missing:
+            text += (f"; {len(self.missing)} of its chains have no lock here and go at the next publish "
+                     f"({logic.names_text(self.missing)})")
+        if self.renamed:
+            text += f"; {len(self.renamed)} kept by lock id under another name ({self._renamed_text()})"
+        return text
+
+    def _renamed_text(self) -> str:
+        return logic.names_text([f"{old} now {new}" for old, new in self.renamed])
+
+    def ask_text(self) -> str:
+        """Why it was not taken by itself, and the way on."""
+        parts = []
+        if self.missing:
+            parts.append(f"{len(self.missing)} of its chains have no lock here ({logic.names_text(self.missing)})")
+        if self.renamed:
+            parts.append(f"{len(self.renamed)} of its chains have their lock id under another name "
+                         f"({self._renamed_text()})")
+        return (f"{self.version} has a hair rig and this scene has no copy of it: {'; '.join(parts)}. "
+                f"Use {self.version}'s bone names to go on: the others keep theirs, chains without a lock go")
+
+
+def adoption(copy: RigRecord | None, pending: Sequence[RigPending], published: RigRecord | None,
+             locks: Sequence[tuple[int, str]]) -> Adoption | None:
+    """The publish's record for a scene whose copy is missing or older (`locks`: the scene's (id, name), excluded
+    ones too), or None when there is nothing to take: no publish with a record, the copy is it already, or the copy
+    is as new or newer (a copy that differs at the same version, or one ahead of the folder, stays P2's refusal:
+    taking the folder's would undo what the scene says was published). Pending renames the record already holds
+    are dropped; the others stay pending."""
+    if published is None or copy == published:
+        return None
+    if copy is not None:
+        have, newest = _version_number(copy.version), _version_number(published.version)
+        if have is None or newest is None or have >= newest:
+            return None
+    names = {int(i): n for i, n in locks}
+    missing: list[str] = []
+    renamed: list[tuple[str, str]] = []
+    for entry in published.locks:
+        if entry.gone:
+            continue                    # gone already: comes back with its names if its lock does (W3)
+        if entry.lock_id not in names:
+            missing.append(entry.lock_name or f"lock {entry.lock_id}")
+        elif names[entry.lock_id] != entry.lock_name:
+            renamed.append((entry.lock_name or f"lock {entry.lock_id}", names[entry.lock_id]))
+    keep = []
+    for p in pending:
+        e = published.entry(p.lock_id)
+        if e is not None and (e.name, e.side) == (p.name, p.side):
+            continue
+        keep.append(p)
+    return Adoption(record=_copy(published), pending=keep, missing=missing, renamed=renamed)
+
+
 def publish_refusal(copy: RigRecord | None, published: RigRecord | None) -> str:
     """"" when Publish may go on: the scene's copy equals the last publish's record (or neither exists). Else the
     line that says why not."""

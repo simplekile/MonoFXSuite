@@ -954,6 +954,41 @@ is an input to `rig.py`, chosen by W3's network half.
   published lock's bones take a new side only through Rename bones (it re-derives name and side), as a rename does.
 - **Measured:** accept_v04 `--only i5` 5 / 5 PASS, `i5_sides_of_helen` 27 l / 25 r / 9 x = the hand list, 0 differ.
 
+#### W8 F1: Publish locked after an undo (fix, 2026-12-14; branch `claude/grooming-publish-lock-fix`, sandbox `tests/t215_publish_lock/`)
+
+- **The bug (W8 check 146, F1, High; the user: fix it first).** Publish writes the scene's copy of the record as its
+  own undo step; one Ctrl+Z, or the scene closed without saving and reopened, left no copy, P2 refused every publish
+  after ("v001 has a hair rig and this scene has no copy of it") and nothing in the panel took the record back; the
+  review strip said "61 new".
+- **The fix (`rig.adoption`, pure; `grooming_rig.adoption_of` / `adopt` / `adopt_rig`).** A scene whose copy is
+  missing or OLDER than the folder's newest `rig_map.json` takes that record, unchanged, when every chain still live
+  in it finds its lock by lock id with the lock name it was published with: Publish does it by itself, one undo step
+  "Use v001's bone names", and the result line ends "took v001's bone names from its publish". Else Publish refuses,
+  and the review strip says which chains have no lock here or have their id under another name, its accent button
+  "Use v001's bone names" in Publish's place (no dialog): taken by hand, a missing lock's chain is gone at the next
+  publish (W3), a renamed one keeps its bones' names. Pending renames the record already holds are dropped. A copy
+  at the same version that differs, or one ahead of the folder, is still P2's refusal (taking the folder's record
+  would undo what the scene says was published). Why id AND name for the automatic case: a scene of another groom
+  published into the same folder has lock ids from 0 too; the name makes a wrong match unlikely, and the button covers
+  a lock renamed since.
+- **Undo (decided here).** The record write after Publish stays its own undo step: the copy lives in the groom's own
+  parm, so ANY undo past the publish (the edit before it too) brings an older copy back, whatever this step is; going
+  outside undo would not stop that, and would hide what an undo takes away. What keeps Publish open is the adoption.
+- **The review strip** counts against the published record when the scene has none or an older one ("61 frozen",
+  never "61 new"), with the line "Bone names from v001's publish: this scene had no copy of them" when it shows.
+- **accept_v04_rig_publish's P2 step** now refuses a copy of v003's version that differs from v003's record (the
+  v002 copy it used is older, and is now taken: it records the review against v003 instead).
+- **Measured** (hython, Helen `helen_v01`, `t215_repro.py`, `out2/` and `out/`): undo, and reopen as last saved:
+  before the fix "Publish refused"; now the review reads 0 new / 61 frozen (auto), v002 publishes "took v001's bone
+  names", then a second undo (of v002's record step, the copy back to v001) and v003 "took v002's bone names". v002 and
+  v003 against v001: rig_map.json chains (names, sides, controls / deform / end, gone), group bones, the rig USD's 857
+  joint names and the FBX's 857 all equal. Partial (one published lock's id under another name): refused with the
+  line, "Use v001's bone names" takes them (review 61 frozen after), v002 equal the same way. A groom that never had a
+  rig: v001 on this branch and on main e5964a9 byte-equal (rig_map.json, grooming_data.json; USD / FBX joints equal).
+  accept_v04 `--only i5,i6` 12 / 12 PASS (the P2 row: refused on a differing v003 copy, v004 not written; the older
+  copy reviewed as 60 frozen against v003). pytest `test_grooming_rig_adopt.py` (7), `test_grooming_bones_panel.py`
+  (+3); grooming pytest 2269 passed. No GUI test.
+
 #### W3 logic (085, 2026-12-07; the pure part, built early)
 
 `tools/fx/grooming/rig.py` (no `hou`, no UI; `logic` and `config` read, `model.py` not edited), pytest

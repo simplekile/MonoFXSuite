@@ -1826,7 +1826,8 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         if result is None:
             return None
         if result.ok:
-            self.view.set_message(f"Published {result.version}: {result.path}", error=False)
+            note = f" ({result.note})" if getattr(result, "note", "") else ""
+            self.view.set_message(f"Published {result.version}: {result.path}{note}", error=False)
             self.refresh_publish_version()
         else:
             self.view.set_message(f"Not published: {result.message}", error=True)
@@ -2515,6 +2516,7 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("toggle_bones", controller.toggle_bones)          # v0.4 W3: the hair rig's chains
     ui.on("bones_show", controller.bones_show)
     ui.on("bones_back", controller.bones_back)
+    ui.on("bones_adopt", controller.bones_adopt)
     ui.on("rename_bones", controller.rename_bones)
     ui.on("rename_bones_again", controller.rename_bones_again)
     ui.on("help", controller.show_help)              # W1 (note 59): Help > the node's help, F1     # W1 (note 56): Display > Scalp, Source mesh

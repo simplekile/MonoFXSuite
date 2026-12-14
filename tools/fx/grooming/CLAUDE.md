@@ -2273,6 +2273,19 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   frozen at the first publish; the truth is the newest publish's `_grooming/rig_map.json`, the scene keeps a copy and
   its pending bone renames apart (`publish_refusal` compares the copy). `next_record` is pure: the pre-publish list is
   a dry run of it. Do not repair a `rig_map.json` that does not add up, and do not reuse a retired bone name.
+- A scene without the last publish's record (W8 F1, 2026-12-14; plan block "W8 F1"; `rig.adoption`): one undo after
+  Publish, or the scene reopened as last saved, leaves no copy (or an older one), and P2 refused every publish after
+  with nothing in the UI to get out. Now Publish takes the folder's record back by itself when every chain still live
+  in it finds its lock by lock id WITH the lock name it was published with (one undo step "Use v001's bone names",
+  result line "took v001's bone names from its publish", `PublishResult.note`); else it refuses and the review strip
+  says which chains have no lock / have their id under another name, its accent button "Use v001's bone names"
+  (`adapter.adopt_rig`) in Publish's place; then a missing lock's chain is gone at the next publish (W3), a renamed
+  one keeps its names. The record taken is the published one unchanged (P2 compares byte for byte); pending renames it
+  already holds are dropped. A copy at the same version that differs, or one ahead of the folder, stays P2's refusal.
+  The review strip counts against the published record ("61 frozen", never "61 new"). The record write after Publish
+  stays its own undo step on purpose: the copy shares the groom's parm, so any undo past the publish brings an older
+  copy back anyway; adoption is what keeps Publish open. Checks: `tests/test_grooming_rig_adopt.py`,
+  `test_grooming_bones_panel.py`; hython sandbox `tests/t215_publish_lock/`.
 - v0.4 W5 logic (`shot.py`, pure; plan block "W5 logic"): the shot matches only cells the rig record holds
   (`shot_layout`, never `logic.rig_layout`'s provisional slots); faces are checked against W2's winding (a Houdini
   SOP's order); the point-order table's topology hash is order sensitive; a ring's centre is its mean, so rest and
