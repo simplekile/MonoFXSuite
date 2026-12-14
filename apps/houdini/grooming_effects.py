@@ -29,7 +29,7 @@ try:
 except ImportError:
     hou = None  # type: ignore[assignment]
 
-from tools.fx.grooming import config, effects as fx, model
+from tools.fx.grooming import config, effects as fx, limits, model
 
 EFFECT_VIEW_PARM = "effect_view"    # int, the effect Color by influence shows, -1 none (stub: not in the network yet)
 _VIEW: dict[str, dict[str, Any]] = {}    # node path -> {"solo": [...], "view": id}: an HDA without the parms
@@ -125,8 +125,13 @@ def effects_set(node, effect_id: int, **fields) -> bool:
     if old is None:
         raise KeyError(effect_id)
     before = json.dumps(asdict(old), sort_keys=True)
+    asked = fields
+    if isinstance(fields.get("params"), dict):     # the two stored in scene units need the node's unit (limits)
+        unit = max(float(node.evalParm("unit_cm")), 1e-9) if node.parm("unit_cm") is not None else None   # None: left
+        stored = fields["params"]
+        fields = dict(fields, params=limits.clamp_params(old.kind, stored, unit))
     new = data.set_effect(effect_id, **fields)
-    cleaned = fx.cleaned_fields(fields, asdict(new))
+    cleaned = fx.cleaned_fields(asked, asdict(new))
     if json.dumps(asdict(new), sort_keys=True) == before:
         return fx.SetResult(False, cleaned)
     key = "toggle" if set(fields) == {"on"} else "rename" if set(fields) == {"name"} else "set"

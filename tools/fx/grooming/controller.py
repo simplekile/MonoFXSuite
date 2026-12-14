@@ -19,7 +19,7 @@ import contextlib
 import math
 from typing import Any, Callable
 
-from tools.fx.grooming import config, logic, model, workspace
+from tools.fx.grooming import config, limits, logic, model, workspace
 from tools.fx.grooming import numfield
 from tools.fx.grooming.bones import BonesMixin
 from tools.fx.grooming.layers import SEL_LAYER, LayersMixin
@@ -745,7 +745,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
                 "value": value, "source": source, "source_name": self._source_name(data, source),
                 "below": self._below(data, key), "mixed": mixed, "range": SETTING_RANGES[key],
                 "resettable": any(key in lv for lv in levels), "scale": SETTING_SCALE.get(key, 1.0),
-                "tip": SETTING_TIPS.get(key, ""), "choices": SETTING_CHOICES.get(key),
+                "tip": SETTING_TIPS.get(key, ""), "choices": SETTING_CHOICES.get(key), "limit": limits.SETTINGS.get(key),
             })
         order = [k for ks in SETTING_SECTIONS.values() for k in ks]
         settings.sort(key=lambda x: order.index(x["key"]) if x["key"] in order else len(order))
@@ -1114,6 +1114,11 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             raise KeyError(key)
         self._end_drag()
         holder: dict = {}
+        asked, value = float(value), limits.clamp_setting(key, float(value))
+        clamp_note = ""
+        if value != asked:
+            s = limits.setting_scale(key)
+            clamp_note = limits.said(limits.SETTINGS[key], SETTING_LABELS[key], asked * s, value * s)
 
         def change(data: model.GroomData):
             _own, levels = self._own_level(data)
@@ -1129,7 +1134,14 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             below = self._below(self._data or self.data(), key)   # t199 OL15: _edit's refresh just read it (no copy)
             keep = (below["groups"] + below["locks"]) if below else []
             note = (f"; {_names(keep)} keep their own (Reset there to follow)" if keep else "")
-            self.view.set_message(f"{SETTING_LABELS[key]} = {setting_text(key, value)} on {holder['name']}{note}")
+            held = limits.held_message(sum(bool(getattr(i, "held", False)) for i in self._infos.values()))
+            said = f"{SETTING_LABELS[key]} = {setting_text(key, value)} on {holder['name']}{note}{held}"
+            if clamp_note or held:
+                self._warn(f"{clamp_note}; {said}" if clamp_note else said)
+            else:
+                self.view.set_message(said)
+        elif clamp_note:
+            self._warn(clamp_note)
         return ok
 
     def set_overlap_preset(self, name: str) -> bool:

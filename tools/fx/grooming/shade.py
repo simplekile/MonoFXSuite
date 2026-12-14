@@ -5,7 +5,7 @@ look is the groom's: `adapter.set_shade_look` is one undo step a call. Qt-free, 
 """
 from __future__ import annotations
 
-from tools.fx.grooming import config, model, shade_ramp
+from tools.fx.grooming import config, limits, model, shade_ramp
 
 SEL_DEFAULTS, SEL_GROUP, SEL_LOCKS = "defaults", "group", "locks"   # controller's selection kinds
 UNDO_PREFIX = f"{config.HDA_LABEL}: "
@@ -126,7 +126,8 @@ class ShadeMixin:
         for key in model.SHADE_LOOK_KEYS:
             label, default, lo, hi = config.SHADE_LOOK[key]
             spec = {"key": key, "label": label, "unit": "", "range": (lo, hi), "tip": SHADE_TIPS.get(key, ""),
-                    "source": "defaults", "source_name": "All locks", "mark": "", "mixed": False}
+                    "source": "defaults", "source_name": "All locks", "mark": "", "mixed": False,
+                    "limit": limits.SHADE.get(key)}
             if kind == SEL_DEFAULTS:
                 v = float(groom.get(key, default))
                 spec.update(value=v, resettable=abs(v - float(default)) > 1e-6, source="default",

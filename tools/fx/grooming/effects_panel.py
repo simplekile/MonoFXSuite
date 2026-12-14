@@ -23,7 +23,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from tools.fx.grooming import config, model
+from tools.fx.grooming import config, limits, model
 from tools.fx.grooming import effects as fx
 
 SEL_EFFECT, SEL_EFFECT_MASK = "effect", "effect_mask"
@@ -495,6 +495,9 @@ class EffectsMixin:
                                     "Share of the strand from the root where the bend starts"))
             if p["axis"] == "down":
                 out.append(self._note("World down is gravity at rest: in a shot it turns with the head."))
+        for s in out:
+            if s["type"] == "slider":     # "levels/0/size" -> size
+                s["limit"] = limits.EFFECTS.get((e.kind, s["key"].rsplit("/", 1)[-1]))
         return out
 
     def clump_size_warnings(self, data: model.GroomData, e: fx.Effect) -> list[str]:
@@ -544,7 +547,7 @@ class EffectsMixin:
         return out
 
     def _spread(self, e: fx.Effect) -> list[dict]:
-        return [self._slider("opacity", "Opacity", e.opacity, (0.0, 1.0), "%", "How much of the effect: 0 none",
+        out = [self._slider("opacity", "Opacity", e.opacity, (0.0, 1.0), "%", "How much of the effect: 0 none",
                              scale=100.0),
                 self._slider("amount", "Amount", e.amount, (0.0, 1.0), "%",
                              "Share of strands it touches (a random draw per strand and seed)", scale=100.0),
@@ -552,6 +555,9 @@ class EffectsMixin:
                              "Random spread of its strength per strand"),
                 self._slider("seed", "Seed", e.seed, (0.0, 100.0), "", "The random draw of Amount and Variation",
                              integer=True)]
+        for s in out:
+            s["limit"] = limits.EFFECT_ROW[s["key"]]
+        return out
 
     def _influence(self, data: model.GroomData, e: fx.Effect) -> dict:
         owners: list[tuple[str, dict]] = [("All locks", {"scope": "all", "group": "", "locks": []})]

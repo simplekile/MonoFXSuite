@@ -32,7 +32,7 @@ import importlib
 import math
 from typing import Any
 
-from tools.fx.grooming import config, logic, model
+from tools.fx.grooming import config, limits, logic, model
 from tools.fx.grooming import numfield
 
 # The tools and drag modes: the names of points_keys (B3), kept here so the panel runs without it
@@ -259,13 +259,20 @@ def picked_section(data: model.GroomData, handles: list[tuple[int, int]], counts
 
 
 def clean_value(key: str, value: Any) -> float | None:
-    """A drawn lock's width / thickness (cm, over 0) or tip taper (0..1) as typed; None when it is not one."""
-    v = numfield.parse(value, () if key == "taper" else ("cm",))
+    """A drawn lock's width / thickness (cm, over 0) or tip taper (0..1) as read from a record; None when it is not
+    one. A value typed in the panel goes through `typed_value` instead, which clamps and says so."""
+    v = typed_value(key, value)
     if v is None:
         return None
     if key == "taper":
         return min(1.0, max(0.0, v))
     return v if v > 0 else None
+
+
+def typed_value(key: str, value: Any) -> float | None:
+    """The number typed for a drawn lock's width / thickness / taper, None when it is not one (`limits.DRAWN` is
+    the caller's)."""
+    return numfield.parse(value, () if key == "taper" else ("cm",))
 
 
 def no_lock_layers(data: model.GroomData) -> list[model.MaskLayer]:
@@ -982,6 +989,7 @@ class SpineMixin:
             self.view.set_message(numfield.refusal(value, "Tilt"), error=True)
             self.show_tools()
             return False
+        deg, note = limits.clamped(limits.TILT, "Tilt", deg)
         data = self.data()
         ids = self.edit_targets(data)[0]
         picked = self._picked_handles(ids)
@@ -993,6 +1001,8 @@ class SpineMixin:
         now = picked_tilt(data, picked, counts)
         if not now["mixed"] and now["deg"] is not None and abs(now["deg"] - round(deg, 1)) < 0.05:
             self.show_tools()
+            if note:
+                self._warn(note)
             return False                     # the value it has: no undo step
         changes: dict[int, dict[int, float]] = {}
         for lid, k in picked:
@@ -1002,7 +1012,11 @@ class SpineMixin:
             return False
         what = (f"{handle_name(picked[0][1])} of {data.lock(picked[0][0]).name}" if len(picked) == 1
                 else f"{len(picked)} handles")
-        self.view.set_message(f"Tilt {deg_text(deg)} on {what} (Ctrl+Z takes it back)")
+        said = f"Tilt {deg_text(deg)} on {what} (Ctrl+Z takes it back)"
+        if note:
+            self._warn(f"{note}; {said}")
+        else:
+            self.view.set_message(said)
         return bool(res.get("locks", True))
 
     def set_section_x(self, which: str, value) -> bool:
@@ -1010,15 +1024,13 @@ class SpineMixin:
         (`adapter.set_section`)."""
         if self.node is None:
             return False
-        x = parse_x(value)
+        x = numfield.parse(value, numfield.TIMES)
         word = "Width" if which == "width" else "Depth"
         if x is None:
-            lo, hi = config.SECTION_RANGE
-            why = (f"{word} ×: a number from {lo:g} to {hi:g}" if numfield.parse(value, numfield.TIMES) is not None
-                   else numfield.refusal(value, f"{word} ×"))
-            self.view.set_message(why, error=True)
+            self.view.set_message(numfield.refusal(value, f"{word} ×"), error=True)
             self.show_tools()
             return False
+        x, note = limits.clamped(limits.SECTION_X, f"{word} ×", x)
         data = self.data()
         ids = self.edit_targets(data)[0]
         picked = self._picked_handles(ids)
@@ -1030,6 +1042,8 @@ class SpineMixin:
         now = picked_section(data, picked, counts, which)
         if not now["mixed"] and now["x"] is not None and abs(now["x"] - round(x, 2)) < 0.005:
             self.show_tools()
+            if note:
+                self._warn(note)
             return False
         changes: dict[int, dict[int, float]] = {}
         for lid, k in picked:
@@ -1039,7 +1053,11 @@ class SpineMixin:
             return False
         what = (f"{handle_name(picked[0][1])} of {data.lock(picked[0][0]).name}" if len(picked) == 1
                 else f"{len(picked)} handles")
-        self.view.set_message(f"{word} {x_text(x)} on {what} (Ctrl+Z takes it back)")
+        said = f"{word} {x_text(x)} on {what} (Ctrl+Z takes it back)"
+        if note:
+            self._warn(f"{note}; {said}")
+        else:
+            self.view.set_message(said)
         return bool(res.get("locks", True))
 
     def reset_tilt(self) -> bool:
@@ -1084,18 +1102,21 @@ class SpineMixin:
 
     def set_new_lock(self, **fields) -> dict:
         """The next drawn lock's width / thickness (cm) and tip taper, from the strip (view state, no undo)."""
+        notes: list[str] = []
         for key, value in fields.items():
             if key not in DRAWN_RANGES:
                 raise KeyError(key)
-            v = clean_value(key, value)
+            v = typed_value(key, value)
             if v is None:
-                why = (f"{DRAWN_LABELS[key]}: a number over 0" if numfield.parse(value, ("cm",)) is not None
-                       else numfield.refusal(value, DRAWN_LABELS[key]))
-                self.view.set_message(why, error=True)
+                self.view.set_message(numfield.refusal(value, DRAWN_LABELS[key]), error=True)
                 continue
-            self.new_lock[key] = v
+            self.new_lock[key], note = limits.clamped(limits.DRAWN[key], DRAWN_LABELS[key], v)
+            if note:
+                notes.append(note)
         self._state_call("set_new_lock", self.new_lock["width_cm"], self.new_lock["thick_cm"], self.new_lock["taper"])
         self.show_tools()
+        if notes:
+            self._warn("; ".join(notes))
         return dict(self.new_lock)
 
     # ------------------------------------------------------------------
@@ -1195,10 +1216,11 @@ class SpineMixin:
         drawn takes it too (review 4)."""
         if key not in DRAWN_RANGES:
             raise KeyError(key)
-        v = clean_value(key, value)
+        v = typed_value(key, value)
         if v is None:
-            self.view.set_message(f"{DRAWN_LABELS[key]}: a number over 0", error=True)
+            self.view.set_message(numfield.refusal(value, DRAWN_LABELS[key]), error=True)
             return False
+        v, note = limits.clamped(limits.DRAWN[key], DRAWN_LABELS[key], v)
         data = self.data()
         ids = [lk.id for lk in self._selected_locks(data) if lk.drawn]
         if not ids:
@@ -1212,7 +1234,10 @@ class SpineMixin:
         text = res.get("message", "Drawn lock")
         if key == "width_cm" and res.get("locks"):
             text += "; regions out of date (its footprint changed): Update regions"
-        self.view.set_message(text)
+        if note:
+            self._warn(f"{note}; {text}")
+        else:
+            self.view.set_message(text)
         return bool(res.get("locks"))
 
     def drawn_selected(self) -> list[int]:
@@ -1274,7 +1299,7 @@ class SpineMixin:
                 for key in ("width_cm", "thick_cm", "taper"):
                     v = clean_value(key, getattr(rec, key, None))
                     if v is not None:
-                        self.new_lock[key] = v
+                        self.new_lock[key] = limits.DRAWN[key].clamp(v)
                 t = getattr(rec, "tool", None)
                 if t == TOOL_PAINT:
                     t = TOOL_SELECT        # the record says Paint: the panel's Paint is `paint_layer_id`

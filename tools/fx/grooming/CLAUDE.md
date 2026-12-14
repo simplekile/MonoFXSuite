@@ -3876,3 +3876,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
 - Checks: `tests/test_grooming_node_pick.py` (30: which node, when a switch waits, the menu, the toggle's pref, the
   row). Grabs: sandbox `tests/t212_node_picker/grabs/` (400 / 760 / 1100 x 1 / 1.5, on / off / no node, the menu).
   Not yet checked in GUI Houdini (the user's go first).
+- Number limits (W8 finding F2: Density 999999 hung Houdini, -20 was stored). `limits.py` holds every number's hard
+  range and the reason, in the units the panel shows; past it the value is CLAMPED and the message line says so (never
+  refused, never a dialog; text that is not a number is still refused). A new number field takes its `Limit`
+  (`spec["limit"]`, or `limit=`) and says the note with `ui.commit_noted`; a new stored number is added to
+  `GroomData.clamp_numbers` (run by every write, so a script or old scene cannot hold one past it). The cook also
+  holds strand counts to `STRANDS_PER_LOCK_MAX` / `STRANDS_PER_GROOM_MAX` (`held_factors` in `cook_lock_keys`, via
+  the lock's strand factor; `LockInfo.held`), because a valid density on a large area is still millions of strands.
+  `cook_lock_keys` is not covered by pytest: check a change there in hython.

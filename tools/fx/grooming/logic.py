@@ -42,6 +42,7 @@ class LockInfo:
     layered: bool = False       # a layer covers some of its skin
     root_cm2: float = 0.0       # note 49: its root oval, Width x Depth at the root handle (cm2)
     few_strands: bool = False   # note 49 / P8: its skin is small for its root area (`few_strands`): the panel warns
+    held: bool = False          # it asks more strands than the cook grows (limits.held_factors); `strands` is the held count
 
 
 @dataclass

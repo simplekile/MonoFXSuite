@@ -51,7 +51,7 @@ from apps.houdini.grooming_shells import (  # noqa: F401  (hair shells: the pane
     set_mirror, set_part_stroke, set_sheet_length, shell_lock_ids, shell_mesh, shells_of,
 )
 from apps.houdini.grooming_shot import shot_status  # noqa: F401  (v0.4 W5: the shot from the animated rig mesh)
-from tools.fx.grooming import config, logic, model, shade_ramp
+from tools.fx.grooming import config, limits, logic, model, shade_ramp
 from tools.fx.grooming.logic import DetectReport, LockInfo, MeshPiece, PublishResult
 
 # Color by Root area ("root_area" in the code) is drawn by this adapter (`set_display(node, mode, "root_area")`): the
@@ -984,7 +984,9 @@ class live_writes:
 def write_data(node, data: model.GroomData, label: str) -> None:
     """Store `groom_data`; one undo step named `label`. When the edit named locks whose root, root oval, group or
     mesh changed (`data.mark_stale(..., ids)`, note 30), the regions near them are split again in the same step.
-    Inside `live_writes` the data is stored and nothing is split."""
+    Inside `live_writes` the data is stored and nothing is split. Every number is brought inside its hard range
+    first (`GroomData.clamp_numbers`): a script cannot write a value that would hang the cook."""
+    data.clamp_numbers()
     if _LIVE["depth"]:
         grooming_store.store(node, data)
         return
@@ -1386,6 +1388,7 @@ def write_data_live(node, data: model.GroomData) -> None:
     """Store `groom_data` with no undo step: the ticks of a slider drag. The drag's release writes the
     final value with write_data, after putting the value from before the drag back, so one undo returns
     to where the drag started."""
+    data.clamp_numbers()
     with hou.undos.disabler():
         grooming_store.store(node, data)
 
@@ -1467,6 +1470,10 @@ def lock_infos(node) -> list[LockInfo]:
                 n = int(round(rows[lid]["strands"] * keep + add))
                 infos[k] = replace(info, strands=n, layer_strands=int(round(add)), keep_share=float(keep),
                                    mask_share=n / max(rows[lid]["strands"], 1e-9), layered=True)
+    # the cook's strand limits (limits.held_factors), as lock_keys applies them: the counts the panel shows
+    for k, f in enumerate(limits.held_factors([1.0] * len(infos), [i.strands for i in infos])):
+        if f < 1.0:
+            infos[k] = replace(infos[k], strands=int(round(infos[k].strands * f)), held=True)
     return sorted(infos, key=lambda i: i.id)
 
 
@@ -3713,6 +3720,31 @@ def _catch_up_id(nid: int) -> None:
         ensure_split(node)
 
 
+def _held_factors(geo, rk, mask_sets, mask_adds, lock_ids, excluded, disps, mode, light, dragged, drag_f,
+                  publishing, groom) -> list[float]:
+    """One strand factor a spine row, under the cook's strand limits (`limits.held_factors`): what the view asks
+    of the lock (preview / drag / full), lowered so no lock passes STRANDS_PER_LOCK_MAX and the groom
+    STRANDS_PER_GROOM_MAX. Asked at factor 1: density x the lock's skin (region_frame) plus its layers' roots;
+    a lock that grows nothing here asks none."""
+    n = len(lock_ids)
+    density = geo.primFloatAttribValues("density") if geo.findPrimAttrib("density") is not None else [0.0] * n
+    grows = geo.primIntAttribValues("grows") if geo.findPrimAttrib("grows") is not None else [1] * n
+    base, asked = [], []
+    for row, lid in enumerate(lock_ids):
+        disp = disps[row] if disps is not None else config.DISPLAY_MODES.index(mode) \
+            if mode in config.DISPLAY_MODES else len(config.DISPLAY_MODES) - 1
+        f = light if disp == config.DISPLAY_MODES.index("hair_preview") else 1.0
+        if lid in dragged and not publishing:
+            f = min(f, drag_f)
+        base.append(1.0 if publishing else f)
+        region = rk.get(lid)
+        adds = float(mask_adds[lid]) if 0 <= lid < len(mask_sets) and mask_sets[lid] >= 0 and lid < len(mask_adds) \
+            else 0.0
+        on = (not excluded[row]) if groom else grows[row]
+        asked.append(density[row] * region[1] + adds if region and on and lid >= 0 else 0.0)
+    return limits.held_factors(base, asked)
+
+
 def cook_lock_keys(sop, groom: bool = False) -> None:
     """Python SOP "lock_keys", hair modes only: per spine `cache_key` (a digest of everything the
     per-lock hair loop reads for that lock: its spine and settings, its region, its mesh piece, the
@@ -3878,6 +3910,8 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     cache.set_limit(sid, undo_cache_limit(top))
     has_disp = geo.findPrimAttrib("disp") is not None
     preview_mode = config.DISPLAY_MODES.index("hair_preview")
+    strand_caps = _held_factors(geo, rk, mask_sets, mask_adds, lock_ids, excluded, disps if has_disp else None, mode,
+                         light, dragged, drag_f, publishing, groom)
     keys, flags, factors, modes, captures, drags, grows, msets, madds = [], [], [], [], [], [], [], [], []
     akeys, aflags = [], []
     has_excluded = geo.findPrimAttrib("excluded") is not None
@@ -3895,6 +3929,7 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
             f = min(f, drag_f)
         if publishing:
             f = 1.0
+        f = min(f, strand_caps[row])
         factors.append(f)
         drags.append(int(drag))
         # captured only where a deform reads it (capture_flag): the display while Shot deform is on,
@@ -6105,7 +6140,8 @@ def set_tilt(node, tilts: dict, add: bool = False) -> dict:
             if row is None:
                 raise KeyError(f"lock {lid} has no spine (not detected)")
             K = len(_handles_now(lk, row, unit)[0])
-        new_tilts[lid] = logic.set_tilts(lk.tilt, K, changes, add=add)     # ValueError for a handle outside 0..K-1
+        new_tilts[lid] = [limits.clamp_tilt(t) for t in
+                          logic.set_tilts(lk.tilt, K, changes, add=add)]     # ValueError for a handle outside 0..K-1
     for lid, new in new_tilts.items():
         lk = data.lock(lid)
         if new != list(lk.tilt):

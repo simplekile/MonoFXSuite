@@ -105,6 +105,7 @@ from tools.fx.auto_material.ui import (
     _rgba,
 )
 from tools.fx.grooming import config
+from tools.fx.grooming import limits
 from tools.fx.grooming import numfield
 from tools.fx.grooming import ui_look as K
 from tools.fx.grooming import ui_layers as L
@@ -903,6 +904,20 @@ def refuse_typed(widget: QWidget, typed: str, label: str, kept: str) -> None:
         w = w.parentWidget()
     if w is not None:
         w.set_message(numfield.refusal(typed, label, kept), error=True)
+
+
+def commit_noted(widget: QWidget, note: str, commit: Callable[[], None]) -> None:
+    """Run `commit` and let the message line say `note` (a value clamped to its hard range) along with what the
+    commit says, or alone when it says nothing."""
+    w = widget
+    while w is not None and not hasattr(w, "hold_note"):
+        w = getattr(w, "parentWidget", lambda: None)()
+    if not note or w is None:
+        commit()
+        return
+    w.hold_note(note)
+    commit()
+    w.flush_note()
 
 
 # ---------------------------------------------------------------------------
@@ -2145,8 +2160,9 @@ class _SettingRow(QWidget):
             self.field.setText(shown)
             refuse_typed(self, typed, self._spec["label"], shown)
             return
+        value, note = limits.clamped(self._spec.get("limit"), self._spec["label"], value)
         self.field.setText(numfield.text(value))
-        self._commit(value)
+        commit_noted(self, note, lambda: self._commit(value))
 
     def _on_choice(self, _index: int) -> None:
         value = self.combo.currentData()
@@ -2174,6 +2190,7 @@ class _SettingRow(QWidget):
 # The window
 # ---------------------------------------------------------------------------
 class GroomingUI(QWidget):
+    _held_note = ""      # a clamp said with the next message (`hold_note`)
 
     def __init__(self, parent: QWidget | None = None, docked: bool = False):
         super().__init__(parent)
@@ -4385,9 +4402,21 @@ class GroomingUI(QWidget):
         items = self._tree.selectedItems()
         return items[0].data(COL_NAME, ROLE_ROW)["id"] if items else None
 
+    def hold_note(self, note: str) -> None:
+        """`note` goes in front of the next message (a value clamped on its way to the node)."""
+        self._held_note = note
+
+    def flush_note(self) -> None:
+        """The held note on its own, when the commit said nothing."""
+        if self._held_note:
+            self.set_message("", warn=True)
+
     def set_message(self, text: str, error: bool = False, warn: bool = False) -> None:
         """The result line; it fades after MESSAGE_MS (errors stay twice as long). A state that lasts
         (isolate, strands, hidden locks at Publish) is told by the banner or the warning, not here."""
+        if self._held_note:
+            note, self._held_note = self._held_note, ""
+            text, warn = (f"{note}; {text}" if text else note), True
         self._message_full = text or ""
         self._message_label.setToolTip("")
         self._fit_message()
