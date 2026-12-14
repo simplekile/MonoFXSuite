@@ -346,6 +346,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         if exr is not None:
             self.set_edit_xray(exr())
         self.attach_shade()   # t166 Quick shade
+        self.remember_selection()   # Follows selection: what is selected now does not take the panel back
 
     def set_xray(self, level: str) -> bool:
         """X-ray strength of the locks out of focus (the artist's own choice, kept by the panel)."""

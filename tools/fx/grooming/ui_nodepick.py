@@ -24,7 +24,6 @@ PREF_FOLLOW = "follow_selection"
 FOLLOW_DEFAULT = True     # t212: the user picked mockup B with Follow selection on ("B, bật sẵn", 2026-12-14)
 FOLLOW_TIP = ("Follow selection: selecting another MONO Grooming node in the Network Editor opens it here. Other"
               " nodes change nothing; it waits while you drag, paint, edit points or draw a lock")
-SHOW_TIP = "Select this node and frame it in the Network Editor"
 NO_NODES = "No MONO Grooming node in the scene"
 
 
@@ -65,7 +64,6 @@ def fill_node_menu(ui, menu: QMenu, with_follow: bool = True) -> None:
         act = menu.addAction(f"{row['name']}\t{row['network']}")
         act.setCheckable(True)
         act.setChecked(bool(row.get("current")))
-        act.setToolTip(row["path"])
         act.triggered.connect(lambda _c=False, p=row["path"]: ui._fire("pick_node", p))
     if nodes:   # Qt sizes the shortcut column under the sheet's font: the network was cut ("/obj/char_Merma")
         from PySide6.QtGui import QFont, QFontMetrics
@@ -84,7 +82,6 @@ def fill_node_menu(ui, menu: QMenu, with_follow: bool = True) -> None:
         act.triggered.connect(lambda on: ui.set_follow_selection(on))
     from tools.fx.grooming import ui_look as K
     act = menu.addAction(K._crisp_icon("locate", ui.z.px(15), TEXT_LABEL), "Show in Network Editor")
-    act.setToolTip(SHOW_TIP)
     act.setEnabled(bool(info.get("can_show")))
     act.triggered.connect(lambda: ui._fire("show_in_network"))
 

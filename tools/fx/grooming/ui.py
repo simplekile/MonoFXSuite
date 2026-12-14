@@ -2579,8 +2579,7 @@ class GroomingUI(QWidget):
         chip.setAccessibleName("Node")
         chip.setToolTip("The MONO Grooming node this panel edits: click for the others in the scene")
         chip.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        menu = self._menu(chip)
-        menu.setToolTipsVisible(True)
+        menu = self._menu(chip)     # no row tooltips: nothing is cut, and they covered the rows
         menu.aboutToShow.connect(lambda m=menu: NP.fill_node_menu(self, m, with_follow=False))
         chip.setMenu(menu)
         self._node_chip, self._node_menu = chip, menu

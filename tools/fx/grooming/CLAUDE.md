@@ -3838,7 +3838,7 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   ticked, then Show in Network Editor), its network (meta), and the Follow selection toggle (accent while on).
   Docked and floating alike. Logic in `node_pick.py` (pure parts + `NodePickMixin`), view in `ui_nodepick.py`.
 - A pick goes through `set_node`, which ends Paint / Edit points / Draw lock of the old node first (the message says
-  so). Show in Network Editor = `adapter.show_in_network` (select alone, undo off, frame in a Network Editor showing
+  so), then makes the node Houdini's selected and current node (`adapter.select_node`, undo off). Show in Network Editor = `adapter.show_in_network` (select alone, undo off, frame in a Network Editor showing
   the node's network, else the first one moved there).
 - Follow selection (pref `follow_selection`, ON by default): the poll reads `adapter.selected_groom_nodes()` (Houdini's
   selection only, nothing cooks) BEFORE anything else, from the idle loop (`_when_idle`). The node selected last
@@ -3847,8 +3847,16 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   cooks (`ui.change_running`, true from `set_busy`, before the loading line shows); it waits for a tool (Paint, Edit
   points, Draw lock) and says so ONCE ("end Edit points first (Esc)"), then follows at the next poll once the tool
   ends. A deleted panel node goes through `node_gone` before the switch. View state only: no undo step, no node write.
+- Follow acts on a CHANGE of the selection only (t213, the user's report: a pick in the menu jumped straight back to
+  the selected copy). `set_node` remembers the selection as it is (`remember_selection`), so a pick, the shelf tool and
+  opening the panel stand against what was already selected; turning the toggle on forgets it. A panel with no live
+  node takes the selection anyway. A blocked switch is not remembered, so it still happens when the tool ends.
+- Selection IS undoable in Houdini (hython 22.0.466: `setSelected` adds "Change Selection" entries), so selecting is
+  always inside `hou.undos.disabler()`; `clear_all_selected` clears the other networks too.
 - The menu's network column is Qt's shortcut column: Qt places it from the base font, so the menu gets a minimum
-  width from the sheet's px size (`fill_node_menu`), or the network was cut ("/obj/char_Merma").
-- Checks: `tests/test_grooming_node_pick.py` (22: which node, when a switch waits, the menu, the toggle's pref, the
+  width from the sheet's px size (`fill_node_menu`), or the network was cut ("/obj/char_Merma"). No row tooltips:
+  nothing is cut, and they covered the rows (t213). Its amber hover in GUI Houdini is every panel menu's (look B:
+  `highlight` of Houdini's theme), not a missing style.
+- Checks: `tests/test_grooming_node_pick.py` (30: which node, when a switch waits, the menu, the toggle's pref, the
   row). Grabs: sandbox `tests/t212_node_picker/grabs/` (400 / 760 / 1100 x 1 / 1.5, on / off / no node, the menu).
   Not yet checked in GUI Houdini (the user's go first).
