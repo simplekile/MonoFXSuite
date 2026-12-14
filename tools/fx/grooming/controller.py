@@ -31,6 +31,7 @@ from tools.fx.grooming.menus import MenusMixin
 from tools.fx.grooming.shade import ShadeMixin
 from tools.fx.grooming.shells_panel import ShellsMixin
 from tools.fx.grooming.motion import MOTION_CHOICES, MOTION_KEY, MotionMixin
+from tools.fx.grooming.side import SIDE_CHOICES, SIDE_KEY, SideMixin
 
 # How often the panel reads the viewport selection and the node's data (ms)
 SELECTION_POLL_MS = 400
@@ -74,6 +75,7 @@ SETTING_LABELS: dict[str, str] = {
 # nearest one, a tie as the later one.
 SETTING_CHOICES: dict[str, tuple[tuple[float, str], ...]] = {}
 SETTING_CHOICES[MOTION_KEY] = MOTION_CHOICES   # v0.4 W6: the lock's Motion menu (not a setting: `motion.py`)
+SETTING_CHOICES[SIDE_KEY] = SIDE_CHOICES       # v0.4 P8: the lock's Side menu (not a setting: `side.py`)
 # The overlap sliders' presets (mockup B, the user's pick 2026-12-09): the row above Strength / Edge / Stack
 OVERLAP_KEYS = ("overlap_strength", "overlap_edge", "overlap_stack")
 OVERLAP_PRESET_LABELS: dict[str, str] = {"add": "Add", "blend": "Blend", "split": "Split", "win": "Win"}
@@ -249,7 +251,7 @@ def _names(names: list[str], most: int = 3) -> str:
 
 
 class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMixin,
-                      MotionMixin):
+                      MotionMixin, SideMixin):
     """The panel's actions on one node. *view* gets what to show (see the module docstring)."""
 
     def __init__(self, adapter: Any, view: Any, node: Any = None) -> None:
@@ -789,7 +791,8 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         # v0.3: the Section row, Effects on this lock; t166 (schema 13): the Viewport color row
         props = self.shade_props(data, self.effects_lock_props(data, props))
         props = self.bones_props(data, props)           # v0.4 W3: Bones 6, frozen at v003
-        return self.motion_props(data, props)           # v0.4 W6: the lock's Motion (Rig mesh / Houdini sim)
+        props = self.motion_props(data, props)          # v0.4 W6: the lock's Motion (Rig mesh / Houdini sim)
+        return self.side_props(data, props)             # v0.4 P8: the lock's Side (Auto / Left / Right / Centre)
 
     def _outside_oval_row(self, data: model.GroomData, lock_id: int) -> list[tuple[str, str]]:
         """t152 (the user's pick C): the share of the lock's skin outside its root oval, about its roots outside it
@@ -2466,6 +2469,7 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("open_effect", controller.open_effect)
     ui.on("set_value", controller.set_value)
     ui.on("set_motion", controller.set_motion)
+    ui.on("set_side", controller.set_side)
     ui.on("preview_value", controller.preview_value)
     ui.on("reset_value", controller.reset_value)
     ui.on("reset_settings", controller.reset_settings)   # W1 (note 25): the row menu's Reset settings

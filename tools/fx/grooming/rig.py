@@ -183,9 +183,15 @@ def side_of(root_x: float, centre_x: float, unit_cm: float, band_cm: float = CEN
     return "l" if off > 0 else "r"
 
 
+def auto_side(guide: Sequence[Point], centre_x: float, unit_cm: float) -> str:
+    """P8's Auto: the side a lock gets when the artist set none (`Lock.side` None). The one place the rule reads the
+    guide, so a change of the point it measures stays here."""
+    return side_of(guide[0][0], centre_x, unit_cm)
+
+
 def _side(lock: LockGuide, centre_x: float, unit_cm: float) -> str:
     if lock.side is None:
-        return side_of(lock.guide[0][0], centre_x, unit_cm)
+        return auto_side(lock.guide, centre_x, unit_cm)
     if lock.side not in SIDES:
         raise ValueError(f"{lock.name}: side must be one of {', '.join(SIDES)}, not {lock.side!r}")
     return lock.side
