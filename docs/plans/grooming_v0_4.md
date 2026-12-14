@@ -2950,3 +2950,7 @@ under section 4 on its own branch and a handoff line in section 10.
   Trạng thái: ✅ chọn node #156 a2a9a9c2.
 - **2026-12-14, 144 archived (the user: "Archive 144").** Test scene got a second node
   /obj/Helen_grooming/mono_grooming_copy (the user: "Add a second node"; unsaved) for the picker check.
+- **2026-12-14, node menu pulled back (the user's GUI report).** With the copy selected and Follow on, a menu pick of
+  another node is undone at the next poll: `pick_node` leaves Houdini's selection alone and `follow_target` follows it.
+  145 (local_55653c99, Sonnet): a pick selects the node too, Follow reacts only to a selection change, the menu takes
+  the panel's own menu style (Houdini's amber hover showed). Trạng thái: sửa menu node ◐ 145.
