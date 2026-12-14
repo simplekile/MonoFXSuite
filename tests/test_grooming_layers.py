@@ -629,11 +629,13 @@ def test_panel_clear_asks_once_then_clears(app, prefs) -> None:
 
 
 def test_panel_settings_page_and_back(app, prefs) -> None:
+    from PySide6.QtWidgets import QLabel
+
     adapter, ui, c, ids = _qt_panel(app)
     c.select(SEL_LAYER, (ids["crown_thin"],))
     ui.show_settings(c.settings_info())
     app.processEvents()
-    texts = [w.text() for w in ui._props_widget.findChildren(type(ui._message_label))]
+    texts = [w.text() for w in ui._props_widget.findChildren(QLabel)]
     from tools.fx.grooming.ui_look import _Props
     holds = [p.rows().get("Holds", "") for p in ui._props_widget.findChildren(_Props)]   # label / value rows (t74)
     assert "Settings" in texts and "1.52 of 2.00 GB" in holds
