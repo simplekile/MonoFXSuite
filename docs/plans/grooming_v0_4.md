@@ -2976,3 +2976,12 @@ under section 4 on its own branch and a handoff line in section 10.
 - **2026-12-14, F2 number ranges (the user: "sửa luôn lỗi ô số không có giới hạn").** 148 (local_06a56b1e, Sonnet):
   one range table for every field (hard range + slider soft range, reasons written), refuse or clamp with a message,
   a guard below the UI so no value can hang the cook. Trạng thái: sửa F2 ◐ 148.
+- **2026-12-14, F1 PR #158 (147), not merged.** With no (or an older) rig record in the scene, Publish takes the newest
+  published record back by itself when every published chain finds its lock by id and name (one undo step, a result
+  line); otherwise it refuses with the reasons and the review strip offers "Use v001's bone names" (missing lock ->
+  gone chain, renamed lock keeps its bone names). The record write stays its own undo step (reason in the plan block
+  "W8 F1"). Review strip counts against the published record ("61 frozen"). hython on helen_v01: undo and reopen both
+  publish v002 / v003 with v001's 61 chains and 857 joint names in rig_map, USD and FBX; never-rigged groom byte-equal to
+  main; accept_v04 i5,i6 12 / 12; grooming pytest 2269. GUI untested. Trạng thái: sửa F1 ◐ #158 chờ anh merge.
+- **2026-12-14, F4 overview clipped (the user: "sửa luôn lỗi Groom overview bị cắt").** 149 (local_55ee9874,
+  Sonnet): long status texts wrap / elide inside the panel, no horizontal scroll at 400 px. Trạng thái: sửa F4 ◐ 149.
