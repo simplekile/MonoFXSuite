@@ -2939,3 +2939,8 @@ under section 4 on its own branch and a handoff line in section 10.
 - **2026-12-14, node picker: mockup B, Follow selection on by default (the user: "B, bật sẵn").** A node row above the
   menus (name menu, network, Follow selection toggle on the right); the docked panel can switch node too (today it
   never could). 144 builds it. Trạng thái: chọn node ◐ 144 làm UI B.
+- **2026-12-14, node picker PR #156 (144, eacbe367), not merged.** Node row above the menus (name menu with every
+  MONO Grooming node + Show in Network Editor, network, Follow selection toggle, on by default); docked and floating
+  panels switch. Follow waits silently during a press, drag or cook, and once with a message while Paint / Edit points /
+  Draw lock runs, then switches. View state only. pytest 2972 (22 new); grabs t212_node_picker/grabs; contrast 8 pairs.
+  GUI untested (real hou.selectedNodes read, Network Editor framing). Trạng thái: chọn node ◐ #156 chờ anh merge.
