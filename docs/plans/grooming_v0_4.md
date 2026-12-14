@@ -2907,3 +2907,9 @@ under section 4 on its own branch and a handoff line in section 10.
   centre plane, centre band 6 cm (|x| <= 3 cm -> x), frozen with the bone names at the first publish; per-lock override
   in Properties as mockup A (Side menu under Motion, note line, amber when a frozen lock's side differs). Replaces
   P8 (a)'s root x / 1 cm. 142 builds it and opens the PR. Trạng thái: P8 ◐ 142 làm luật ngọn 6 cm + UI A.
+- **2026-12-14, P8 PR #154 (142, 0fa7acb3 + 61533c75), not merged.** Tip x, 6 cm band in `rig.auto_side` /
+  `config.RIG_SIDE_BAND_CM`; Side menu under Motion (mockup A), amber line when a published chain keeps another side
+  (Rename bones changes it), one undo step, "mixed". pytest 2858; accept_v04 --only i5 5 / 5 (Helen 27 l / 25 r / 9 x =
+  hand list, 0 differ; the row's differ count fixed); --only eq against dc081c61 42 / 42 (rig files of those publishes
+  not compared, sides new by design). Grabs t211_p8_side/grabs, contrast 7.55-10.13. GUI untested.
+  Trạng thái: P8 ◐ #154 chờ anh merge.
