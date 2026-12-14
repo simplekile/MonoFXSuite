@@ -2929,3 +2929,5 @@ under section 4 on its own branch and a handoff line in section 10.
   refused (old value kept, message line; Houdini reads 0); shown with no separator, no trailing zeros, 6 significant
   digits; Density / value fields 64 -> 72 px. Houdini's parm display checked in the GUI by script (the user's go),
   matches. pytest 2950. Real typing in a Houdini field not checked. Trạng thái: ô số ◐ #155 chờ anh merge.
+- **2026-12-14, #155 merged (bfc41441; the user: "Merge + reopen").** Test Houdini reopened on bfc41441 (pid 36744,
+  port 8101): Detect + Measure + Update regions, no errors. Trạng thái: ✅ ô số như Houdini #155 bfc41441.
