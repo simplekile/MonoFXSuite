@@ -878,6 +878,36 @@ def find_nodes() -> list:
     return sorted(nodes, key=lambda n: (not n.isSelected(), n.path()))
 
 
+def selected_groom_nodes() -> list:
+    """MONO Grooming nodes among Houdini's selected nodes, in selection order (the panel's Follow selection, t212).
+    Reads the selection only: nothing cooks, nothing is written."""
+    _require_hou()
+    nt = _node_type()
+    if nt is None:
+        return []
+    return [n for n in hou.selectedNodes() if n.type() == nt]
+
+
+def show_in_network(node) -> None:
+    """Select *node* alone and frame it in a Network Editor showing its network (the first one, else any made
+    to show it). View only: the selection change is not an undo step."""
+    _require_hou()
+    with hou.undos.disabler():
+        node.setSelected(True, clear_all_selected=True)
+        node.setCurrent(True, clear_all_selected=True)
+    if not hou.isUIAvailable():
+        return
+    editors = [t for t in hou.ui.paneTabs() if t.type() == hou.paneTabType.NetworkEditor]
+    if not editors:
+        return
+    here = [e for e in editors if e.pwd() == node.parent()]
+    editor = here[0] if here else editors[0]
+    if not here:
+        editor.setPwd(node.parent())
+    editor.setCurrentNode(node)
+    editor.homeToSelection()
+
+
 def create_node(parent=None):
     """New node wired to a selected scalp + hair mesh when it can tell which is which, else unwired."""
     _require_hou()
@@ -6990,7 +7020,7 @@ def rig_bone_info(node, lock_id: int) -> str:
 __all__ = [
     "radial_on", "radial_off",
     "undo_cache_usage",
-    "find_nodes", "create_node", "read_data", "write_data", "write_data_live", "lock_infos", "detect", "split_regions",
+    "find_nodes", "selected_groom_nodes", "show_in_network", "create_node", "read_data", "write_data", "write_data_live", "lock_infos", "detect", "split_regions",
     "set_display", "display_state", "selected_lock_ids", "select_locks", "publish_context", "publish",
     "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "outside_oval", "inject_measured", "measure_again", "measure_locks", "measure_offer", "measure_records", "measured_by", "measure_summary", "section_edits", "unmeasured_ids", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "others_mode", "set_others_mode", "edit_xray", "set_edit_xray", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlays_lost", "viewer_states", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
     "set_excluded",
