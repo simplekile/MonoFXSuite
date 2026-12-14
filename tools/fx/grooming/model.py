@@ -15,6 +15,7 @@ from typing import Any, Iterable
 
 from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
+from tools.fx.grooming import limits
 from tools.fx.grooming import logic
 
 SCHEMA = 18     # 18 (v0.4, docs/plans/grooming_v0_4.md W1a): a lock's `motion` (`config.MOTIONS`), the hair rig's
@@ -103,7 +104,7 @@ def _clean_overrides(raw: dict[str, Any] | None) -> dict[str, Any]:
         return out
     for k, v in raw.items():
         if k in BUILTIN_DEFAULTS and isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
-            out[k] = float(v)
+            out[k] = limits.clamp_setting(k, float(v))    # W8: a stored value past its hard range
         elif k == SECTION_SETTING:
             spec = fx.clean_section(v)
             if spec is not None:
@@ -212,8 +213,14 @@ def _tilts(raw) -> list[float]:
             return []
         if not math.isfinite(f):
             return []
-        out.append(f)
+        out.append(limits.clamp_tilt(f))
     return out if any(abs(f) > config.TILT_STILL for f in out) else []
+
+
+def _drawn_size(key: str, raw) -> float:
+    """A stored drawn lock's width / depth (cm): 0 (none, a mesh lock) stays, else inside limits.DRAWN."""
+    v = _number(raw, 0.0)
+    return limits.DRAWN[key].clamp(v) if v > 0 else 0.0
 
 
 def _tilted(tilts) -> bool:
@@ -1555,6 +1562,22 @@ class GroomData:
         return [lk.id for lk in self.locks if lk.edited]
 
     # ---- settings ----
+    def clamp_numbers(self) -> None:
+        """Every stored number inside its hard range (`limits`), in place: what `write_data` runs on data a script
+        made, so nothing that would hang the cook reaches the node (a load clamps the same way)."""
+        for level in [self.defaults] + [g.overrides for g in self.groups] + [lk.overrides for lk in self.locks]:
+            for k, v in level.items():
+                if k in limits.SETTINGS and isinstance(v, (int, float)) and not isinstance(v, bool):
+                    level[k] = limits.clamp_setting(k, v) if math.isfinite(v) else BUILTIN_DEFAULTS[k]
+        for lk in self.locks:
+            if lk.drawn:
+                if lk.width_cm > 0:
+                    lk.width_cm = limits.DRAWN["width_cm"].clamp(lk.width_cm)
+                if lk.depth_cm > 0:
+                    lk.depth_cm = limits.DRAWN["thick_cm"].clamp(lk.depth_cm)
+        for m in self.masks:
+            m.density = limits.LAYER_DENSITY.clamp(m.density) if math.isfinite(m.density) else config.MASK_DENSITY_DEFAULT
+
     def resolve(self, lock_id: int) -> dict[str, float]:
         """Effective settings of a lock: built-ins, then data defaults, then its group, then itself."""
         lk = self.lock(lock_id)
@@ -2245,8 +2268,8 @@ class GroomData:
                     root_flip=bool(lk.get("root_flip", False)), excluded=bool(lk.get("excluded", False)),
                     spine=_points(lk.get("spine")), handles=_handles(lk.get("handles")),
                     curve=_points(lk.get("curve")), drawn_curve=_points(lk.get("drawn_curve")),
-                    width_cm=max(0.0, _number(lk.get("width_cm"), 0.0)),
-                    depth_cm=max(0.0, _number(lk.get("depth_cm"), 0.0)),
+                    width_cm=_drawn_size("width_cm", lk.get("width_cm")),
+                    depth_cm=_drawn_size("thick_cm", lk.get("depth_cm")),
                     taper=min(1.0, max(0.0, _number(lk.get("taper"), config.DRAWN_TAPER_DEFAULT))),
                     width_ramp=_ramp(lk.get("width_ramp")), depth_ramp=_ramp(lk.get("depth_ramp")),
                     tilt=_tilts(lk.get("tilt")),

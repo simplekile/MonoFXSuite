@@ -20,7 +20,7 @@ import math
 from dataclasses import dataclass, field as _field
 from typing import Any
 
-from tools.fx.grooming import config
+from tools.fx.grooming import config, limits
 
 LINK = config.EFFECT_SETTING_LINK
 
@@ -519,6 +519,12 @@ def _linked_or_num(raw, kind: str, name: str, base: bool, default, lo=None, hi=N
 
 
 def clean_params(kind: str, raw, base: bool = False) -> dict:
+    """`_clean_params`, then every number with a range inside it (`limits`; W8: a stored value that would hang the
+    cook is brought back)."""
+    return limits.clamp_params(kind, _clean_params(kind, raw, base))
+
+
+def _clean_params(kind: str, raw, base: bool = False) -> dict:
     """A stored effect's parameters cleaned to its kind's: garbage values take the default. Unknown keys are refused
     before this, by `unknown_params`."""
     d = default_params(kind, base)

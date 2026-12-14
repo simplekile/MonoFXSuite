@@ -492,8 +492,8 @@ def test_next_lock_goes_to_the_state(env) -> None:
     c.set_new_lock(width_cm="2.5", taper="0.8")
     assert adapter.points_state.calls[-1] == ("set_new_lock", (2.5, 0.6, 0.8))
     assert view.tools[1]["width_cm"] == 2.5
-    c.set_new_lock(thick_cm="-1")
-    assert view.messages[-1][1] and c.new_lock["thick_cm"] == 0.6
+    c.set_new_lock(thick_cm="-1")                        # past the hard range: clamped to its end, and said
+    assert "set to" in view.messages[-1][0] and c.new_lock["thick_cm"] == config.DRAWN_THICK_RANGE_CM[0]
 
 
 def test_redraw_is_the_only_held_mode_and_toggles(env) -> None:

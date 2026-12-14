@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from tools.fx.auto_material.ui import ACCENT, LUCIDE, TEXT_LABEL, TEXT_META, TEXT_PRIMARY, _lucide_icon
-from tools.fx.grooming import config, logic
+from tools.fx.grooming import config, limits, logic
 from tools.fx.grooming import numfield
 from tools.fx.grooming.layers import GB_RANGE, MODE_LABELS, MODE_SHORT, SEL_LAYER, VIEW_LABELS
 
@@ -252,7 +252,9 @@ def build_row_bar(ui) -> QWidget:
     return bar
 
 
-def _field(ui, text: str, width: int, tip: str, commit, label: str, units: tuple[str, ...]) -> QLineEdit:
+def _field(ui, text: str, width: int, tip: str, commit, label: str, units: tuple[str, ...],
+           limit: limits.Limit | None = None) -> QLineEdit:
+    U = _ui()
     f = QLineEdit(text)
     f.setFixedWidth(ui.z.px(width))
     f.setAlignment(Qt.AlignmentFlag.AlignRight)
@@ -269,11 +271,14 @@ def _field(ui, text: str, width: int, tip: str, commit, label: str, units: tuple
             f.setText(shown[0])
             ui.set_message(numfield.refusal(typed, label, shown[0]), error=True)
             return
+        value, note = limits.clamped(limit, label, value)
         new = numfield.text(value) + ("%" if units == ("%",) else "")
         f.setText(new)
         if new != shown[0]:
             shown[0] = new
-            commit(value)
+            U.commit_noted(ui, note, lambda: commit(value))
+        elif note:
+            ui.set_message(note, warn=True)
     f.editingFinished.connect(done)
     return f
 
@@ -326,7 +331,8 @@ def show_row_bar(ui, props: dict) -> None:
         lay.addWidget(U._label("nothing to blend", "small"))
     elif layer["layer"] == "density":
         lay.addWidget(_field(ui, numfield.text(layer["density"]), 72, "D: strands / cm² where the mask is white",
-                             lambda v: ui._fire("set_layer", lid, density=v), "Density", numfield.PER_CM2))
+                             lambda v: ui._fire("set_layer", lid, density=v), "Density", numfield.PER_CM2,
+                             limit=limits.LAYER_DENSITY))
         lay.addWidget(U._label("/cm²", "small"))
     else:
         combo = U._Combo()
@@ -339,8 +345,8 @@ def show_row_bar(ui, props: dict) -> None:
         lay.addWidget(combo)
     if layer["layer"] != "base":
         lay.addWidget(_field(ui, f"{round(layer['opacity'] * 100)}%", 62, "Opacity, %",
-                             lambda v: ui._fire("set_layer", lid, opacity=max(0.0, min(100.0, v)) / 100.0),
-                             "Opacity", ("%",)))
+                             lambda v: ui._fire("set_layer", lid, opacity=v / 100.0),
+                             "Opacity", ("%",), limit=limits.LAYER_OPACITY))
     bar.fit()
 
 
@@ -351,9 +357,13 @@ class _ValueRow(QWidget):
     """Name, slider, value: a drag writes once on release (one undo step), a typed value on Enter."""
 
     def __init__(self, ui, label: str, value: float, lo: float, hi: float, commit, unit: str = "",
-                 shown_scale: float = 1.0, tip: str = "", label_w: int = 0, clamp: bool = False) -> None:
+                 shown_scale: float = 1.0, tip: str = "", label_w: int = 0, clamp: bool = False,
+                 limit: limits.Limit | None = None) -> None:
         super().__init__()
-        self._clamp = clamp      # a typed value is kept inside lo..hi too, not only the slider (t71 defect 2)
+        # a typed value is kept inside `limit` (shown units); clamp=True: inside lo..hi too (t71 defect 2)
+        if clamp and limit is None:
+            limit = limits.Limit(lo * shown_scale, hi * shown_scale, unit)
+        self._limit = limit
         U = _ui()
         z = ui.z
         self._lo, self._hi, self._scale, self._commit_cb = lo, hi, shown_scale, commit
@@ -412,11 +422,10 @@ class _ValueRow(QWidget):
             self.field.setText(shown)
             self._ui.set_message(numfield.refusal(typed, self._label, shown), error=True)
             return
+        got, note = limits.clamped(self._limit, self._label, got)
         v = got / self._scale
-        if self._clamp:
-            v = min(max(v, self._lo), self._hi)
         self.field.setText(self._text(v))
-        self._commit(v)
+        _ui().commit_noted(self._ui, note, lambda: self._commit(v))
 
     def _commit(self, v: float) -> None:
         v = round(float(v), 4)
@@ -627,6 +636,7 @@ def layer_props(ui, props: dict) -> None:
             lo, hi = props.get("range", (0.0, 400.0))
             sec.addWidget(_ValueRow(ui, "Density", layer["density"], lo, hi,
                                     lambda v: ui._fire("set_layer", lid, density=v), unit="/cm²",
+                                    limit=limits.LAYER_DENSITY,
                                     tip="D: strands per cm² where the mask is white (0: no hair there)"))
             sec.addWidget(_buttons_row(ui, [(f"{p:g}", abs(p - layer["density"]) < 1e-9, f"Density {p:g} / cm²",
                                              (lambda _c=False, p=p: ui._fire("set_layer", lid, density=p)))
@@ -691,7 +701,8 @@ def layer_props(ui, props: dict) -> None:
                                     for p in props.get("value_picks", [])], label="Grey"))
     lo, hi = props.get("radius_range", (0.1, 5.0))
     sec.addWidget(_ValueRow(ui, "Radius", float(brush.get("radius_cm", 1.0)), lo, hi,
-                            lambda v: ui._fire("set_brush", radius_cm=v), unit="cm"))
+                            lambda v: ui._fire("set_brush", radius_cm=v), unit="cm",
+                            limit=limits.BRUSH["radius_cm"]))
     sec.addWidget(_ValueRow(ui, "Softness", float(brush.get("soft", 0.5)), 0.0, 1.0,
                             lambda v: ui._fire("set_brush", soft=v), unit="%", shown_scale=100.0,
                             tip="Share of the radius over which a dab fades out", clamp=True))

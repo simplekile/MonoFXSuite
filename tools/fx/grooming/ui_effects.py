@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (QBoxLayout, QComboBox, QFrame, QHBoxLayout, QLabe
 from tools.fx.auto_material.ui import (ACCENT, BG_APP, BG_RAISED, LINE, LUCIDE, STATUS_COLORS, TEXT_LABEL, TEXT_META,
                                        TEXT_PRIMARY, _lucide_pixmap)
 from tools.fx.grooming import config
+from tools.fx.grooming import limits
 from tools.fx.grooming import numfield
 from tools.fx.grooming import ui_look as K
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK, SHAPE_LABELS, SHAPE_TIPS
@@ -725,6 +726,7 @@ class _ParamRow(QWidget):
         self._value = float(s["value"]) * self._scale
         self._commit_cb = commit
         self._ui, self._label = ui, s["label"]
+        self._limit, self._note = s.get("limit"), ""
         self._units = numfield.units_of(s.get("unit")) + ("%", "°")
         lay = QHBoxLayout(self)
         lay.setContentsMargins(z.px(4), z.px(4), z.px(2), z.px(4))
@@ -783,6 +785,7 @@ class _ParamRow(QWidget):
             self.field.setText(shown)
             self._ui.set_message(numfield.refusal(typed, self._label, shown), error=True)
             return
+        v, self._note = limits.clamped(self._limit, self._label, v)
         if self._int:
             v = float(numfield.whole(v))
         self.field.setText(self._text(v))
@@ -790,11 +793,15 @@ class _ParamRow(QWidget):
 
     def _commit(self, v: float) -> None:
         v = round(float(v), 4)
+        note, self._note = self._note, ""
         if abs(v - self._value) < 1e-9:
+            if note:
+                self._ui.set_message(note, warn=True)
             return
         self._value = v
         stored = v / self._scale
-        QTimer.singleShot(0, lambda: self._commit_cb(round(stored, 6)))
+        ui, commit = self._ui, self._commit_cb
+        QTimer.singleShot(0, lambda: _ui().commit_noted(ui, note, lambda: commit(round(stored, 6))))
 
 
 def _row(ui, label: str, widget: QWidget, tip: str = "") -> QWidget:
@@ -1182,12 +1189,14 @@ def section_props(ui, eid: int, s: dict) -> None:
     lay.addWidget(holder)
     k = s["picked"]
     if s["preset"] == "box":
-        lay.addWidget(_ParamRow(ui, {"label": "Roundness", "value": key.get("roundness", 0.2), "range": (0.0, 1.0)},
+        lay.addWidget(_ParamRow(ui, {"label": "Roundness", "value": key.get("roundness", 0.2), "range": (0.0, 1.0),
+                                 "limit": limits.SECTION_KEY["roundness"]},
                                 lambda v: ui._fire("section_set_key", k, roundness=v)))
     elif s["preset"] == "star":
         lay.addWidget(_ParamRow(ui, {"label": "Points", "value": key.get("points", 5), "range": (3, 12),
-                                     "integer": True}, lambda v: ui._fire("section_set_key", k, points=int(v))))
+                                     "integer": True, "limit": limits.SECTION_KEY["points"]}, lambda v: ui._fire("section_set_key", k, points=int(v))))
         lay.addWidget(_ParamRow(ui, {"label": "Inner", "value": key.get("inner", 0.45), "range": (0.05, 0.95),
+                                     "limit": limits.SECTION_KEY["inner"],
                                      "tip": "Depth between the points: the inner radius over the outer"},
                                 lambda v: ui._fire("section_set_key", k, inner=v)))
     # the outline editor and its side column (stacked under it when narrow)
@@ -1238,6 +1247,7 @@ def section_props(ui, eid: int, s: dict) -> None:
     lay.addWidget(ed)
     aspect = key.get("aspect")
     lay.addWidget(_ParamRow(ui, {"label": "Aspect", "value": 1.0 if aspect is None else aspect, "range": (0.05, 3.0),
+                                     "limit": limits.SECTION_KEY["aspect"],
                                  "tip": "Depth over width at this key; unset: the lock's own"},
                             lambda v: ui._fire("section_set_key", k, aspect=v)))
     if aspect is not None:
@@ -1309,7 +1319,8 @@ def mask_props(ui, props: dict) -> None:
                                           lambda m: ui._fire("effects_mask_set", mid, mode=m),
                                           "How this row blends with the mask rows under it")))
     bv.addWidget(_ParamRow(ui, {"label": "Opacity", "unit": "%", "value": props["opacity"], "range": (0.0, 1.0),
-                                "scale": 100.0}, lambda v: ui._fire("effects_mask_set", mid, opacity=v)))
+                                "scale": 100.0, "limit": limits.LAYER_OPACITY},
+                       lambda v: ui._fire("effects_mask_set", mid, opacity=v)))
     note = _ui()._label(props.get("note", ""), "small")
     note.setWordWrap(True)
     bv.addWidget(note)

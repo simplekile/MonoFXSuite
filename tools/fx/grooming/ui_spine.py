@@ -59,6 +59,7 @@ from PySide6.QtWidgets import (
 from tools.fx.auto_material.ui import ACCENT, LINE, LUCIDE, TEXT_ERROR, TEXT_LABEL, TEXT_META, TEXT_PRIMARY, \
     _lucide_icon, _lucide_pixmap
 from tools.fx.grooming import spine as S
+from tools.fx.grooming import limits
 from tools.fx.grooming import numfield
 from tools.fx.grooming import ui_look as K
 
@@ -744,7 +745,7 @@ def drawn_section(ui, props: dict) -> None:
                           unit=v["unit"], tip=(S.TAPER_RAMP_TIP.format(which=v["ramp"]) if v.get("ramp") else
                                                S.TAPER_TIP) if key == "taper" else
                           f"{v['label']} at the root, cm (the footprint follows the width: Update regions)",
-                          clamp=key == "taper")
+                          limit=limits.DRAWN[key])
         if not v["unit"]:   # the field lines up with the ones followed by "cm"
             row.layout().addSpacing(QFontMetrics(z.font("small")).horizontalAdvance("cm") + row.layout().spacing())
         lay.addWidget(row)

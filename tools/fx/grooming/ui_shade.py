@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QHBoxLayout, QLabel, QLi
                                QVBoxLayout, QWidget)
 
 from tools.fx.auto_material.ui import ACCENT, BG_APP, LINE, LUCIDE, TEXT_LABEL, TEXT_META, TEXT_PRIMARY
-from tools.fx.grooming import config, shade_ramp
+from tools.fx.grooming import config, limits, shade_ramp
 from tools.fx.grooming import numfield
 
 LUCIDE.setdefault("blend", '<circle cx="9" cy="9" r="7"/><circle cx="15" cy="15" r="7"/>')
@@ -283,7 +283,8 @@ class ShadingPage(QWidget):
         d = config.SHADE_OVERLAY_DEFAULT
         return {"key": "shade_overlay", "label": "Lock color", "unit": "%", "scale": 100.0, "range": (0.0, 1.0),
                 "value": amount, "resettable": abs(amount - d) > 1e-6, "source": "default", "mark": "",
-                "tip": OVERLAY_TIP}
+                "tip": OVERLAY_TIP,
+                "limit": limits.Limit(0.0, 100.0, "%")}
 
     def show_state(self, on: bool, overlay: float) -> None:
         self.check.setChecked(on)
@@ -898,18 +899,25 @@ class RampRow(QWidget):
         shown = _num_text(base["keys"][i].get(field, 0.0))
         if text.strip() == shown:
             return
+        label = f"Key {i + 1} {'place' if field == 'pos' else 'brightness'}"
         v = numfield.parse(text)
         if v is None:
             self.update_from(self.spec)
-            label = f"Key {i + 1} {'place' if field == 'pos' else 'brightness'}"
             self.ui.set_message(numfield.refusal(text, label, shown), error=True)
             return
+        v, note = limits.clamped(limits.RAMP_KEY[field], label, v)
         if abs(base["keys"][i].get(field, -1e9) - v) < 1e-9:
+            if note:
+                self.update_from(self.spec)
+                self.ui.set_message(note, warn=True)
             return
-        if field == "pos":
-            self.move_key(i, v)
-        else:
-            self.edit_key(i, mul=v)
+
+        def commit() -> None:
+            if field == "pos":
+                self.move_key(i, v)
+            else:
+                self.edit_key(i, mul=v)
+        _ui().commit_noted(self.ui, note, commit)
 
 
 def _num_text(v: float) -> str:
