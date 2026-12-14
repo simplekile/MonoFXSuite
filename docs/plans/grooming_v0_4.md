@@ -3083,3 +3083,4 @@ under section 4 on its own branch and a handoff line in section 10.
 - **2026-12-14, W8 re-check on main dad6320b (the user: "Re-run accept").** 146 runs accept_v04 and accept_v03 in full,
   grooming-check on fresh measured Helen and pytest, grades each W8 finding on main; expected left: items 9 / 10 (P7),
   hair_base_08 / 09, hair_bang_13 reach, density_off. Trạng thái: W8 kiểm lại ◐ 146.
+- **2026-12-14, archived 152 (the user: "Archive 152").**
