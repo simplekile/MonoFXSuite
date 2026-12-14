@@ -3061,3 +3061,9 @@ under section 4 on its own branch and a handoff line in section 10.
   on hair_top_10 / 11, which kink 103-128 deg on main). Groom before Measure byte-equal to main; pytest 2366; accept_v03
   check rows as W8. #161 -> #162 -> #163 -> #164 merge without conflict.
   Trạng thái: F4 ◐ #164 chờ anh duyệt đổi check + base_08; 152 ◐ chạy i11 sh020 / i16.
+- **2026-12-14, #161 #162 #163 #164 merged (5b201f51, 5e04013d, b55222be, ed30ae3b; the user: "Merge cả bốn + reopen").**
+  The user approves #164's check change ("Đồng ý": Section's outline checks skip rail locks). hair_base_08 / 09 (card
+  bends ~30 deg a station): the user decides after looking in the GUI ("Để em xem rồi tính"). Test Houdini reopened on
+  ed30ae3b (pid 44080, port 8101): Detect + Measure + Update regions 0.8 s, no errors; mono_grooming_copy added again
+  (unsaved). Trạng thái: ✅ L1-L4 #161; ✅ F5 #162; ✅ script #163; ✅ F4 #164 (base_08 / 09 chờ anh xem GUI);
+  F3 tốc độ ◐ 152.
