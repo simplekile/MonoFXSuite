@@ -2999,3 +2999,7 @@ under section 4 on its own branch and a handoff line in section 10.
   pytest 2348. Changed: width / thickness / Width x / Depth x out of range now clamp instead of refuse; Clump size up to
   200 cm. Left: `effects_add` from scripts does not clamp Clump size / Frizz amplitude (no point growth). GUI untested.
   #159 and #160 merge together without conflict (git merge-tree). Trạng thái: sửa F2 ◐ #160 chờ anh merge.
+- **2026-12-14, #159 and #160 merged (c6cfe91f, a19f1178; the user: "Merge both + reopen").** Test Houdini reopened on
+  a19f1178 (pid 63576, port 8101): Detect + Measure + Update regions, no errors; second node mono_grooming_copy added
+  again (unsaved). 146's full accept still running (two hython jobs, on the build before #158-#160).
+  Trạng thái: ✅ sửa F4 #159 c6cfe91f; ✅ sửa F2 #160 a19f1178; W8 ◐ 146 accept đang chạy.
