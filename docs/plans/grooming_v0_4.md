@@ -989,6 +989,25 @@ is an input to `rig.py`, chosen by W3's network half.
   copy reviewed as 60 frozen against v003). pytest `test_grooming_rig_adopt.py` (7), `test_grooming_bones_panel.py`
   (+3); grooming pytest 2269 passed. No GUI test.
 
+#### W8 F3: Modelled mesh frame cost (fix, 2026-12-14; branch `claude/grooming-modelled-mesh-speed`, sandbox `tests/t220_mm_speed/`)
+
+- **The finding (W8 report F3, Medium-High; the user: "Fix all three").** sh025 with the 20 back locks on Modelled
+  mesh cooked 1.66 s a frame (item 11 allows 1.1 s); item 11 timed the rig mesh alone and item 16 had no time row.
+- **Where it went** (hython `hou.perfMon`, sh025 f15, main a19f1178, rig mesh + cards in input 2): ANIM_CARDS 548 ms
+  (414 of them `createPoints([Vector3()] * 196,202)`), RIG_TOPO 360 ms and RIG_SHOT 144 ms listing and hashing the
+  cards' 780,000 of 832,000 corners every frame (the rig mesh itself is ~12,000 points), mm_piece_fit 135 ms (v0.2b's
+  own fit: the back locks hold 1.5 M of the 1.67 M window entries), groom_rig 320 ms (the rig path, unchanged).
+- **The fix.** `rig_tubes_only` / `rig_tubes_points` before RIG_TOPO drop the faces `_build_mesh` leaves out (every
+  corner groom_id (0, 0)) and then the points no face uses, so the kept mesh and P[keep] are what they were;
+  ANIM_CARDS merges a kept geometry of n points and keeps its rest side and name match (`modelled.card_index`) while
+  its inputs have not cooked again; `mm_piece_samples` empties the other locks' windows once at rest.
+- **Measured** (prof.py, one hython at a time, median of frames 12-20): sh025 1.684 -> 0.863 s, sh020 1.590 -> 0.857 s;
+  first frame 13.4 -> 11.7 / 12.6 -> 11.5 s. Output 1 byte-equal to main: sh025 frames 11-20, sh020 11-16 with the back
+  locks on Modelled mesh; all rig mesh byte-equal too (one run hit lock 40's known cold-cook variant, 1 ulp at 326
+  units on 61 points; the rerun was byte-equal). accept_v04 `--only i11,i16` (sim-base = main a19f1178): every row
+  PASS; i11 sh025 0.449 s / match 0.209, sh020 0.536 / 0.143; the new `i16_<shot>_frame_cook_modelled` (timed alone,
+  frames 11-20) sh025 0.796 s, sh020 0.860 s. pytest grooming 2372 passed. No GUI test.
+
 #### W3 logic (085, 2026-12-07; the pure part, built early)
 
 `tools/fx/grooming/rig.py` (no `hou`, no UI; `logic` and `config` read, `model.py` not edited), pytest
