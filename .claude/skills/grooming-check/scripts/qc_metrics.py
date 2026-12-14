@@ -1873,8 +1873,12 @@ def judge_section(stations, ring_off=None):
     if not st:
         return [effect_check("section_outside_p95", None, "no station with 30 strands"),
                 effect_check("section_bare_over_even", None, "no station with 30 strands")]
-    out = [effect_check("section_outside_p95", max(s["outside_p95"] for s in st), f"{len(st)} stations"),
-           effect_check("section_bare_over_even", max(s["bare_over_even"] for s in st), f"{len(st)} stations")]
+    def worst(key):
+        s = max(st, key=lambda s_: s_[key])
+        where = f", worst lock {s['lock']} at {s['station']}" if "lock" in s else ""
+        return s[key], f"{len(st)} stations{where}"
+    out = [effect_check("section_outside_p95", *worst("outside_p95")),
+           effect_check("section_bare_over_even", *worst("bare_over_even"))]
     if ring_off is not None:
         out.append(effect_check("section_ring_off", ring_off))
     return out
@@ -2172,6 +2176,7 @@ def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
     fb = np.array(g.primFloatAttribValues("fit_blend")) if g.findPrimAttrib("fit_blend") is not None else None
     u0 = np.array(g.primFloatAttribValues("fit_u0")) if g.findPrimAttrib("fit_u0") is not None else None
     stations, offs, notes = [], [], []
+    rails_left = 0
     for lid in sorted({r[0] for r in rows}):
         le = next(r[1] for r in rows if r[0] == lid)
         P, _A = spines.get(lid, (None, None))
@@ -2184,6 +2189,15 @@ def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
             notes.append(f"lock {lid}: made mesh not in rings")
             continue
         lk_ = data.lock(lid)
+        from tools.fx.grooming import config as _cfg
+        if lk_ is not None and lk_.is_measured and getattr(lk_.measured, "rails", "") and not lk_.root_flip and all(
+                k.get("shape") == _cfg.SECTION_MEASURED for k in le.params["value"]["keys"]):
+            # t218: a lock on its card's rails while every key is the measured card is laid out by the rails and
+            # Section leaves it (`fx_section`: fx_sec's 4th number, `effects_net.pack_lock`'s rule); its hair is held
+            # to its card by the mesh checks (inside, fill, edge reach, outside). Judged against the key's shape at
+            # the spine's u by point index it read 2.8 radii outside (hair_back_08)
+            rails_left += 1
+            continue
         if lk_ is not None and lk_.is_measured:     # v0.4 W1: "measured" keys are the stored card's stations
             from tools.fx.grooming import effects_net as _fxn
             tables = [(u_, np.asarray(R_), a_ if a_ >= 0 else None) for u_, R_, a_ in _fxn.section_keys(
@@ -2247,7 +2261,13 @@ def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
             st = section_station(xs, ys, R)
             st.update(lock=lid, station=s0)
             stations.append(st)
+    if os.environ.get("QC_SECTION_DUMP"):       # debugging: every station's numbers
+        with open(os.environ["QC_SECTION_DUMP"], "w", encoding="utf-8", newline="\n") as fh:
+            json.dump([{k: (float(v) if isinstance(v, (float, np.floating)) else v) for k, v in s.items()
+                        if np.isscalar(v)} for s in stations if s], fh, indent=0)
     checks = judge_section(stations, max(offs) if offs else None)
+    if rails_left:
+        notes.append(f"{rails_left} locks on their card's rails left out (Section does not lay them out)")
     if notes:
         checks[0]["why"] += "; " + "; ".join(notes)
     return checks

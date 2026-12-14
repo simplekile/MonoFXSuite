@@ -164,7 +164,7 @@ _CACHE_ATTR = "_mono_grooming_hair_cache"
 _PLAYBAR_ATTR = "_mono_grooming_playbar_callback"
 MERGED_LOCK = -1                     # LockCache slot of a whole merge (hair_cache / groom_cache), not a lock
 MERGED_MODE = "merged:"
-CACHE_NET_VERSION = "partial-1-root-spread-8-mask-23-spine-2-tip-b7-fx-9-depth-1-oval-6-measured-1-edge-4"      # bump when the per-lock network changes what it makes
+CACHE_NET_VERSION = "partial-1-root-spread-8-mask-23-spine-2-tip-b7-fx-9-depth-1-oval-6-measured-1-edge-4-sec-relax-3"      # bump when the per-lock network changes what it makes
 
 DEFAULT_GROUP = "main"
 UNDO_PREFIX = "MONO Grooming: "
@@ -3129,9 +3129,12 @@ def measure_records(node, lock_ids: Iterable[int] | None = None,
                             rails = logic.rail_record(DP[local], got, nr, LP, LA, tangents=LT)
                     if rails is None:
                         # no rails (or rails whose strands would bend, `logic.rail_turn`): round 1's path, the loops'
-                        # centres and the tip kept by `tip_keep`; round 2's cut tip bent the Goat's tubes
+                        # centres and the tip kept by `tip_keep`; round 2's cut tip bent the Goat's tubes. The card's
+                        # cuts still give the sections near the tip where the loops lean (t218: leaning loops read
+                        # Helen's hair_back_20 11.4 cm wide at 0.86, its twin back_12 on rails 5.6)
                         LP, LT, LA, LW, LD, LTw, LU, LR, LC = logic.loop_record(
-                            DP[local], cr, len(P), tip_at_start=flip, round_section=round_section)
+                            DP[local], cr, len(P), tip_at_start=flip, round_section=round_section, faces=fcs,
+                            cut_tip=False)
                     out[lid] = model.Measured.make(u=LU, points=LP, tangent=LT, axis=LA, width=LW, depth=LD,
                                                    twist=LTw, outline=LR, centre=LC, samples=0,
                                                    method=config.MEASURE_LOOP, rails=rails, **gaps)

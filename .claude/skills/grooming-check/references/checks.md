@@ -84,6 +84,10 @@ the strands it reaches, never a v0.2b limit loosened for it; the v0.2b checks ke
   station instead, a steeply tapering tip read bare (hair_back_05 +0.051, own u +0.009). The fit is to the ring's radii (a ring of another shape fails ring_off, 0.15+). Never lerp two rings: they do not start
   at the same ray. Never read the size from a ring's box alone: the ring's points sit at equal angles across the real
   lock and miss a star's tips (box map 0.052 on a right ring; fitted 0.0001).
+- Measured locks on their card's rails (`Measured.rails`, not root-flipped, every Section key the measured card) are
+  left out of `section_outside_p95` / `section_bare_over_even` (t218): Section does not lay them out (`fx_sec`'s 4th
+  number), so judging their points by index against the key read 2.8 radii outside; the mesh checks hold them. The
+  note says how many. The "why" names the worst lock and station.
 - The checks above run on the base groom (Section off, Clump level 1): a Section on a mesh lock takes the hair off its
   card on purpose (width_mid 0.47 on hair_back_05 with a star).
 - `effect_leak_share`: an effect moving strands outside its scope or where its ramp is 0.

@@ -3884,3 +3884,23 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   holds strand counts to `STRANDS_PER_LOCK_MAX` / `STRANDS_PER_GROOM_MAX` (`held_factors` in `cook_lock_keys`, via
   the lock's strand factor; `LockInfo.held`), because a valid density on a large area is still millions of strands.
   `cook_lock_keys` is not covered by pytest: check a change there in hython.
+- grooming-check after Measure (W8 finding F3, t218, 2026-12-14; plan block "W8 F3"; sandbox `tests/t218_measure_check/`):
+  fresh Helen went 2 / 34 failing -> 10 / 49 after Measure all. Three causes in the tool, one in the check:
+  - Non-rail measured locks (Loop without rails, `rail_turn` refused them; 15 on Helen) are laid out again by
+    `fx_section`, which drops strand_smooth's root relax: where the card's root end lies behind the skin roots
+    (hair_back_03 / 11, spine 1.7 cm up the card) 90 % of strands turned 100-140 deg at u 0.025. `fx_section_relax`
+    (prim wrangle after `fx_section`) relaxes the first fifth again as strand_smooth does, ONLY at corners over 40 deg:
+    relaxed everywhere it pulled the Goat's hair_top_10 / 11 off their cards (first tenth outside 0.08 -> 0.35).
+  - Round 1's path (no rails) took no card cuts: leaning loops at a slanted end read the slant as width (hair_back_20 /
+    back_04 11.4 cm at 0.86, their twins on rails 5.6): dmax 4.75, tip_end_wide 2.39, section outside. Now
+    `loop_record(cut_tip=False)` keeps round 1's tip but takes the cut sections, and the tip station is never wider
+    than the nearest cut (a cut to 2.8 cm then a tip of 5.9 bent 162 strands at 0.98). A tip gather in `fx_section`
+    was tried and dropped: it changed nothing on Helen beyond the cuts and thinned the Goat's blunt tubes.
+  - The check: Section's outline checks judged rail locks (Section leaves them while every key is the measured card,
+    `pack_lock`'s 4th number) against the key at the spine's u by point index: 2.8 radii outside on hair_back_08.
+    `_section_checks` leaves those locks out and says how many (the lead / the user to confirm; the mesh checks still
+    hold them).
+  - Left, with cause: hair_base_08 / 09 kink 64 / 63 deg and turned 0.217 at tenth 8: their card bends ~30 deg a
+    station at u 0.85-0.92 while it narrows 2.9 -> 0.8 cm (the KNOWN "base_08 0 -> 134" of round 1); a light blur of
+    the whole strand after Section brought it to 49.5 but broke Section's outline checks (0.95 / 0.78), dropped.
+    hair_bang_13 edge reach 0.864 (non-rail fringe; main the same). density_off 13.0 fails before Measure too (11.9).
