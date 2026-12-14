@@ -15,6 +15,9 @@ on its scene in --shot-work (default --work): copies of t134_s_anim's `<shot>_s_
 Item 12 (W6) runs SIM_RUN's shot eight times (accept_v04_sim.py): --sim-base (a build without W6, main's) three times,
 this build with the sim locks marked (no sim wired, the hook passed through, a bent guide, a tiny Vellum sim), then
 the bent guide again alone, every third frame, for the frame cook.
+Item 16 (Motion "Modelled mesh" per lock, 2026-12-14) runs accept_v04_modelled.py on each SHOT_RUNS shot: --sim-base
+(main's build) twice on the rig mesh + cards input and twice on the cards alone, this build three ways (all rig mesh,
+cards with the back locks on Modelled mesh, the back locks on Modelled mesh on the mixed input), at most two at a time.
 
 Every scene runs in a process of its own (accept_v04_eq.py), single-threaded, its JSON beside accept.json. Hython's
 exit code is not reliable: read accept.json ({item, pass, value, limit, evidence}; pass null = a KNOWN miss the user
@@ -851,11 +854,46 @@ class Run:
         for item, ok, value, limit, note in judge_sim(runs, npz):
             self.add(item, ok, value, limit, note, f"{tag}: clean anim of W2's rig mesh", "sim_*.json")
 
+    def step_i16(self):
+        """Item 16 (Motion "Modelled mesh" per lock, 2026-12-14): accept_v04_modelled.py on each SHOT_RUNS shot, a
+        process a run: --sim-base (main's build) twice on the mixed input (rig mesh + cards) and twice on the cards
+        alone; this build all-rig on the mixed input, on the cards with the back locks on Modelled mesh, and the back
+        locks on Modelled mesh on the mixed input. Graded by its `compare` (roots, modelled locks against v0.2b beyond
+        the zone, every other run equal to main's within main's own run-to-run move)."""
+        missing = [p for p in (self.shot_work, self.anims, self.sim_base) if not p or not os.path.isdir(p)]
+        if missing:
+            self.add("i16_inputs", False, missing or "--shot-work / --anims / --sim-base not given", "all there")
+            return
+        sys.path.insert(0, HERE)
+        import accept_v04_modelled as mm
+        for tag, scene in SHOT_RUNS:
+            runs_dir = f"{self.out}/mm_{tag}"
+
+            def job(name, suite, *extra):
+                out = f"{runs_dir}/{name}"
+                argv = [self.hython, f"{HERE}/accept_v04_modelled.py", "run", suite, f"{self.shot_work}/{scene}",
+                        f"{self.anims}/{tag}", out, *extra]
+                env = dict(os.environ, HOUDINI_USER_PREF_DIR=self.prefs, PYTHONDONTWRITEBYTECODE="1",
+                           PYTHONPATH=os.pathsep.join([suite, suite + "/packages/monofx_pipeline_common/src"]))
+                return f"mm_{tag}_{name}", argv, env, out + "/run.json"
+            jobs = [job("main_rig_1", self.sim_base, "--mode", "mixed"), job("main_rig_2", self.sim_base, "--mode", "mixed"),
+                    job("main_cards_1", self.sim_base, "--mode", "cards"),
+                    job("main_cards_2", self.sim_base, "--mode", "cards"),
+                    job("new_rig", self.suite, "--mode", "mixed"),
+                    job("new_cards", self.suite, "--mode", "cards", "--back"),
+                    job("new_back", self.suite, "--mode", "mixed", "--back")]
+            with cf.ThreadPoolExecutor(min(self.jobs, 2)) as ex:       # sh020 peaks ~40 GB a hython
+                list(ex.map(self._one, jobs))
+            rep = mm.compare(runs_dir, f"{self.out}/mm_{tag}.json")
+            for c in rep["checks"]:
+                self.add(f"i16_{tag}_{c['check']}", c["pass"], c["value"], c["limit"], c["note"],
+                         "accept_v04_modelled.py", f"mm_{tag}.json")
+
     def run(self):
         steps = {"i1": self.step_i1, "i5": self.step_i5, "i6": self.step_i6, "i15": self.step_i15,
-                 "i12": self.step_i12,
+                 "i12": self.step_i12, "i16": self.step_i16,
                  **{k: (lambda k=k: self.step_shot(k)) for k in ("i8", "i9", "i10", "i11", "i14")}}
-        wanted = self.only or ["i%d" % k for k in range(1, 16)]
+        wanted = self.only or ["i%d" % k for k in range(1, 17)]
         try:
             for name in wanted:
                 if name in steps:

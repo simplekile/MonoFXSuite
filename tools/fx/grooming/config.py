@@ -701,7 +701,11 @@ UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"
 # A lock's motion in a shot (plan 5.6, P11 (a)): follow the rig mesh (default) or a Houdini hair sim of its guide
 MOTION_RIG_MESH = "rig_mesh"
 MOTION_HOUDINI_SIM = "houdini_sim"
-MOTIONS: tuple[str, ...] = (MOTION_RIG_MESH, MOTION_HOUDINI_SIM)
+# Modelled mesh (the user's ask, 2026-12-14; `modelled.py`): the lock follows its ORIGINAL animated card piece in input 2
+# (v0.2b's piece deform) with W5's root zone on the scalp, while the other locks follow their tubes. Stored by name, so
+# the menu's order is free; an older build refuses the value (model._motion, NewerRecord)
+MOTION_MODELLED_MESH = "modelled_mesh"
+MOTIONS: tuple[str, ...] = (MOTION_RIG_MESH, MOTION_MODELLED_MESH, MOTION_HOUDINI_SIM)
 # The hair rig's frozen record (plan 5.3, P2 (a): the last publish's `_grooming/rig_map.json` is the truth, the scene
 # keeps a copy). Joints per lock: one per RIG_JOINT_SPACING_CM of its length, RIG_JOINTS_MIN..MAX, frozen at the first
 # publish. Rig mesh resolution (P9 (a)): RIG_SIDES x RIG_RINGS, frozen per lock. Side (P8 (a)): the root's x against

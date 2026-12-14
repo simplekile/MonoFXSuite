@@ -3630,6 +3630,35 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   No build is byte-stable from run to run here either: main's own sh025 cold cook gave lock 40 one of two ways in 1 of
   4 runs, so "unwired = main" is graded lock by lock against any of three base runs (`SIM_BASES`), and the frame cook
   in a run alone (five hythons at once read 2.5 s for a 0.6 s frame).
+- Motion Modelled mesh per lock (the user's ask, 2026-12-14, "làm lựa chọn mesh gốc từng lọn"; plan 5.6b; t210): a third
+  Motion value `config.MOTION_MODELLED_MESH` ("modelled_mesh"; menu order Rig mesh, Modelled mesh, Houdini sim, stored
+  by name). Helen's hair back renders strands blended with the modelled card mesh, so those strands ride the card that
+  renders: v0.2b's piece deform on the lock's own animated card piece, plus W5's root zone (P7 by kind) on the animated
+  scalp; every other lock keeps its rig tube. The cards come in on input 2 BESIDE the tubes: a face with groom_id off
+  (0, 0) is a tube, the rest are cards (`VEX_MM_CARDS_ONLY`), matched to the rest hair mesh per mesh name, point for
+  point (`modelled.card_points`; unnamed on either side = one mesh by count). So the Blender add-on's anim USD carries
+  both as long as the card meshes stay in the exported hair collection beside the rig mesh: no add-on change.
+  Network (`_mm_cards`, `_mm_branch` in build_hda): `MM_LOCKS` (Python, `cook_mm_locks`: count, ids, blast group, zone
+  arrays per lock id) gates everything by `MM_ON_EXPR`; `ANIM_CARDS` (Python, `cook_cards`: cards in rest point order,
+  detail `mm_ok` per lock id and the status per lock) -> `mm_piece_fit` / `mm_piece_fk` (v0.2b's VEX on ANIM_CARDS);
+  per output (`groom_mm` on GROOM_REST, `disp_mm` on hair_cache) the modelled strands are blasted, captured
+  (VEX_PIECE_U), bound to the rest scalp with their zone weight (`VEX_MM_BIND`, rest only), deformed (VEX_PIECE_ROOT /
+  _DEFORM), zoned (`VEX_MM_ZONE`: scalp-carried with the piece's rotation at the root, mixed by rs_w) and put back into
+  the rig path's strands by prim (`VEX_MM_PUT`, only where mm_ok). RIG_SHOT (input 3 ANIM_CARDS) drops modelled locks
+  from its tubes (skin-carried unless the put replaces them), adds `modelled.lines` to rig_line / rig_info and
+  `mm_following` to rig_moving (RIG_SIM too). A packed USD holding tubes and cards passes ANIM_HAIR's count check: the
+  deform switches read `MM_DEFORM_OK_EXPR` (ANIM_HAIR ok AND NOT `mm_topo`'s rig_input; `mm_topo` cooks RIG_TOPO only
+  with a modelled lock), so such an input takes the rig path only when some lock is on Modelled mesh; without one it
+  still goes v0.2b for every lock (main's rule, a known follow-up). A lock whose card mesh is missing, recounted or not
+  a number stays at rest on the skin, one line in the node info. Checks: pytest `tests/test_grooming_modelled.py`,
+  `tests/test_grooming_motion.py`; hython `tests/houdini/grooming/accept_v04_modelled.py` (run / compare; numbers in
+  the plan block). Panel: the user's pick B of t210's mockups (2026-12-14): the Motion menu and one line under it
+  (`MotionMixin._motion_note` -> props `motion_note` (text, warn), `ui._motion_note`, objectName `MotionNote`), read from
+  the last shot cook: `shot_status`' "modelled" {id: (code, why)} reads ANIM_CARDS, which RIG_SHOT has just cooked, so
+  nothing extra cooks. A following lock's why is its card mesh's name (`modelled.lock_status`); the line names it and
+  the root zone by lock kind (`modelled.note`, `zone_words`); WARN with a triangle-alert icon when input 2 has no card
+  (never colour alone); a Houdini sim lock gets a line too, Rig mesh none. The row's hairline moves under the line
+  (row property `noted`). Grabs and the contrast pairs: t210 `grabs/`, pytest `tests/test_grooming_motion_note.py`.
 - Pen lock (D8, P3; the user's pick A of three mockups, 2026-12-12; sandbox `t195_pen/`, mockups there): a MODE of
   Draw on a shell, not a tool of its own: `ToolRecord.pen`, O in Draw (`points_keys.pen_key`) or the toolbar's Pen toggle (`TOOLBAR` "pen", Houdini's own bar: no Qt panel changed). The pure
   part is `shell_draw.PenLock`: the first click is the root by D4's rule (`ShellStroke.root_at`; a click missing the

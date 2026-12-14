@@ -1279,6 +1279,23 @@ Branch `claude/fervent-tu-cb02f6` (from the lead 1d21113), not pushed. Sandbox `
   simmed curves back by `lock_id` and the lock's strands follow them like a tube's spine (section kept from rest).
 - A marked lock's bones are still exported (the rig stays one shape for anim); the shot ignores its tube.
 
+### 5.6b Per-lock Motion "Modelled mesh" (the user's ask, 2026-12-14; branch `claude/grooming-modelled-per-lock`, t210)
+
+- Why: Helen's hair back renders real strands blended with the modelled card mesh along the lock, so its strands must
+  ride the card that renders, not W2's rig tube. Bangs and base keep the rig tube.
+- Motion menu: Rig mesh | Modelled mesh | Houdini sim (stored by name, one undo step, several locks at once). The
+  panel row's look is the user's pick of t210's mockups A / B / C (pending); the third menu item works already.
+- Input: the animated cards come on input 2 beside the tubes (tubes carry groom_id, cards do not), matched to the rest
+  hair mesh by mesh name. v0.3 scenes and single-input shots cook what they cooked (every node behind `mm_count`).
+  Blender add-on: no change while the card meshes stay in the exported hair collection beside the rig mesh (follow-up:
+  check the anim USD publish keeps both).
+- A modelled lock: v0.2b's piece deform on its own animated card piece, W5's root zone (P7 by kind) on the animated
+  scalp; a missing or recounted card mesh sends it to rest on the skin with one line in the per-lock report.
+- Known: a packed USD holding tubes and cards with NO lock on Modelled mesh still takes v0.2b for every lock (main's
+  rule); with one it takes the rig path. Display path (Shot deform on) built the same way, not GUI-tested.
+- Acceptance (`accept_v04_modelled.py`, sh025 / sh020 sandbox copies, back locks on Modelled mesh): numbers in section
+  10's handoff entry of 2026-12-14.
+
 ## 6. Waves of work
 
 Sizes are session-days (one builder session, one working day): S = 1, M = 2-3, L = 4-5. Sessions branch from the lead
@@ -1778,6 +1795,21 @@ counted: the production pilot after the release, and any spike that sends a deci
   The Plan tab of the plan-board pane reads that column.
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
+
+- **2026-12-14, Motion Modelled mesh per lock built (t210, branch `claude/grooming-modelled-per-lock`; plan 5.6b).**
+  Engine and the menu's third value done; the panel row's look waits for the user's pick of t210 `mockups/` (A third
+  menu item / B + a line under the row, amber when the card is missing (recommended) / C three-way switch).
+  pytest 2837 passed, 13 skipped. Accept item 16 (`accept_v04_modelled.py`, 5 frames each of sh025 / sh020 sandbox copies,
+  main = f3e5e646 run twice per input; the 20 back locks on Modelled mesh, bangs and base on the rig mesh): roots 0
+  lock-frames over 0.1 cm (worst 0.0000 cm); Modelled-mesh locks against v0.2b's piece deform of the same frame beyond
+  the zone p95 0.0 cm (the same VEX on the same card points); 20 / 20 locks follow on every frame; rig-mesh locks, the
+  all-rig-mesh run and the cards-only run with the back locks set all equal to main (0 cm). One sh020 run's lock 40
+  differed by 0.0078 cm because its REST groom already differed (0.0018 cm, the cold cook's known variant, upstream of
+  any shot node); a rerun matched main, and `compare` now lists such locks apart. Frame cook on sh025 with 20
+  Modelled-mesh locks: 1.5-1.8 s on consecutive frames (all rig mesh 0.9 s); the first frame ~8 s (capture). Not
+  tested: the display path (Shot deform on) and anything in the GUI; a packed USD holding tubes and cards with no
+  lock on Modelled mesh still goes v0.2b for every lock (main's rule, follow-up); the Blender add-on's anim USD
+  keeping the card meshes beside the rig mesh (follow-up check, no add-on change made).
 
 - **2026-12-09, X-ray mode picked (the user: "Ok thay cho dim").** While editing, the other locks show by a switch
   Ghost (default) / Outline / Nearby / Hidden, plus an X-ray toggle for the edited lock. Ghost = smooth shaded, no

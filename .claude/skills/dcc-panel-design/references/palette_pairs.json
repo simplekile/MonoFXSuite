@@ -191,6 +191,10 @@
     {"label": "Grooming v0.4 W3: new chain row word on SELECTED row", "fg": "#a78bfa", "bg": "#273352", "kind": "text"},
     {"label": "Grooming v0.4 W3: chain gone row word on SELECTED row", "fg": "#f5b14c", "bg": "#273352", "kind": "text"},
     {"label": "Grooming v0.4 W3: Rename bones warning on PANE", "fg": "#f5b14c", "bg": "#17171b", "kind": "text"},
-    {"label": "Grooming v0.4 W3: Bones toggle icon on (ACCENT) on its checked fill", "fg": "#5b8cff", "bg": {"color": "#5b8cff", "alpha": 0.18, "over": "#17171b"}, "kind": "ui"}
+    {"label": "Grooming v0.4 W3: Bones toggle icon on (ACCENT) on its checked fill", "fg": "#5b8cff", "bg": {"color": "#5b8cff", "alpha": 0.18, "over": "#17171b"}, "kind": "ui"},
+    {"label": "Grooming t210: Motion line (TEXT_LABEL) on BG_APP", "fg": "#a3a3ae", "bg": "#111113", "kind": "text"},
+    {"label": "Grooming t210: Motion line, no card (WARN) on BG_APP", "fg": "#f5b14c", "bg": "#111113", "kind": "text"},
+    {"label": "Grooming t210: Motion line, no card (WARN) on a hovered setting row", "fg": "#f5b14c", "bg": "#15151a", "kind": "text"},
+    {"label": "Grooming t210: Motion warning icon (WARN) on BG_APP", "fg": "#f5b14c", "bg": "#111113", "kind": "ui"}
   ]
 }
