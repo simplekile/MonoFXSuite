@@ -3018,3 +3018,9 @@ under section 4 on its own branch and a handoff line in section 10.
   whole free width, two lines at most, full text in the tooltip. pytest 2412; blender -b 120 checks; hython rename on
   sandbox Helen; grabs t219_w8_low. GUI untested. Touches two lines of `grooming_adapter.py` that 150 may also edit.
   Trạng thái: sửa L1-L4 ◐ #161 chờ anh merge; F3 ◐ 150 chạy Goat / helen_edited / accept_v03 nền.
+- **2026-12-14, W8 full accept done (146, on main before #158-#161): `v04_accepted` false.** Item 9 sh020 step 2.04
+  (1.4), one fold; item 10 sh025 back 0.35 cm, sh020 bangs 1.60 cm (0.1): both as recorded, from the provisional bang
+  zone (P7). Item 12: fault in the check (one reference run; unmarked locks match a run without sim byte for byte).
+  v0.3: `uncovered` / density and planted length on main's known list; NEW: save + reopen changes the groom data and a
+  lock drawn right after opening grows 0 strands, rerun on this build and the one before v0.4. Items 5, 6, 16 pass. 19
+  `not_here` parts keep the flag false. Trạng thái: W8 ◐ 146 chạy lại 2 lỗi mới + mục 11, 15.
