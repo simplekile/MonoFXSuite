@@ -2891,3 +2891,7 @@ under section 4 on its own branch and a handoff line in section 10.
   Trạng thái: ✅ Mesh gốc từng lọn #153 dc081c61.
 - **2026-12-14, archived 140 and 141 (the user: "Archive both").** 140's spike doc stays on `claude/grooming-pd-bang-sh020`
   (d5428611); 141's work is on main (#153).
+- **2026-12-14, P8 lock side (the user: "làm P8 luật phía lọn").** 142 (local_8186fa28): find why the rule reads 26 of
+  Helen's 61 locks as centre (units, root point, centre plane, axis; the hand list's origin), fix the rule within P8 (a),
+  build the per-lock side override in Properties (mockups to the user first), i5 passing. Sides freeze with the bone
+  names at the first publish. Trạng thái: P8 ◐ 142.
