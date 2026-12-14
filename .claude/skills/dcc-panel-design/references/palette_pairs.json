@@ -195,6 +195,10 @@
     {"label": "Grooming t210: Motion line (TEXT_LABEL) on BG_APP", "fg": "#a3a3ae", "bg": "#111113", "kind": "text"},
     {"label": "Grooming t210: Motion line, no card (WARN) on BG_APP", "fg": "#f5b14c", "bg": "#111113", "kind": "text"},
     {"label": "Grooming t210: Motion line, no card (WARN) on a hovered setting row", "fg": "#f5b14c", "bg": "#15151a", "kind": "text"},
-    {"label": "Grooming t210: Motion warning icon (WARN) on BG_APP", "fg": "#f5b14c", "bg": "#111113", "kind": "ui"}
+    {"label": "Grooming t210: Motion warning icon (WARN) on BG_APP", "fg": "#f5b14c", "bg": "#111113", "kind": "ui"},
+    {"label": "Grooming P8 (t211): Side line (TEXT_LABEL) on BG_APP", "fg": "#a3a3ae", "bg": "#111113", "kind": "text"},
+    {"label": "Grooming P8 (t211): Side line, frozen side kept (WARN) on BG_APP", "fg": "#f5b14c", "bg": "#111113", "kind": "text"},
+    {"label": "Grooming P8 (t211): Side line (WARN) on a hovered setting row", "fg": "#f5b14c", "bg": "#15151a", "kind": "text"},
+    {"label": "Grooming P8 (t211): Side warning icon (WARN) on BG_APP", "fg": "#f5b14c", "bg": "#111113", "kind": "ui"}
   ]
 }

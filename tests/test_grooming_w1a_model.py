@@ -141,9 +141,9 @@ def test_joint_count_and_side():
     assert logic.joint_count(0) == config.RIG_JOINTS_MIN
     assert logic.joint_count(40) == 6
     assert logic.joint_count(200) == config.RIG_JOINTS_MAX
-    assert logic.lock_side(0.4, 0.0) == "x" and logic.lock_side(-0.5, 0.0) == "x"
-    assert logic.lock_side(0.6, 0.0) == "l" and logic.lock_side(-0.6, 0.0) == "r"
-    assert logic.lock_side(0.006, 0.0, unit_cm=100.0) == "l"      # a metre scene
+    assert logic.lock_side(2.9, 0.0) == "x" and logic.lock_side(-3.0, 0.0) == "x"     # P8: a 6 cm band
+    assert logic.lock_side(3.1, 0.0) == "l" and logic.lock_side(-3.1, 0.0) == "r"
+    assert logic.lock_side(0.031, 0.0, unit_cm=100.0) == "l"      # a metre scene
 
 
 def test_measured_outline_of_an_ellipse_card():

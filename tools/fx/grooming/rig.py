@@ -26,7 +26,7 @@ RIG_MAP_VERSION = 1
 RIG_MAP_NAME = "rig_map.json"
 ROOT_BONE = "c_hair_root.x"
 SIDES = ("l", "r", "x")
-CENTRE_BAND_CM = 1.0        # P8: the centre band's whole width, |x - centre| <= half of it is ".x"
+CENTRE_BAND_CM = config.RIG_SIDE_BAND_CM   # P8: the centre band's whole width, |x - centre| <= half of it is ".x"
 LONG_BONE_FACTOR = 2.0      # P14: warn when a bone is over this many times its first length
 IDENTITY = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))      # rows X, Y, Z
 _EPS = 1e-9
@@ -175,17 +175,24 @@ def _free(base: str, taken: set[str]) -> str:
         i += 1
 
 
-def side_of(root_x: float, centre_x: float, unit_cm: float, band_cm: float = CENTRE_BAND_CM) -> str:
-    """P8: the root against the scalp's centre plane x = `centre_x`."""
-    off = (float(root_x) - float(centre_x)) * float(unit_cm)
+def side_of(x: float, centre_x: float, unit_cm: float, band_cm: float = CENTRE_BAND_CM) -> str:
+    """P8: an x (the lock's tip, `auto_side`) against the scalp's centre plane x = `centre_x`."""
+    off = (float(x) - float(centre_x)) * float(unit_cm)
     if abs(off) <= band_cm * 0.5 + _EPS:
         return "x"
     return "l" if off > 0 else "r"
 
 
+def auto_side(guide: Sequence[Point], centre_x: float, unit_cm: float) -> str:
+    """P8's Auto: the side a lock gets when the artist set none (`Lock.side` None). The one place the rule reads the
+    guide, so a change of the point it measures stays here. The TIP (the user's pick, 2026-12-14): where the lock ends
+    up hanging; its root may lie on a parting at the centre while the lock falls to one side (Helen's fringe)."""
+    return side_of(guide[-1][0], centre_x, unit_cm)
+
+
 def _side(lock: LockGuide, centre_x: float, unit_cm: float) -> str:
     if lock.side is None:
-        return side_of(lock.guide[0][0], centre_x, unit_cm)
+        return auto_side(lock.guide, centre_x, unit_cm)
     if lock.side not in SIDES:
         raise ValueError(f"{lock.name}: side must be one of {', '.join(SIDES)}, not {lock.side!r}")
     return lock.side

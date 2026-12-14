@@ -545,6 +545,15 @@ def measured_section(spec: dict, m: Measured, flip: bool = False) -> dict:
     return out
 
 
+def _lock_side(raw) -> str | None:
+    """A lock's stored side (P8): absent = None (Auto); a value this build does not know is refused (`NewerRecord`)."""
+    if raw is None:
+        return None
+    if isinstance(raw, str) and raw in config.RIG_SIDES_NAMES:
+        return raw
+    raise NewerRecord(f"a lock's side {raw!r} is not one this build knows ({', '.join(config.RIG_SIDES_NAMES)})")
+
+
 def _motion(raw) -> str:
     """A lock's stored motion (plan 5.6): absent = config.MOTION_RIG_MESH; a value this build does not know is refused
     (`NewerRecord`), never dropped."""
@@ -806,6 +815,9 @@ class Lock:
     # How to rebuild the handles when the shell is edited; `curve` / `spine` stay the lock's shape
     shell: dict | None = None
     motion: str = config.MOTION_RIG_MESH     # v0.4 (schema 18, plan 5.6): config.MOTIONS
+    # v0.4 P8: the artist's side for the lock's bones, one of config.RIG_SIDES_NAMES; None = Auto (the rule,
+    # `rig.auto_side`). Written to the JSON only when set. A published chain keeps its side until Rename bones
+    side: str | None = None
 
     @property
     def is_measured(self) -> bool:
@@ -2166,6 +2178,8 @@ class GroomData:
                 lk.pop("shell", None)        # schema 16: only on a lock drawn on a shell
             if lk.get("motion") == config.MOTION_RIG_MESH:
                 lk.pop("motion", None)       # schema 18: only when not the default
+            if lk.get("side") is None:
+                lk.pop("side", None)         # P8: only on a lock whose side the artist set
             if lk.get("measured") is None or not measured:
                 lk.pop("measured", None)     # schema 11: only on a measured lock (older data stays as it was)
             else:
@@ -2242,6 +2256,7 @@ class GroomData:
                     else None,
                     shell=_clean_binding(lk.get("shell")),
                     motion=_motion(lk.get("motion")),
+                    side=_lock_side(lk.get("side")),
                 )
                 for lk in raw.get("locks", [])
             ],

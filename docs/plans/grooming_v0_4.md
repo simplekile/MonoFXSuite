@@ -940,6 +940,20 @@ names** (later publishes keep it for the first joint, the rest continuous; a dep
 side with a warn line), since a flip between publishes would break anim on those controls; `c_hair_root.x`'s position
 is an input to `rig.py`, chosen by W3's network half.
 
+#### P8 side rule and override (2026-12-14; branch `claude/grooming-p8-lock-side`, sandbox `tests/t211_p8_side/`)
+
+- **The user's pick (2026-12-14, "Tip 6 cm + A")**, replacing P8 (a)'s root: a lock's Auto side is its TIP's x against
+  the rest scalp's centre plane, centre band 6 cm (|x| <= 3 cm reads `.x`), +X = `.l`; frozen with the names at the
+  first publish. Why: Helen's units, centre (x = 0 within 0.05 cm), axis and root were all right, but her fringe and
+  crown base locks (26) start within +-0.6 cm of one parting point and fan out (hair_base_08: root +0.15 cm, tip
+  -9.5 cm), so no band on the root can tell. Against 091's hand list (which this session checked lock by lock): root
+  1 cm 29 / 61 differ; guide mean x 4 cm 0 (0.28 cm to spare); tip x 6 cm 0 (x locks end <= 2.52 cm, sided >= 4.14).
+- **Override** (mockup A): `Lock.side` (None = Auto, written only when set), the Side menu under Motion in Properties
+  (Auto (Right) | Left | Right | Centre), one undo step for every selected lock, "mixed" when they differ; the line
+  under it says what the bones end in, amber with a warning sign when a published chain keeps another side. A
+  published lock's bones take a new side only through Rename bones (it re-derives name and side), as a rename does.
+- **Measured:** accept_v04 `--only i5` 5 / 5 PASS, `i5_sides_of_helen` 27 l / 25 r / 9 x = the hand list, 0 differ.
+
 #### W3 logic (085, 2026-12-07; the pure part, built early)
 
 `tools/fx/grooming/rig.py` (no `hou`, no UI; `logic` and `config` read, `model.py` not edited), pytest
@@ -2209,7 +2223,7 @@ Each pick: options, the recommendation first. The recommendation is the lead's d
 | P5 | How does the shot match animated points to locks? | (a) `groom_id` UVs in the hair's anim publish (the add-on turns Include UVs on for a MONO rig mesh), the point-order table as fallback. (b) The point-order table only, anim stays points only. (c) UVs only. | (a), if S-ORDER shows no silent wrong match and under 5 % disk |
 | P6 | The shot flow (spike S-SHOT) | (a) Full per-frame USD cache by "Cache shot" (loader reads clips). (b) Houdini Procedural: Hair at render. (c) Guides-only cache, hair grown at render. | (a) unless S-SHOT shows (b) or (c) within 0.1 cm p95 of (a) with effects and under 1.3 x render time |
 | P7 | Root zone on the animated scalp | (a) First 1.5 cm from the scalp, blended to the tube over the next 1.5 cm. (b) 10 % of the strand, blended over 10 %. (c) A per-lock setting with (a) as default. | (a), the one S-ROOT finds meeting all four limits; (c) only if one size cannot |
-| P8 | Side of a lock (`.l` / `.r` / `.x`) | (a) By the root's x against the scalp's centre plane, centre band of 1 cm, frozen with the name; per-lock override in Properties. (b) Band 0.5 cm, no override. (c) From the lock's group name (left / right words). | (a) |
+| P8 | Side of a lock (`.l` / `.r` / `.x`) | (a) By the root's x against the scalp's centre plane, centre band of 1 cm, frozen with the name; per-lock override in Properties. (b) Band 0.5 cm, no override. (c) From the lock's group name (left / right words). | (a); 2026-12-14: tip's x, band 6 cm (the user's "Tip 6 cm + A") |
 | P9 | Rig mesh resolution (frozen per lock) | (a) 8 sides x 24 rings. (b) 8 x 48 (one ring per spine point). (c) Rings from length, one per 1 cm, 8-48. | (a): ~12 k points for Helen's 61 locks, smooth enough for 4-12 bones; animators may cloth-sim it |
 | P10 | A deleted lock's chain in the export | (a) Kept in the files at its last rest, unweighted, marked gone, until the rigger runs "Remove gone chains" in the import step. (b) Dropped at the next publish. (c) Publish refuses until the artist confirms each. | (a): anim keyed on it does not break on re-import |
 | P11 | Houdini hair sim fallback in v0.4 | (a) The hook only: Motion per lock, sim guides out, simmed guides in; the FX artist builds the Vellum sim. (b) A built-in Vellum guide sim in the node. (c) Move it to v0.5. | (a) |

@@ -256,7 +256,7 @@ def judge_rig(pub, fail, blender, tables, usdchecker):
                                          "group_bones": [g for _u, _f, g in ends], "blender_end_bones": not no_end_in_blender}))
     sides = pub.get("sides") or {}
     rows.append(("i5_sides_of_helen", sides.get("locks") == 61 and "hand" in sides and not sides.get("differ"),
-                 {"rule": sides.get("rule"), "hand": sides.get("hand"), "differ": len(sides.get("differ") or [1]),
+                 {"rule": sides.get("rule"), "hand": sides.get("hand"), "differ": len(sides.get("differ") or []),
                   "locks_differing": (sides.get("differ") or [])[:40]}))
     renames = a.get("renames") or []
     rows.append(("i5_rename_bones", ran and a.get("v002") == a.get("v001") and a.get("v003") != a.get("v001")

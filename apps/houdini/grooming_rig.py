@@ -117,8 +117,30 @@ def lock_guides(data: model.GroomData, slots_geo, mesh_geo, scalp_geo) -> tuple[
         outward = _outward(scalp_geo, guide[0], root) if guide else (0.0, 0.0, 1.0)
         locks.append(rig.LockGuide(lock_id=lid, name=name, group=group, group_name=groups.get(group, group),
                                    guide=guide, depth=depth, outward=outward, excluded=excluded,
+                                   side=lk.side if lk is not None else None,
                                    slot=slot, rings=max(R, 2), sides=max(S, 4)))
     return locks, centre_x, root
+
+
+def auto_sides(node) -> dict[int, str]:
+    """{lock_id: side} by P8's rule alone (`rig.auto_side`, the artist's override left out), for the Properties
+    Side row's "Auto (Right)". Reads only `rig_slots`' guides and the rest scalp: no tubes, no record."""
+    try:
+        slots, scalp = _cooked(node, NODE_RIG_SLOTS), _cooked(node, NODE_IN_SCALP)
+    except Exception:           # an older HDA without the rig net, or a failed cook: the row reads plain "Auto"
+        return {}
+    if slots is None:
+        return {}
+    pts = scalp.pointFloatAttribValues("P") if scalp is not None else ()
+    centre_x = rig.scalp_place(pts)[0] if len(pts) else 0.0
+    unit = _unit_cm(node)
+    out = {}
+    for prim in slots.prims():
+        lid = int(prim.attribValue("lock_id"))
+        guide = [tuple(v.point().position()) for v in prim.vertices()]
+        if lid >= 0 and guide:
+            out[lid] = rig.auto_side(guide, centre_x, unit)
+    return out
 
 
 def _unit_cm(node) -> float:
