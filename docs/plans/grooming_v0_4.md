@@ -3004,3 +3004,7 @@ under section 4 on its own branch and a handoff line in section 10.
   again (unsaved). 146's full accept still running (two hython jobs, on the build before #158-#160).
   Trạng thái: ✅ sửa F4 #159 c6cfe91f; ✅ sửa F2 #160 a19f1178; W8 ◐ 146 accept đang chạy.
 - **2026-12-14, archived 147, 148, 149 (the user: "Archive all three").** W8 (146) continues.
+- **2026-12-14, F3 grooming-check after Measure (the user: "sửa luôn lỗi grooming-check sau Measure").** 150
+  (local_d358015e): reproduce on main, trace each of the 10 failing checks (defect / check unfit for measured locks /
+  limit the user accepted), fix the conversion's defects; no limit loosened without the user.
+  Trạng thái: sửa F3 ◐ 150.
