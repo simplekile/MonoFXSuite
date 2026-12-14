@@ -46,6 +46,8 @@ NODE_SIM_GUIDES = "SIM_GUIDES"          # output 4; an Object Merge of <node>/SI
 
 _MATCH: dict = {}          # node session id -> (signature, Match, kept point numbers, layout signature)
 _DATA: dict = {}           # node session id -> (data text hash, GroomData)
+_CARDS: dict = {}          # ANIM_CARDS session id -> cook_cards' rest side and name match (see there)
+_BLANK: dict = {}          # point count -> a geometry of that many points at the origin (cook_cards)
 
 
 def _np():
@@ -455,10 +457,39 @@ def cook_cards(sop) -> None:
     ids = [int(i) for i in mm.attribValue("mm_ids")] if mm.findGlobalAttrib("mm_ids") is not None else []
     if not ids:
         return
-    anim, rest, spines = ins[0].geometry(), ins[1].geometry(), ins[2].geometry()
-    rest_P = _floats(rest, "P")
+    anim = ins[0].geometry()
     anim_P = _floats(anim, "P") if len(anim.iterPoints()) else np.zeros((0, 3))
-    P, covered, by_name = modelled.card_points(_strings(rest, "mm_name"), _strings(anim, "mm_name"), anim_P, rest_P)
+    anim_names = tuple(_strings(anim, "mm_name"))
+    # the rest side (inputs 1, 2) and the name match do not change from frame to frame: kept per node while those
+    # inputs have not cooked again and input 2's names are the same (W8 F3, t220)
+    rest_key = (ins[1].sessionId(), ins[1].cookCount(), ins[2].sessionId(), ins[2].cookCount(), tuple(ids))
+    kept = _CARDS.get(sop.sessionId())
+    if kept is None or kept["rest_key"] != rest_key:
+        kept = {"rest_key": rest_key, **_cards_rest(ins[1].geometry(), ins[2].geometry(), ids)}
+        _CARDS[sop.sessionId()] = kept
+    if kept.get("anim_names") != anim_names:
+        kept["anim_names"] = anim_names
+        kept["index"] = modelled.card_index(kept["rest_names"], anim_names)
+    rest_names, piece_points, drawn = kept["rest_names"], kept["piece_points"], kept["drawn"]
+    P, covered, by_name = modelled.card_points(rest_names, anim_names, anim_P, kept["rest_P"], index=kept["index"])
+    status = modelled.lock_status(ids, piece_points, drawn, covered, P, rest_names, by_name)
+    ok = [0] * (max(ids) + 1)
+    for i, (code, _why) in status.items():
+        ok[i] = int(code == modelled.FOLLOWS)
+    _blank_points(geo, len(P))
+    geo.setPointFloatAttribValuesFromString("P", np.nan_to_num(P).astype(np.float32).tobytes())
+    geo.setGlobalAttribValue("mm_ok", ok)
+    geo.setGlobalAttribValue("mm_ids", sorted(status))
+    geo.setGlobalAttribValue("mm_codes", [status[i][0] for i in sorted(status)])
+    geo.setGlobalAttribValue("mm_whys", [status[i][1] for i in sorted(status)])
+    geo.setGlobalAttribValue("mm_following", sum(ok))
+
+
+def _cards_rest(rest, spines, ids) -> dict:
+    """cook_cards' rest side: the rest hair mesh's P and mesh names, each Modelled-mesh lock's piece points and the
+    drawn ones."""
+    np = _np()
+    rest_P = _floats(rest, "P")
     piece_of_point = np.asarray(rest.pointIntAttribValues("piece")) if rest.findPointAttrib("piece") is not None \
         else np.full(len(rest_P), -1)
     lock_ids = spines.primIntAttribValues("lock_id")
@@ -474,17 +505,19 @@ def cook_cards(sop) -> None:
             drawn.add(lid)
         elif pc >= 0:
             piece_points[lid] = np.flatnonzero(piece_of_point == pc)
-    status = modelled.lock_status(ids, piece_points, drawn, covered, P, _strings(rest, "mm_name"), by_name)
-    ok = [0] * (max(ids) + 1)
-    for i, (code, _why) in status.items():
-        ok[i] = int(code == modelled.FOLLOWS)
-    geo.createPoints([hou.Vector3()] * len(P))
-    geo.setPointFloatAttribValuesFromString("P", np.nan_to_num(P).astype(np.float32).tobytes())
-    geo.setGlobalAttribValue("mm_ok", ok)
-    geo.setGlobalAttribValue("mm_ids", sorted(status))
-    geo.setGlobalAttribValue("mm_codes", [status[i][0] for i in sorted(status)])
-    geo.setGlobalAttribValue("mm_whys", [status[i][1] for i in sorted(status)])
-    geo.setGlobalAttribValue("mm_following", sum(ok))
+    return {"rest_P": rest_P, "rest_names": _strings(rest, "mm_name"), "piece_points": piece_points, "drawn": drawn}
+
+
+def _blank_points(geo, n: int) -> None:
+    """Add `n` points at the origin to `geo`, which holds no point (W8 F3, t220): `createPoints([Vector3()] * n)` took
+    0.41 s a frame for Helen's 196,202 card points; one geometry of n points is made once and merged in (~0.01 s)."""
+    blank = _BLANK.get(n)
+    if blank is None:
+        blank = hou.Geometry()
+        blank.createPoints([(0.0, 0.0, 0.0)] * n)
+        _BLANK.clear()
+        _BLANK[n] = blank
+    geo.merge(blank)
 
 
 def _card_status(geo) -> dict:

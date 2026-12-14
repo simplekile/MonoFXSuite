@@ -104,6 +104,12 @@ def _build_src() -> str:
     return open(os.path.join(root, "tools", "fx", "grooming", "build_hda.py"), encoding="utf-8").read()
 
 
+def _shot_src() -> str:
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return open(os.path.join(root, "apps", "houdini", "grooming_shot.py"), encoding="utf-8").read()
+
+
 def _mm_net() -> str:
     src = _build_src()
     return src[src.index("def _mm_cards"):src.index("def _copy_loop")]
@@ -144,3 +150,43 @@ def test_the_put_copies_only_locks_whose_card_is_there():
     put = src[at:src.index('"""', src.index('"""', at) + 3)]
     assert 'detail(2, "mm_ok")' in put and 'findattribval(1, "prim", "mm_src", @primnum)' in put
     assert "vector x = point(1, \"P\", b[i])" in put           # typed read (VEX picks the float overload otherwise)
+
+
+# W8 F3 (t220): what makes a Modelled-mesh frame cheaper must not change it
+
+def test_a_kept_name_match_gives_the_same_cards() -> None:
+    names, P, _ = _rest()
+    for an, aP in ((["Geo_HairBang"] * 3 + ["Geo_HairBack"] * 6, np.concatenate([P[6:], P[:6]]) + 100.0),
+                   (["Geo_HairBack"] * 5, P[:5] + 1.0),                     # recounted: covers nothing of it
+                   ([""] * 9, P * 2.0)):                                   # unnamed one side: one mesh by count
+        index = modelled.card_index(names if an[0] else [""] * 9, an)
+        want = modelled.card_points(names if an[0] else [""] * 9, an, aP, P)
+        got = modelled.card_points(None, None, aP, P, index=index)
+        assert np.array_equal(got[0], want[0]) and np.array_equal(got[1], want[1]) and got[2] == want[2]
+    # the caller's kept arrays are not changed by a frame
+    index = modelled.card_index(names, names)
+    got = modelled.card_points(names, names, P + 5.0, P, index=index)
+    got[1][:] = False
+    got[2].clear()
+    assert index[2].all() and index[3]
+
+
+def test_the_cards_cook_keeps_its_rest_side_until_an_input_cooks_again() -> None:
+    src = _shot_src()
+    body = src[src.index("def cook_cards"):src.index("def _cards_rest")]
+    assert "ins[1].sessionId(), ins[1].cookCount(), ins[2].sessionId(), ins[2].cookCount(), tuple(ids)" in body
+    assert 'kept.get("anim_names") != anim_names' in body and "_blank_points(geo, len(P))" in body
+    assert "createPoints([hou.Vector3()] * len(P))" not in body           # 0.41 s a frame on Helen's cards
+
+
+def test_the_piece_fit_reads_only_the_modelled_locks_windows():
+    net = _mm_net()
+    assert '"mm_piece_samples", VEX_MM_PIECE_SAMPLES, POINT, [sub.node("piece_samples"), mm_locks]' in net
+    assert '"mm_piece_fit", VEX_PIECE_FIT, POINT, [samples, anim_cards, sub.node("piece_rest")]' in net
+    src = _build_src()
+    at = src.index("VEX_MM_PIECE_SAMPLES = ")
+    vex = src[at:src.index('"""', src.index('"""', at) + 3)]
+    assert 'detail(1, "mm_ids")' in vex and "i[]@idx = {}; f[]@w = {};" in vex
+    # VEX_PIECE_FIT keeps its defaults for an empty window
+    fit = src[src.index("VEX_PIECE_FIT = "):src.index("VEX_PIECE_FK = ")]
+    assert fit.index("3@rot = ident();") < fit.index("if (len(idx) < 3) return;")

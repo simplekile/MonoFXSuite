@@ -13,7 +13,7 @@ Geo_HairBack ...), point for point inside a name, so an anim USD that holds only
 the locks whose card is there. A card mesh missing, or with another point count than at rest, sends its Modelled-mesh
 locks to rest on the skin (W5's rule for a lock that does not match), one line each in the per-lock report.
 
-- `card_points`: the animated cards in the rest hair mesh's point order, and which rest points they cover.
+- `card_index` / `card_points`: the animated cards in the rest hair mesh's point order, and which rest points they cover.
 - `lock_status`: per Modelled-mesh lock, whether its card piece is there this frame, else why not.
 - `lines`: the panel's part and the node info's lines.
 """
@@ -37,36 +37,49 @@ def modelled_ids(locks) -> list[int]:
     return sorted(int(lk.id) for lk in locks if getattr(lk, "motion", "") == config.MOTION_MODELLED_MESH)
 
 
-def card_points(rest_names, anim_names, anim_P, rest_P):
-    """(P, covered, by_name): the animated cards in the rest hair mesh's point order.
-
-    `rest_names` (N,) the name of each rest point's mesh; `anim_names` (M,) / `anim_P` (M, 3) the card points of input 2
-    and their mesh's name. Inside one name the points are taken in order when the counts agree (a USD export keeps a
-    mesh's point order). When neither side names its meshes (every name ""), the whole card part is one mesh.
-    `rest_P` (N, 3) fills the points not covered. `by_name` {name: (rest count, anim count)} for the report."""
+def card_index(rest_names, anim_names):
+    """(ri, ai, covered, by_name): which card point of input 2 goes to which rest hair mesh point, as `card_points`
+    takes them (rest point ri[k] <- anim point ai[k]). It depends on the names only, so the network keeps it while
+    input 2's names stay the same (`grooming_shot.cook_cards`, W8 F3)."""
     rn = np.asarray(rest_names, dtype=object)
     an = np.asarray(anim_names, dtype=object)
-    AP = np.asarray(anim_P, dtype=float).reshape(-1, 3)
-    P = np.array(rest_P, dtype=float).reshape(-1, 3).copy()
     covered = np.zeros(len(rn), bool)
     by_name = {}
+    none = np.zeros(0, np.int64)
     if len(rn) == 0:
-        return P, covered, by_name
+        return none, none, covered, by_name
     if not any(rn) or not any(an):
         # unnamed on either side: one mesh each, matched by count
         by_name[""] = (len(rn), len(an))
         if len(an) == len(rn):
-            P[:] = AP
             covered[:] = True
-        return P, covered, by_name
+            return np.arange(len(rn)), np.arange(len(an)), covered, by_name
+        return none, none, covered, by_name
+    ris, ais = [none], [none]
     for name in dict.fromkeys(rn.tolist()):
         ri = np.flatnonzero(rn == name)
         ai = np.flatnonzero(an == name)
         by_name[name] = (len(ri), len(ai))
         if len(ai) == len(ri) and len(ri):
-            P[ri] = AP[ai]
+            ris.append(ri)
+            ais.append(ai)
             covered[ri] = True
-    return P, covered, by_name
+    return np.concatenate(ris), np.concatenate(ais), covered, by_name
+
+
+def card_points(rest_names, anim_names, anim_P, rest_P, index=None):
+    """(P, covered, by_name): the animated cards in the rest hair mesh's point order.
+
+    `rest_names` (N,) the name of each rest point's mesh; `anim_names` (M,) / `anim_P` (M, 3) the card points of input 2
+    and their mesh's name. Inside one name the points are taken in order when the counts agree (a USD export keeps a
+    mesh's point order). When neither side names its meshes (every name ""), the whole card part is one mesh.
+    `rest_P` (N, 3) fills the points not covered. `by_name` {name: (rest count, anim count)} for the report. `index`:
+    `card_index` of these names, when the caller kept it."""
+    ri, ai, covered, by_name = index if index is not None else card_index(rest_names, anim_names)
+    AP = np.asarray(anim_P, dtype=float).reshape(-1, 3)
+    P = np.array(rest_P, dtype=float).reshape(-1, 3).copy()
+    P[ri] = AP[ai]
+    return P, covered.copy(), dict(by_name)
 
 
 def lock_status(ids, piece_points, drawn, covered, P, rest_names=None, by_name=None) -> dict:
@@ -179,5 +192,5 @@ def note(ids, status: dict | None, names: dict, kinds: dict, shot_in: str = "rig
     return f"{head}; roots on the scalp, {zone}", False
 
 
-__all__ = ["COUNT", "DRAWN", "FOLLOWS", "NO_CARD", "NO_INPUT", "NO_PIECE", "NOT_FINITE", "card_points", "lines",
-           "lock_status", "modelled_ids", "note", "zone_words", "zones"]
+__all__ = ["COUNT", "DRAWN", "FOLLOWS", "NO_CARD", "NO_INPUT", "NO_PIECE", "NOT_FINITE", "card_index", "card_points",
+           "lines", "lock_status", "modelled_ids", "note", "zone_words", "zones"]

@@ -335,3 +335,18 @@ def test_item_15_round_trip_holds_item_6s_limits(av, break_it):
     assert av.drawn_trip_ok(t)
     break_it(t)
     assert not av.drawn_trip_ok(t)
+
+
+def _timed(*cooks, done=True):
+    return {"done": done, "frames": {str(11 + k): {"cook_s": c} for k, c in enumerate(cooks)}}
+
+
+def test_item_16_times_the_modelled_mesh_frame_after_the_first(av):
+    # W8 F3: main's 20 Modelled-mesh locks on sh025, 7.66 s then ~1.66 s a frame: a fail; the first frame is beside
+    item, ok, value, limit, _note = av.mm_time_row("sh025", _timed(7.66, 1.66, 1.68, 1.57, 1.61))
+    assert item == "i16_sh025_frame_cook_modelled" and ok is False and limit["max_s"] == av.FRAME_MAX_S == 1.1
+    assert value["median"] == 1.635 and value["first"] == 7.66 and value["worst"] == 1.68 and value["frames"] == 5
+    assert av.mm_time_row("sh020", _timed(15.0, 0.8, 0.9, 1.2))[1] is True       # the first frame is not graded
+    assert av.mm_time_row("sh025", _timed(1.0, 0.8, done=False))[1] is False      # a run that did not finish
+    assert av.mm_time_row("sh025", _timed(0.8))[1] is False                        # one frame: nothing after the first
+    assert av.mm_time_row("sh025", {"error": "no JSON"})[1] is False
