@@ -1279,6 +1279,23 @@ Branch `claude/fervent-tu-cb02f6` (from the lead 1d21113), not pushed. Sandbox `
   simmed curves back by `lock_id` and the lock's strands follow them like a tube's spine (section kept from rest).
 - A marked lock's bones are still exported (the rig stays one shape for anim); the shot ignores its tube.
 
+### 5.6b Per-lock Motion "Modelled mesh" (the user's ask, 2026-12-14; branch `claude/grooming-modelled-per-lock`, t210)
+
+- Why: Helen's hair back renders real strands blended with the modelled card mesh along the lock, so its strands must
+  ride the card that renders, not W2's rig tube. Bangs and base keep the rig tube.
+- Motion menu: Rig mesh | Modelled mesh | Houdini sim (stored by name, one undo step, several locks at once). The
+  panel row's look is the user's pick of t210's mockups A / B / C (pending); the third menu item works already.
+- Input: the animated cards come on input 2 beside the tubes (tubes carry groom_id, cards do not), matched to the rest
+  hair mesh by mesh name. v0.3 scenes and single-input shots cook what they cooked (every node behind `mm_count`).
+  Blender add-on: no change while the card meshes stay in the exported hair collection beside the rig mesh (follow-up:
+  check the anim USD publish keeps both).
+- A modelled lock: v0.2b's piece deform on its own animated card piece, W5's root zone (P7 by kind) on the animated
+  scalp; a missing or recounted card mesh sends it to rest on the skin with one line in the per-lock report.
+- Known: a packed USD holding tubes and cards with NO lock on Modelled mesh still takes v0.2b for every lock (main's
+  rule); with one it takes the rig path. Display path (Shot deform on) built the same way, not GUI-tested.
+- Acceptance (`accept_v04_modelled.py`, sh025 / sh020 sandbox copies, back locks on Modelled mesh): numbers in section
+  10's handoff entry of 2026-12-14.
+
 ## 6. Waves of work
 
 Sizes are session-days (one builder session, one working day): S = 1, M = 2-3, L = 4-5. Sessions branch from the lead

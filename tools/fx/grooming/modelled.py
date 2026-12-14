@@ -1,0 +1,134 @@
+"""MONO Grooming v0.4, Motion "Modelled mesh" per lock (the user's ask, 2026-12-14: "làm lựa chọn mesh gốc từng lọn";
+docs/plans/grooming_v0_4.md, block "Modelled mesh per lock"). The pure part: no `hou`, no network; numpy over what the
+network half (`apps/houdini/grooming_shot.py` `cook_cards` / `cook_shot`) reads.
+
+A lock whose Motion is Modelled mesh follows its ORIGINAL modelled card piece in the shot (v0.2b's piece deform), with
+W5's root zone on the animated scalp (P7, by lock kind), while the other locks follow their rig-mesh tube. Helen's hair
+back renders strands blended with the card mesh along the lock, so those strands must ride the very card that renders.
+
+Where the animated cards come from: input 2 itself, next to the tubes. A tube carries `groom_id`; a face whose every
+corner reads groom_id (0, 0) (a mesh without the primvar: the cards, the body of a USD input) is not a tube and is
+what this reads. The cards are matched to the rest hair mesh (input 1) by their mesh's name (`name`, a USD gprim:
+Geo_HairBack ...), point for point inside a name, so an anim USD that holds only some of the card meshes still drives
+the locks whose card is there. A card mesh missing, or with another point count than at rest, sends its Modelled-mesh
+locks to rest on the skin (W5's rule for a lock that does not match), one line each in the per-lock report.
+
+- `card_points`: the animated cards in the rest hair mesh's point order, and which rest points they cover.
+- `lock_status`: per Modelled-mesh lock, whether its card piece is there this frame, else why not.
+- `lines`: the panel's part and the node info's lines.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from tools.fx.grooming import config, shot
+
+FOLLOWS = "follows"
+DRAWN = "drawn"                       # drawn on the skin: it has no card piece
+NO_PIECE = "no_piece"                 # a mesh lock whose piece the rest hair mesh does not hold
+NO_CARD = "no_card"                   # its card mesh is not in input 2
+COUNT = "count"                       # its card mesh has another point count in input 2
+NOT_FINITE = "not_finite"             # a point of its piece is inf / NaN at this frame
+NO_INPUT = "no_input"                 # input 2 is not wired or holds no rig mesh (then v0.2b's piece deform runs)
+
+
+def modelled_ids(locks) -> list[int]:
+    """The ids of the locks whose Motion is Modelled mesh, sorted. `locks`: model.Lock-like (`id`, `motion`)."""
+    return sorted(int(lk.id) for lk in locks if getattr(lk, "motion", "") == config.MOTION_MODELLED_MESH)
+
+
+def card_points(rest_names, anim_names, anim_P, rest_P):
+    """(P, covered, by_name): the animated cards in the rest hair mesh's point order.
+
+    `rest_names` (N,) the name of each rest point's mesh; `anim_names` (M,) / `anim_P` (M, 3) the card points of input 2
+    and their mesh's name. Inside one name the points are taken in order when the counts agree (a USD export keeps a
+    mesh's point order). When neither side names its meshes (every name ""), the whole card part is one mesh.
+    `rest_P` (N, 3) fills the points not covered. `by_name` {name: (rest count, anim count)} for the report."""
+    rn = np.asarray(rest_names, dtype=object)
+    an = np.asarray(anim_names, dtype=object)
+    AP = np.asarray(anim_P, dtype=float).reshape(-1, 3)
+    P = np.array(rest_P, dtype=float).reshape(-1, 3).copy()
+    covered = np.zeros(len(rn), bool)
+    by_name = {}
+    if len(rn) == 0:
+        return P, covered, by_name
+    if not any(rn) or not any(an):
+        # unnamed on either side: one mesh each, matched by count
+        by_name[""] = (len(rn), len(an))
+        if len(an) == len(rn):
+            P[:] = AP
+            covered[:] = True
+        return P, covered, by_name
+    for name in dict.fromkeys(rn.tolist()):
+        ri = np.flatnonzero(rn == name)
+        ai = np.flatnonzero(an == name)
+        by_name[name] = (len(ri), len(ai))
+        if len(ai) == len(ri) and len(ri):
+            P[ri] = AP[ai]
+            covered[ri] = True
+    return P, covered, by_name
+
+
+def lock_status(ids, piece_points, drawn, covered, P, rest_names=None, by_name=None) -> dict:
+    """{lock id: (status, why)} for the Modelled-mesh locks `ids`.
+
+    `piece_points` {lock id: rest point indices of its card piece} (empty or missing: no piece); `drawn` the ids drawn
+    on the skin; `covered` / `P` from `card_points`; `rest_names` and `by_name` to name the card mesh in a line."""
+    out = {}
+    covered = np.asarray(covered, bool)
+    P = np.asarray(P, dtype=float).reshape(-1, 3)
+    names = np.asarray(rest_names, dtype=object) if rest_names is not None else None
+    for i in ids:
+        if i in drawn:
+            out[i] = (DRAWN, "drawn on the skin, it has no card")
+            continue
+        pts = np.asarray(piece_points.get(i, ()), dtype=np.int64)
+        if len(pts) == 0:
+            out[i] = (NO_PIECE, "the rest hair mesh holds no card piece for it")
+            continue
+        if not covered[pts].all():
+            miss = pts[~covered[pts]]
+            mesh = str(names[miss[0]]) if names is not None and len(miss) else ""
+            rest_n, anim_n = (by_name or {}).get(mesh, (0, 0))
+            label = f"card mesh {mesh}" if mesh else "the card mesh"
+            if anim_n == 0:
+                out[i] = (NO_CARD, f"{label} is not in input 2")
+            else:
+                out[i] = (COUNT, f"{label} has {anim_n} points in input 2, {rest_n} at rest")
+            continue
+        bad = int((~np.isfinite(P[pts])).any(axis=1).sum())
+        if bad:
+            out[i] = (NOT_FINITE, f"{bad} points of its card are not a number at this frame")
+            continue
+        out[i] = (FOLLOWS, "")
+    return out
+
+
+def zones(ids, kinds: dict) -> dict:
+    """{lock id: (z0, zb, share)} of W5's root zone by the lock's kind (P7); `kinds` {id: (name, kind)}."""
+    return {i: shot.ROOT_ZONES[kinds.get(i, ("", shot.KIND_BASE))[1]] for i in ids}
+
+
+def lines(status: dict, names: dict) -> tuple[str, list]:
+    """(the panel's part, the node info's lines). Following locks are counted in the info; one line a lock that stays
+    at rest, and the panel's part counts them ("2 Modelled-mesh locks at rest: no card in input 2")."""
+    if not status:
+        return "", []
+    nm = lambda i: names.get(i, f"lock {i}")                     # noqa: E731
+    on = [i for i, (s, _w) in sorted(status.items()) if s == FOLLOWS]
+    off = [(i, w) for i, (s, w) in sorted(status.items()) if s != FOLLOWS]
+    info = []
+    if on:
+        verb = "follows" if len(on) == 1 else "follow"
+        info.append(f"{shot._count(len(on), 'lock')} on Modelled mesh {verb} their card in input 2")
+    info += [f"{nm(i)}: Modelled mesh, {w}: at rest on the skin" for i, w in off]
+    line = ""
+    if off:
+        whys = {w for _i, w in off}
+        tail = off[0][1] if len(whys) == 1 else "see the node info"
+        line = f"{shot._count(len(off), 'Modelled-mesh lock')} at rest ({tail})"
+    return line, info
+
+
+__all__ = ["COUNT", "DRAWN", "FOLLOWS", "NO_CARD", "NO_INPUT", "NO_PIECE", "NOT_FINITE", "card_points", "lines",
+           "lock_status", "modelled_ids", "zones"]

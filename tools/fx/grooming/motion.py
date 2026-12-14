@@ -1,6 +1,8 @@
 """v0.4 W6, a lock's Motion in a shot (docs/plans/grooming_v0_4.md 5.6, P11 (a)): Rig mesh (default, W5's follow of
-its tube) or Houdini sim (it follows the FX artist's simmed guide on input 4, "Sim guides"). Controller mixin, no Qt,
-no hou: the Properties row's spec (`motion_props`) and its write (`set_motion`, one undo step).
+its tube), Modelled mesh (its original animated card piece in input 2, v0.2b's piece deform with W5's root zone on the
+scalp; the user's ask 2026-12-14, `modelled.py`) or Houdini sim (it follows the FX artist's simmed guide on input 4,
+"Sim guides"). Controller mixin, no Qt, no hou: the Properties row's spec (`motion_props`) and its write (`set_motion`,
+one undo step).
 
 The value lives on the lock (`Lock.motion`, schema 18), never as a setting a group or All locks passes down: a sim is
 picked lock by lock (long hair). The row is the Settings tab's menu row (`ui._SettingRow` with choices), shown only
@@ -12,10 +14,14 @@ from tools.fx.grooming import config, model
 
 MOTION_KEY = "motion"
 MOTION_LABEL = "Motion"
-MOTION_WORDS = {config.MOTION_RIG_MESH: "Rig mesh", config.MOTION_HOUDINI_SIM: "Houdini sim"}
-# the menu row's (stored value, word) pairs: the row is a float menu (`_SettingRow`), 0 rig mesh, 1 Houdini sim
+MOTION_WORDS = {config.MOTION_RIG_MESH: "Rig mesh", config.MOTION_MODELLED_MESH: "Modelled mesh",
+                config.MOTION_HOUDINI_SIM: "Houdini sim"}
+# the menu row's (stored value, word) pairs: the row is a float menu (`_SettingRow`) in config.MOTIONS' order, 0 rig
+# mesh, 1 modelled mesh, 2 Houdini sim (the data stores the name, never the number)
 MOTION_CHOICES: tuple[tuple[float, str], ...] = tuple((float(i), MOTION_WORDS[m]) for i, m in enumerate(config.MOTIONS))
 MOTION_TIP = ("How this lock moves in a shot. Rig mesh: it follows its tube of the animated rig mesh (input 2). "
+              "Modelled mesh: it follows its own modelled card, animated in input 2 beside the tubes, roots on the "
+              "animated scalp (input 4); without its card in input 2 it stays at rest on the skin. "
               "Houdini sim: its guide goes out on output 4 (Sim guides) for a Vellum hair sim, and the simmed guide "
               "wired into input 4 carries it, roots on the scalp; with nothing wired it follows the rig mesh.")
 UNDO_PREFIX = f"{config.HDA_LABEL}: "
@@ -53,18 +59,24 @@ class MotionMixin:
         values = [lk.motion for lk in locks]
         mixed = any(v != values[0] for v in values[1:])
         n_sim = sum(v == config.MOTION_HOUDINI_SIM for v in values)
+        n_mod = sum(v == config.MOTION_MODELLED_MESH for v in values)
+        n_own = n_sim + n_mod                   # locks not on the default
         props["motion_row"] = {
             "key": MOTION_KEY, "label": MOTION_LABEL, "unit": "", "value": motion_value(values[0]),
-            "mixed": mixed, "resettable": n_sim > 0, "range": (0.0, float(len(config.MOTIONS) - 1)),
+            "mixed": mixed, "resettable": n_own > 0, "range": (0.0, float(len(config.MOTIONS) - 1)),
             "choices": MOTION_CHOICES, "tip": MOTION_TIP, "below": None,
-            "source": "mixed" if mixed else "lock" if n_sim else "builtin", "source_name": "",
-            "mark": "own" if n_sim == len(locks) else "some" if n_sim else "",
-            "set_on": (n_sim, len(locks)) if 0 < n_sim < len(locks) else None, "scale": 1.0,
+            "source": "mixed" if mixed else "lock" if n_own else "builtin", "source_name": "",
+            "mark": "own" if n_own == len(locks) else "some" if n_own else "",
+            "set_on": (n_own, len(locks)) if 0 < n_own < len(locks) else None, "scale": 1.0,
             "where": "Each lock has its own Motion: a group or All locks pass none down (Rig mesh unless set)."}
         if n_sim:
             wired = self._sim_wired()
             text = (f"Houdini sim{'' if n_sim == len(locks) else f' on {n_sim} of {len(locks)}'}, "
                     + ("input 4 wired" if wired else "input 4 not wired: follows the rig mesh"))
+            props.setdefault("details", []).append((MOTION_LABEL, text))
+        if n_mod:
+            text = (f"Modelled mesh{'' if n_mod == len(locks) else f' on {n_mod} of {len(locks)}'}: "
+                    "follows its card in input 2, roots on the scalp")
             props.setdefault("details", []).append((MOTION_LABEL, text))
         return props
 
@@ -87,8 +99,11 @@ class MotionMixin:
         name = self._label_target()
         ok = self._edit(f"{UNDO_PREFIX}{MOTION_LABEL} {MOTION_WORDS[motion]} on {name}", change)
         if ok:
-            tail = "" if motion == config.MOTION_RIG_MESH or self._sim_wired() else \
-                "; wire the simmed guides into input 4 (output 4 holds the guides to sim)"
+            tail = ""
+            if motion == config.MOTION_HOUDINI_SIM and not self._sim_wired():
+                tail = "; wire the simmed guides into input 4 (output 4 holds the guides to sim)"
+            elif motion == config.MOTION_MODELLED_MESH:
+                tail = "; its animated card goes into input 2 beside the tubes"
             self.view.set_message(f"{MOTION_LABEL} = {MOTION_WORDS[motion]} on {holder['name']}{tail}")
         return ok
 

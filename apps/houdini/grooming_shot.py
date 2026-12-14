@@ -34,7 +34,7 @@ try:
 except ImportError:
     hou = None  # type: ignore[assignment]
 
-from tools.fx.grooming import model, shot
+from tools.fx.grooming import model, modelled, shot
 
 NODE_RIG_TOPO = "RIG_TOPO"
 NODE_RIG_SHOT = "RIG_SHOT"
@@ -252,7 +252,13 @@ def cook_shot(sop) -> None:
     P = _floats(anim, "P")[keep]
     rest = _frames_of_lines(rest_geo)
     fr = shot.solve_frame(m, P, rest)
-    rows = [(i, f) for i, f in sorted(fr.frames.items()) if i in rest]
+    # Modelled-mesh locks never ride their tube: they go to rest here (skin-carried), and the network's mm branch puts
+    # back those whose card is there this frame (ANIM_CARDS' mm_ok)
+    mm_ids = set(modelled.modelled_ids(data.locks))
+    rows = [(i, f) for i, f in sorted(fr.frames.items()) if i in rest and i not in mm_ids]
+    cards = sop.inputs()[3].geometry() if len(sop.inputs()) > 3 and sop.inputs()[3] is not None else None
+    mm_status = _card_status(cards) if mm_ids else {}
+    mm_following = sum(1 for c, _w in mm_status.values() if c == modelled.FOLLOWS)
     # the scalp (input 4) at this frame: ANIM_SCALP's check (point count against the rest scalp, finite points)
     wired = len(node.inputs()) > 3 and node.inputs()[3] is not None
     scalp_ok = bool(wired and scalp_geo.findGlobalAttrib("deform_ok") is not None
@@ -263,13 +269,19 @@ def cook_shot(sop) -> None:
         rest_n = int(scalp_geo.attribValue("rest_points")) if scalp_geo.findGlobalAttrib("rest_points") else 0
         scalp_text = shot.scalp_line(pts, rest_n) or "the animated scalp cannot carry the roots at this frame"
     line, info = shot.shot_lines(m, _kinds(data), fr, scalp_text)
+    if mm_status:
+        mm_line, mm_info = modelled.lines(mm_status, {lk.id: lk.name for lk in data.locks})
+        line = "; ".join(x for x in (line, mm_line) if x)
+        info = list(info) + mm_info
     _write_lines(geo, rows, {})
+    geo.addAttrib(hou.attribType.Global, "mm_following", 0)
+    geo.setGlobalAttribValue("mm_following", int(mm_following))
     geo.setGlobalAttribValue("rig_input", 1)
     geo.setGlobalAttribValue("rig_line", line)
     geo.setGlobalAttribValue("rig_info", info)
     geo.setGlobalAttribValue("rig_locks", len(m.locks))
-    geo.setGlobalAttribValue("rig_moving", len(rows))
-    geo.setGlobalAttribValue("rig_at_rest", len(m.locks) - len(rows))
+    geo.setGlobalAttribValue("rig_moving", len(rows) + mm_following)
+    geo.setGlobalAttribValue("rig_at_rest", max(len(m.locks) - len(rows) - mm_following, 0))
     geo.setGlobalAttribValue("rig_scalp_ok", int(scalp_ok))
     geo.setGlobalAttribValue("rig_match_s", float(t_match))
     geo.setGlobalAttribValue("rig_frame_s", float(time.perf_counter() - t0))
@@ -377,9 +389,109 @@ def cook_sim(sop) -> None:
         geo.setGlobalAttribValue("rig_line", "; ".join(x for x in (old, line) if x))
         geo.setGlobalAttribValue("rig_info", list(geo.attribValue("rig_info")) + info)
         if geo.attribValue("rig_input"):
-            moving = len(frames)
+            moving = len(frames) + (int(geo.attribValue("mm_following"))
+                                    if geo.findGlobalAttrib("mm_following") is not None else 0)
             geo.setGlobalAttribValue("rig_moving", moving)
             geo.setGlobalAttribValue("rig_at_rest", max(int(geo.attribValue("rig_locks")) - moving, 0))
+
+
+# ---------------------------------------------------------------------------
+# Motion "Modelled mesh" per lock (the user's ask, 2026-12-14; rules in tools/fx/grooming/modelled.py)
+
+def cook_mm_locks(sop) -> None:
+    """`MM_LOCKS` (input 0 SPINES, so it recooks with the data): detail `mm_count`, `mm_ids`, the blast group of
+    those locks' strands `mm_group`, and per lock id (arrays as long as the highest id + 1) W5's root zone of its kind
+    `mm_z0`, `mm_zb`, `mm_share`. No geometry: the switches read `mm_count` to keep every modelled-mesh node uncooked
+    while no lock is set so (main's network as it was)."""
+    geo = sop.geometry()
+    geo.clear()
+    data = _data(sop.parent())
+    ids = modelled.modelled_ids(data.locks)
+    zones = modelled.zones(ids, _kinds(data))
+    n = (max(ids) + 1) if ids else 0
+    z0, zb, share = [0.0] * n, [0.0] * n, [0] * n
+    for i, (a, b, sh) in zones.items():
+        z0[i], zb[i], share[i] = float(a), float(b), int(sh)
+    geo.addAttrib(hou.attribType.Global, "mm_count", 0)
+    geo.addAttrib(hou.attribType.Global, "mm_group", "")
+    geo.addArrayAttrib(hou.attribType.Global, "mm_ids", hou.attribData.Int)
+    geo.addArrayAttrib(hou.attribType.Global, "mm_z0", hou.attribData.Float)
+    geo.addArrayAttrib(hou.attribType.Global, "mm_zb", hou.attribData.Float)
+    geo.addArrayAttrib(hou.attribType.Global, "mm_share", hou.attribData.Int)
+    geo.setGlobalAttribValue("mm_count", len(ids))
+    # an empty Blast group deletes everything: a group no strand is in while no lock is set
+    geo.setGlobalAttribValue("mm_group", " ".join(f"@lock_id=={i}" for i in ids) or "@lock_id==-1")
+    geo.setGlobalAttribValue("mm_ids", ids)
+    geo.setGlobalAttribValue("mm_z0", z0)
+    geo.setGlobalAttribValue("mm_zb", zb)
+    geo.setGlobalAttribValue("mm_share", share)
+
+
+def _strings(geo, name: str, cls: str = "point") -> list:
+    if cls == "point":
+        return list(geo.pointStringAttribValues(name)) if geo.findPointAttrib(name) is not None else \
+            [""] * len(geo.iterPoints())
+    return list(geo.primStringAttribValues(name)) if geo.findPrimAttrib(name) is not None else \
+        [""] * len(geo.iterPrims())
+
+
+def cook_cards(sop) -> None:
+    """`ANIM_CARDS`, per frame. Inputs: 0 the card part of input 2 (faces without groom_id, point `mm_name` = their
+    mesh's name), 1 the rest hair mesh (`mesh_pu`'s points with `piece` and `mm_name`), 2 SPINES, 3 MM_LOCKS.
+    Writes the rest hair mesh's points with the animated cards' places (`modelled.card_points`; rest where a card mesh
+    is missing), so `mm_piece_fit` reads it as `piece_fit` reads ANIM_HAIR; detail `mm_ok` (per lock id, 1 = follows
+    its card this frame), `mm_ids` / `mm_codes` / `mm_whys` (`modelled.lock_status`) and `mm_following`. Empty while
+    no lock is on Modelled mesh."""
+    np = _np()
+    geo = sop.geometry()
+    geo.clear()
+    ins = sop.inputs()
+    mm = ins[3].geometry()
+    for name, data_type in (("mm_ok", hou.attribData.Int), ("mm_ids", hou.attribData.Int),
+                            ("mm_codes", hou.attribData.String), ("mm_whys", hou.attribData.String)):
+        geo.addArrayAttrib(hou.attribType.Global, name, data_type)
+    geo.addAttrib(hou.attribType.Global, "mm_following", 0)
+    ids = [int(i) for i in mm.attribValue("mm_ids")] if mm.findGlobalAttrib("mm_ids") is not None else []
+    if not ids:
+        return
+    anim, rest, spines = ins[0].geometry(), ins[1].geometry(), ins[2].geometry()
+    rest_P = _floats(rest, "P")
+    anim_P = _floats(anim, "P") if len(anim.iterPoints()) else np.zeros((0, 3))
+    P, covered, by_name = modelled.card_points(_strings(rest, "mm_name"), _strings(anim, "mm_name"), anim_P, rest_P)
+    piece_of_point = np.asarray(rest.pointIntAttribValues("piece")) if rest.findPointAttrib("piece") is not None \
+        else np.full(len(rest_P), -1)
+    lock_ids = spines.primIntAttribValues("lock_id")
+    pa = "mesh_piece" if spines.findPrimAttrib("mesh_piece") is not None else "piece"
+    pieces = spines.primIntAttribValues(pa) if spines.findPrimAttrib(pa) is not None else [-1] * len(lock_ids)
+    drawn_v = spines.primIntAttribValues("drawn") if spines.findPrimAttrib("drawn") is not None else [0] * len(lock_ids)
+    want = set(ids)
+    piece_points, drawn = {}, set()
+    for lid, pc, dr in zip(lock_ids, pieces, drawn_v):
+        if lid not in want:
+            continue
+        if dr:
+            drawn.add(lid)
+        elif pc >= 0:
+            piece_points[lid] = np.flatnonzero(piece_of_point == pc)
+    status = modelled.lock_status(ids, piece_points, drawn, covered, P, _strings(rest, "mm_name"), by_name)
+    ok = [0] * (max(ids) + 1)
+    for i, (code, _why) in status.items():
+        ok[i] = int(code == modelled.FOLLOWS)
+    geo.createPoints([hou.Vector3()] * len(P))
+    geo.setPointFloatAttribValuesFromString("P", np.nan_to_num(P).astype(np.float32).tobytes())
+    geo.setGlobalAttribValue("mm_ok", ok)
+    geo.setGlobalAttribValue("mm_ids", sorted(status))
+    geo.setGlobalAttribValue("mm_codes", [status[i][0] for i in sorted(status)])
+    geo.setGlobalAttribValue("mm_whys", [status[i][1] for i in sorted(status)])
+    geo.setGlobalAttribValue("mm_following", sum(ok))
+
+
+def _card_status(geo) -> dict:
+    """{lock id: (code, why)} from ANIM_CARDS' detail; {} without it."""
+    if geo is None or geo.findGlobalAttrib("mm_ids") is None:
+        return {}
+    return {int(i): (c, w) for i, c, w in zip(geo.attribValue("mm_ids"), geo.attribValue("mm_codes"),
+                                               geo.attribValue("mm_whys"))}
 
 
 def sim_wired(node) -> bool:

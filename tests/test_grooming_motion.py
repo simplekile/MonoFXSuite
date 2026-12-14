@@ -32,6 +32,9 @@ class _View:
         return lambda *a, **k: None
 
 
+SIM = motion.motion_value(config.MOTION_HOUDINI_SIM)
+
+
 def _controller(wired: bool = False):
     adapter = FakeAdapter()
     adapter.node = _Node(wired)
@@ -41,12 +44,12 @@ def _controller(wired: bool = False):
 
 
 def test_values_and_words_follow_the_model() -> None:
-    assert motion.MOTION_CHOICES == ((0.0, "Rig mesh"), (1.0, "Houdini sim"))
+    assert motion.MOTION_CHOICES == ((0.0, "Rig mesh"), (1.0, "Modelled mesh"), (2.0, "Houdini sim"))
     assert ctl.SETTING_CHOICES[motion.MOTION_KEY] == motion.MOTION_CHOICES
     assert motion.motion_of(motion.motion_value(config.MOTION_HOUDINI_SIM)) == config.MOTION_HOUDINI_SIM
     assert motion.motion_of(0.0) == config.MOTION_RIG_MESH
     assert motion.motion_of(7.0) == config.MOTION_RIG_MESH and motion.motion_value("bogus") == 0.0
-    assert ctl.setting_text(motion.MOTION_KEY, 1.0) == "Houdini sim"
+    assert ctl.setting_text(motion.MOTION_KEY, 2.0) == "Houdini sim"
 
 
 def test_only_a_lock_selection_shows_the_row() -> None:
@@ -62,13 +65,13 @@ def test_only_a_lock_selection_shows_the_row() -> None:
 def test_set_motion_is_one_undo_step_on_every_selected_lock() -> None:
     adapter, c = _controller()
     c.select_locks([1, 3])
-    assert c.set_motion(1.0)
+    assert c.set_motion(SIM)
     assert adapter.writes == ["MONO Grooming: Motion Houdini sim on 2 locks"]
     data = adapter.read_data(None)
     assert [lk.motion for lk in data.locks] == [config.MOTION_HOUDINI_SIM, config.MOTION_RIG_MESH,
                                                 config.MOTION_HOUDINI_SIM, config.MOTION_RIG_MESH]
     assert "wire the simmed guides into input 4" in c.view.messages[-1]
-    assert not c.set_motion(1.0)                 # nothing changes: no step
+    assert not c.set_motion(SIM)                 # nothing changes: no step
     assert len(adapter.writes) == 1
     props = c.properties()
     assert props["motion_row"]["mark"] == "own" and props["motion_row"]["resettable"]
@@ -78,7 +81,7 @@ def test_set_motion_is_one_undo_step_on_every_selected_lock() -> None:
 def test_several_locks_with_both_values_read_mixed() -> None:
     adapter, c = _controller(wired=True)
     c.select_locks([1])
-    c.set_motion(1.0)
+    c.set_motion(SIM)
     c.select_locks([1, 2])
     row = c.properties()["motion_row"]
     assert row["mixed"] and row["mark"] == "some" and row["set_on"] == (1, 2)
@@ -115,10 +118,30 @@ def test_the_settings_tab_has_the_motion_menu(app, prefs) -> None:
     rows = [r for r in ui.findChildren(_SettingRow) if r.key == motion.MOTION_KEY]
     assert len(rows) == 1 and rows[0].combo is not None
     combo = rows[0].combo
-    assert [combo.itemText(i) for i in range(combo.count())] == ["Rig mesh", "Houdini sim"]
-    combo.setCurrentIndex(1)
+    assert [combo.itemText(i) for i in range(combo.count())] == ["Rig mesh", "Modelled mesh", "Houdini sim"]
+    combo.setCurrentIndex(2)
     for _ in range(4):
         app.processEvents()
     assert adapter.read_data(None).lock(1).motion == config.MOTION_HOUDINI_SIM
     assert adapter.writes[-1] == "MONO Grooming: Motion Houdini sim on fringe_01"
     ui.close()
+
+
+def test_modelled_mesh_is_a_value_of_its_own() -> None:
+    adapter, c = _controller()
+    c.select_locks([1, 2])
+    mod = motion.motion_value(config.MOTION_MODELLED_MESH)
+    assert mod == 1.0 and motion.motion_of(mod) == config.MOTION_MODELLED_MESH
+    assert c.set_motion(mod)
+    assert adapter.writes == ["MONO Grooming: Motion Modelled mesh on 2 locks"]
+    assert "its animated card goes into input 2" in c.view.messages[-1]
+    data = adapter.read_data(None)
+    assert [lk.motion for lk in data.locks][:2] == [config.MOTION_MODELLED_MESH] * 2
+    row = c.properties()["motion_row"]
+    assert row["value"] == mod and row["mark"] == "own" and row["resettable"]
+    assert ("Motion", "Modelled mesh: follows its card in input 2, roots on the scalp") in c.properties()["details"]
+    c.select_locks([1, 3])
+    row = c.properties()["motion_row"]
+    assert row["mixed"] and row["set_on"] == (1, 2)
+    assert c.set_motion(0.0)                     # back to the default: one step
+    assert len(adapter.writes) == 2
