@@ -2903,3 +2903,7 @@ under section 4 on its own branch and a handoff line in section 10.
   Auto), `rig.auto_side`, frozen side after publish (Rename bones changes it), `side.py`, one undo step; pytest 2855.
   Waiting for the user: the rule (tip 6 cm recommended) and mockup A / B / C (A recommended).
   Trạng thái: P8 ◐ 142, chờ anh chọn luật + mockup.
+- **2026-12-14, P8 decided again (the user: "Tip 6 cm + A").** A lock's side comes from its TIP x against the scalp's
+  centre plane, centre band 6 cm (|x| <= 3 cm -> x), frozen with the bone names at the first publish; per-lock override
+  in Properties as mockup A (Side menu under Motion, note line, amber when a frozen lock's side differs). Replaces
+  P8 (a)'s root x / 1 cm. 142 builds it and opens the PR. Trạng thái: P8 ◐ 142 làm luật ngọn 6 cm + UI A.
