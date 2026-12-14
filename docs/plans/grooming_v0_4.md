@@ -2944,3 +2944,7 @@ under section 4 on its own branch and a handoff line in section 10.
   panels switch. Follow waits silently during a press, drag or cook, and once with a message while Paint / Edit points /
   Draw lock runs, then switches. View state only. pytest 2972 (22 new); grabs t212_node_picker/grabs; contrast 8 pairs.
   GUI untested (real hou.selectedNodes read, Network Editor framing). Trạng thái: chọn node ◐ #156 chờ anh merge.
+- **2026-12-14, #156 merged (a2a9a9c2; the user: "Merge + reopen").** Test Houdini reopened on a2a9a9c2 (pid 66232,
+  port 8101): Detect + Measure + Update regions, no errors; the scene holds one grooming node
+  (/obj/Helen_grooming/mono_grooming), so the picker needs a second node to show a switch.
+  Trạng thái: ✅ chọn node #156 a2a9a9c2.
