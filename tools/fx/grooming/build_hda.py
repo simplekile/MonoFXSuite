@@ -5667,6 +5667,21 @@ for (int pr = 0; pr < nprimitives(0); pr++) {
 }
 i[]@rig_counts = counts; i[]@rig_faces = faces; f[]@rig_vuv = vuv;
 """
+VEX_RIG_TUBES = """// W8 F3 (t220): input 2 without the faces RIG_SHOT leaves out anyway (`_build_mesh`): a face whose every corner reads
+// groom_id (0, 0) exactly, the point attribute when there is one, else the vertex one (a modelled card beside the rig
+// mesh, the body of a USD input). Helen's cards are 780,000 of the 832,000 corners RIG_TOPO listed every frame
+int hp = haspointattrib(0, "groom_id");
+if (!hp && !hasvertexattrib(0, "groom_id")) return;
+foreach (int v; primvertices(0, @primnum)) {
+    vector g = hp ? vector(point(0, "groom_id", vertexpoint(0, v))) : vector(vertex(0, "groom_id", v));
+    if (g.x != 0 || g.y != 0) return;
+}
+removeprim(0, @primnum, 1);
+setdetailattrib(0, "rig_cut", 1, "max");
+"""
+VEX_RIG_TUBES_POINTS = """// and, once a face went, every point no face uses, as `_build_mesh` keeps only the points of the faces it keeps
+if (detail(0, "rig_cut", 0) && len(pointprims(0, @ptnum)) == 0) removepoint(0, @ptnum);
+"""
 _VEX_RIG_FRAME = """// the frame at station r (0 .. R-1) along a lock's ring frames (input g, its polyline's points rp): centre, width
 // axis a, depth axis b, normal n (a x b), width, depth; lerped, the normal first, a made square to it, b = n x a
 function void rig_frame(int g; int rp[]; float r; vector c; vector a; vector b; vector n; float w; float d) {
@@ -5952,6 +5967,15 @@ int a[] = primpoints(0, @primnum), b[] = primpoints(1, mp);
 if (len(a) != len(b)) return;
 for (int i = 0; i < len(a); i++) { vector x = point(1, "P", b[i]); setpointattrib(0, "P", a[i], x); }
 """
+# W8 F3 (t220): mm_piece_fit fits only the pieces of the Modelled-mesh locks. `mm_piece_samples` (rest only: its inputs
+# do not change per frame) empties the windows (idx, w) of every other lock's places, so VEX_PIECE_FIT keeps its
+# defaults there (rot ident, c1 = c0, e1 = e0) and the per-frame copy carries no window it does not use: on Helen the
+# fit cost ~0.14 s a frame for 61 pieces. A piece_samples prim is its lock id, and mm_piece_deform / mm_zone read only
+# a Modelled-mesh lock's prim
+VEX_MM_PIECE_SAMPLES = """int ids[] = detail(1, "mm_ids");
+int prs[] = pointprims(0, @ptnum);
+if (len(prs) == 0 || find(ids, prs[0]) < 0) { i[]@idx = {}; f[]@w = {}; }
+"""
 MM_POINT_ATTRIBS = "rs_w"
 MM_PRIM_ATTRIBS = "mm_src rs_sprim rs_suv rs_root0"
 
@@ -5979,8 +6003,8 @@ def _mm_cards(sub):
     rest_src.parm("input").setExpression(MM_ON_EXPR)
     anim_cards = _node(sub, "python", "ANIM_CARDS", [cards_named, rest_src, spines, mm_locks])
     anim_cards.parm("python").set(PY_ANIM_CARDS)
-    fit = _wrangle(sub, "mm_piece_fit", VEX_PIECE_FIT, POINT,
-                   [sub.node("piece_samples"), anim_cards, sub.node("piece_rest")])
+    samples = _wrangle(sub, "mm_piece_samples", VEX_MM_PIECE_SAMPLES, POINT, [sub.node("piece_samples"), mm_locks])
+    fit = _wrangle(sub, "mm_piece_fit", VEX_PIECE_FIT, POINT, [samples, anim_cards, sub.node("piece_rest")])
     fk = _wrangle(sub, "mm_piece_fk", VEX_PIECE_FK, PRIM, [fit])
     return mm_locks, anim_cards, fk
 
@@ -6016,7 +6040,9 @@ def _shot_net(sub) -> None:
                     addfilepathattrib=0, addnameattrib=0, detailattributes=0)
     r_pick = _node(sub, "switch", "rig_anim_packed", [sub.node("IN_ANIM"), r_polys])
     r_pick.parm("input").setExpression('detail("../anim_kind", "packed", 0)')
-    topo = _wrangle(sub, "RIG_TOPO", VEX_RIG_TOPO, DETAIL, [r_pick])
+    tubes = _wrangle(sub, "rig_tubes_only", VEX_RIG_TUBES, PRIM, [r_pick])
+    tubes = _wrangle(sub, "rig_tubes_points", VEX_RIG_TUBES_POINTS, POINT, [tubes])
+    topo = _wrangle(sub, "RIG_TOPO", VEX_RIG_TOPO, DETAIL, [tubes])
     rest = _node(sub, "python", "rig_rest_frames", [sub.node("RIG_MESH")])
     rest.parm("python").set(PY_REST_FRAMES)
     rig_shot = _node(sub, "python", "RIG_SHOT", [topo, rest, sub.node("ANIM_SCALP")])

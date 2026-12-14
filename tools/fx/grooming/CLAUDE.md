@@ -3706,6 +3706,19 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   the root zone by lock kind (`modelled.note`, `zone_words`); WARN with a triangle-alert icon when input 2 has no card
   (never colour alone); a Houdini sim lock gets a line too, Rig mesh none. The row's hairline moves under the line
   (row property `noted`). Grabs and the contrast pairs: t210 `grabs/`, pytest `tests/test_grooming_motion_note.py`.
+  Frame cost (W8 F3, t220; the W8 check measured 1.66 s a frame on sh025 with 20 Modelled-mesh locks, item 11 allows
+  1.1 s): a mixed input 2 is mostly cards (Helen: 196,202 card points, 780,000 of RIG_TOPO's 832,000 corners), so
+  `rig_tubes_only` / `rig_tubes_points` drop the faces `_build_mesh` leaves out (every corner groom_id (0, 0), point
+  attribute first) and, once one went, every point no face uses BEFORE RIG_TOPO: the kept mesh, its point order and
+  P[keep] are what they were, only RIG_SHOT's signature differs. ANIM_CARDS made its 196,202 points with
+  `createPoints([Vector3()] * n)` (0.41 s a frame): `_blank_points` merges a kept geometry of n points; its rest side
+  (P, names, piece points) and the name match (`modelled.card_index`) are kept per node while inputs 1 / 2 have not
+  cooked again (`cookCount`) and input 2's names are the same. `mm_piece_samples` (rest only) empties the windows of
+  the locks not on Modelled mesh before `mm_piece_fit` (the back locks hold 1.5 M of 1.67 M window entries: the fit
+  itself is v0.2b's cost and is left as it is). Output 1 byte-equal to main on sh025 / sh020 (10 / 6 frames), all rig
+  mesh too (lock 40's known cold-cook variant aside). Timed by accept_v04 item 16's `i16_<shot>_frame_cook_modelled`
+  (`mm_time_row`: `--back --no-ref`, frames 11-20, alone after the other runs). `cook(force=True)` on a wrangle reads
+  0 s: time a frame through output 1 (`GROOM`), per node with `hou.perfMon` (sandbox t220 `prof.py`).
 - Pen lock (D8, P3; the user's pick A of three mockups, 2026-12-12; sandbox `t195_pen/`, mockups there): a MODE of
   Draw on a shell, not a tool of its own: `ToolRecord.pen`, O in Draw (`points_keys.pen_key`) or the toolbar's Pen toggle (`TOOLBAR` "pen", Houdini's own bar: no Qt panel changed). The pure
   part is `shell_draw.PenLock`: the first click is the root by D4's rule (`ShellStroke.root_at`; a click missing the

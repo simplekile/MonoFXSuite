@@ -17,7 +17,8 @@ this build with the sim locks marked (no sim wired, the hook passed through, a b
 the bent guide again alone, every third frame, for the frame cook.
 Item 16 (Motion "Modelled mesh" per lock, 2026-12-14) runs accept_v04_modelled.py on each SHOT_RUNS shot: --sim-base
 (main's build) twice on the rig mesh + cards input and twice on the cards alone, this build three ways (all rig mesh,
-cards with the back locks on Modelled mesh, the back locks on Modelled mesh on the mixed input), at most two at a time.
+cards with the back locks on Modelled mesh, the back locks on Modelled mesh on the mixed input), at most two at a time;
+then, alone, the frame cook of the last on frames MM_TIME_FRAMES against item 11's limit.
 
 Item 4 runs accept_v04_topology.py twice (edits, save and reopen, add / delete; then the saved scene in a new process).
 
@@ -49,6 +50,7 @@ from __future__ import annotations
 import concurrent.futures as cf
 import json
 import os
+import statistics
 import subprocess
 import sys
 import time
@@ -431,6 +433,24 @@ SIM_BASES = ("base", "base2", "base3")
 # the run-to-run spread a cold sh025 cook of a build before W6 shows (0.084 cm at worst, t79 r1 / s5)
 SIM_NOISE_CM = 0.1
 SIM_TIME_MODE, SIM_TIME_EVERY = "moved", 3   # the frame cook, timed alone after the others (5 at once: 2.3x slower)
+# item 16's frame cook (W8 F3): the back locks on Modelled mesh on the mixed input, consecutive frames, no v0.2b
+# reference between them, timed alone after the others; graded by item 11's limit (main f3e5e646: 1.66 s on sh025)
+MM_TIME_FRAMES = "11,12,13,14,15,16,17,18,19,20"
+
+
+def mm_time_row(tag: str, run: dict):
+    """(item, ok, value, limit, note) of item 16's frame cook from accept_v04_modelled.py's run.json: the median of the
+    frames after the first (which matches and captures), the first and the worst beside, as item 11 gives them."""
+    cooks = [r["cook_s"] for _f, r in sorted((run.get("frames") or {}).items(), key=lambda kv: int(kv[0]))
+             if r.get("cook_s") is not None]
+    rest = cooks[1:]
+    med = statistics.median(rest) if rest else None
+    value = {"median": round(med, 3) if med is not None else None, "first": round(cooks[0], 3) if cooks else None,
+             "worst": round(max(rest), 3) if rest else None, "frames": len(cooks), "error": run.get("error")}
+    ok = bool(run.get("done")) and med is not None and med <= FRAME_MAX_S
+    return (f"i16_{tag}_frame_cook_modelled", ok, value, {"max_s": FRAME_MAX_S, "target_s": 1.0},
+            "output 1 per frame with the back locks on Modelled mesh (rig mesh + cards in input 2), the median of "
+            "frames after the first; timed alone")
 SIM_FOLLOW_CM, SIM_PASS_CM, SIM_MOVED_MIN_CM, SIM_GUIDE_CM = 0.1, 0.01, 1.0, 0.001
 ROOTS_WORST_CM = 0.02                     # item 8's worst root
 SIM_ITEMS = ("i12_no_sim_wired_equals_main", "i12_other_locks", "i12_hook_wired_nothing_simmed",
@@ -1012,6 +1032,11 @@ class Run:
             for c in rep["checks"]:
                 self.add(f"i16_{tag}_{c['check']}", c["pass"], c["value"], c["limit"], c["note"],
                          "accept_v04_modelled.py", f"mm_{tag}.json")
+            # the frame cook, alone (W8 F3: 20 Modelled-mesh locks took 1.66 s a frame on sh025 and nothing graded it)
+            _t, timed = self._one(job("new_back_time", self.suite, "--mode", "mixed", "--back", "--no-ref",
+                                      "--frames", MM_TIME_FRAMES))
+            item, ok, value, limit, note = mm_time_row(tag, timed)
+            self.add(item, ok, value, limit, note, "accept_v04_modelled.py", f"mm_{tag}/new_back_time/run.json")
 
     def run(self):
         steps = {"i1": self.step_i1, "i4": self.step_i4, "i5": self.step_i5, "i6": self.step_i6, "i15": self.step_i15,
