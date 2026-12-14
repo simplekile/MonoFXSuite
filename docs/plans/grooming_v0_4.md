@@ -2895,3 +2895,11 @@ under section 4 on its own branch and a handoff line in section 10.
   Helen's 61 locks as centre (units, root point, centre plane, axis; the hand list's origin), fix the rule within P8 (a),
   build the per-lock side override in Properties (mockups to the user first), i5 passing. Sides freeze with the bone
   names at the first publish. Trạng thái: P8 ◐ 142.
+- **2026-12-14, P8 findings (142, engine 0fa7acb3 on `claude/grooming-p8-lock-side`, no PR).** Units, centre plane
+  (scalp centre within 0.05 cm of x = 0), axis (+x = character's left) and root point are right; the rule is not: 26
+  fringe / crown base locks root at one parting point (+-0.6 cm) and fan to both sides (hair_base_08 root +0.15, tip
+  -9.5 cm), so no root band works. 091's hand list (from pictures) checked lock by lock. Misses: root 1 cm 29 / 61; guide
+  mean x 4 cm 0 (margin 0.28 cm); tip x 6 cm 0 (x tips <= 2.52 cm, sided >= 4.14 cm). Engine built: Lock.side (unset =
+  Auto), `rig.auto_side`, frozen side after publish (Rename bones changes it), `side.py`, one undo step; pytest 2855.
+  Waiting for the user: the rule (tip 6 cm recommended) and mockup A / B / C (A recommended).
+  Trạng thái: P8 ◐ 142, chờ anh chọn luật + mockup.
