@@ -3652,7 +3652,13 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   still goes v0.2b for every lock (main's rule, a known follow-up). A lock whose card mesh is missing, recounted or not
   a number stays at rest on the skin, one line in the node info. Checks: pytest `tests/test_grooming_modelled.py`,
   `tests/test_grooming_motion.py`; hython `tests/houdini/grooming/accept_v04_modelled.py` (run / compare; numbers in
-  the plan block). The panel row's look waits for the user's mockup pick (t210 `mockups/`).
+  the plan block). Panel: the user's pick B of t210's mockups (2026-12-14): the Motion menu and one line under it
+  (`MotionMixin._motion_note` -> props `motion_note` (text, warn), `ui._motion_note`, objectName `MotionNote`), read from
+  the last shot cook: `shot_status`' "modelled" {id: (code, why)} reads ANIM_CARDS, which RIG_SHOT has just cooked, so
+  nothing extra cooks. A following lock's why is its card mesh's name (`modelled.lock_status`); the line names it and
+  the root zone by lock kind (`modelled.note`, `zone_words`); WARN with a triangle-alert icon when input 2 has no card
+  (never colour alone); a Houdini sim lock gets a line too, Rig mesh none. The row's hairline moves under the line
+  (row property `noted`). Grabs and the contrast pairs: t210 `grabs/`, pytest `tests/test_grooming_motion_note.py`.
 - Pen lock (D8, P3; the user's pick A of three mockups, 2026-12-12; sandbox `t195_pen/`, mockups there): a MODE of
   Draw on a shell, not a tool of its own: `ToolRecord.pen`, O in Draw (`points_keys.pen_key`) or the toolbar's Pen toggle (`TOOLBAR` "pen", Houdini's own bar: no Qt panel changed). The pure
   part is `shell_draw.PenLock`: the first click is the root by D4's rule (`ShellStroke.root_at`; a click missing the

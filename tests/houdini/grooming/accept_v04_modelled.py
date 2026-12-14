@@ -3,6 +3,8 @@
 
     hython accept_v04_modelled.py run <suite> <scene> <anim dir> <out dir> --mode mixed|cards [--back] [--frames a,b,c]
                                   [--no-ref]   (no roots / v0.2b reference: the frame cook alone)
+                                  [--panel]    (with --back, mixed: the line under the Motion row through the
+                                                controller, with the cards and with the rig mesh alone)
     python accept_v04_modelled.py compare <runs dir> <out.json>
 
 <scene>: t134_s_anim's `<shot>_s_anim.hiplc` copy (input 2 = the shot's animated modelled cards, OUT_HAIR_ANIM).
@@ -157,12 +159,43 @@ def run(argv):
         res["frames"][str(f)] = row
         write()
         print("frame", f, round(cook_s, 2), row["line"][:160], flush=True)
+    if "--panel" in args and back and mode == "mixed":
+        res["panel"] = _panel_lines(ga, node, data, res["modelled"], mixed, fnode)
+        print("panel", json.dumps(res["panel"])[:400], flush=True)
     res["done"] = True
     write()
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # compare (no hou)
+
+def _panel_lines(ga, node, data, modelled_ids, mixed, rig_only):
+    """The line under the Motion row (the user's pick B, t210), from a real shot cook through the controller: with the
+    cards in input 2 every modelled lock follows; with the rig mesh alone in input 2 each says it has no card (amber).
+    The node's state is what the panel reads after the cook: `shot_status` cooks nothing beyond RIG_SHOT."""
+    from tools.fx.grooming import controller as ctl
+
+    class _View:
+        def __getattr__(self, name):
+            return lambda *a, **k: None
+
+    c = ctl.GroomController(ga, _View())
+    c.set_node(node)
+    one = modelled_ids[:1]
+    out = {}
+    for tag, src in (("cards", mixed), ("no_cards", rig_only)):
+        node.setInput(2, src)
+        node.node("GROOM").cook(force=True)
+        st = ga.shot_status(node)
+        c.select_locks(one)
+        p_one = c.properties().get("motion_note")
+        c.select_locks(modelled_ids)
+        p_all = c.properties().get("motion_note")
+        out[tag] = {"codes": sorted({v[0] for v in (st.get("modelled") or {}).values()}),
+                    "n": len(st.get("modelled") or {}), "one": p_one, "all": p_all}
+    node.setInput(2, mixed)
+    return out
+
 
 def _load(d):
     with open(d + "/run.json", encoding="utf-8") as fh:

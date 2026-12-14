@@ -39,7 +39,7 @@ def test_a_missing_or_recounted_mesh_covers_nothing_of_it() -> None:
     assert cov[:6].all() and not cov[6:].any()
     assert np.allclose(got[6:], P[6:])                     # rest where not covered
     st = modelled.lock_status([1, 3], pieces, set(), cov, got, names, by)
-    assert st[1] == (modelled.FOLLOWS, "")
+    assert st[1] == (modelled.FOLLOWS, "Geo_HairBack")      # its card, for the panel's line
     assert st[3][0] == modelled.NO_CARD and "Geo_HairBang is not in input 2" in st[3][1]
     got, cov, by = modelled.card_points(names, ["Geo_HairBack"] * 6 + ["Geo_HairBang"] * 2,
                                         np.zeros((8, 3)), P)

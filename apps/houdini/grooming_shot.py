@@ -41,6 +41,7 @@ NODE_RIG_SHOT = "RIG_SHOT"
 NODE_REST_FRAMES = "rig_rest_frames"
 NODE_ANIM_HAIR = "ANIM_HAIR"
 NODE_RIG_SIM = "RIG_SIM"
+NODE_ANIM_CARDS = "ANIM_CARDS"      # Motion Modelled mesh: the animated cards (cook_cards)
 NODE_SIM_GUIDES = "SIM_GUIDES"          # output 4; an Object Merge of <node>/SIM_GUIDES feeds the FX artist's sim
 
 _MATCH: dict = {}          # node session id -> (signature, Match, kept point numbers, layout signature)
@@ -503,9 +504,10 @@ def sim_wired(node) -> bool:
 
 def shot_status(node) -> dict:
     """{"rig": input 2 holds a rig mesh, "line": the panel's line ("" when every lock follows its tube and the scalp
-    is good), "info": the node info's list, "locks", "moving", "at_rest"}. Cooks only RIG_TOPO's check for a shot
+    is good), "info": the node info's list, "locks", "moving", "at_rest", "modelled": {lock id: (code, why)} of the
+    Modelled-mesh locks (`modelled.lock_status`)}. Cooks only RIG_TOPO's check for a shot
     of the v0.2b kind (an animated modelled mesh), RIG_SHOT for a rig mesh."""
-    out = {"rig": False, "line": "", "info": [], "locks": 0, "moving": 0, "at_rest": 0}
+    out = {"rig": False, "line": "", "info": [], "locks": 0, "moving": 0, "at_rest": 0, "modelled": {}}
     if not (len(node.inputs()) > 2 and node.inputs()[2] is not None):
         return out
     topo = node.node(NODE_RIG_TOPO)
@@ -524,6 +526,14 @@ def shot_status(node) -> dict:
     out.update({"rig": True, "line": str(g.attribValue("rig_line")), "info": list(g.attribValue("rig_info")),
                 "locks": int(g.attribValue("rig_locks")), "moving": int(g.attribValue("rig_moving")),
                 "at_rest": int(g.attribValue("rig_at_rest"))})
+    # Motion Modelled mesh: each such lock's card status this frame, from ANIM_CARDS, which RIG_SHOT has just cooked
+    # (its input 3): nothing extra is cooked. {} on an HDA before it or with no lock on Modelled mesh
+    cards = node.node(NODE_ANIM_CARDS)
+    if cards is not None:
+        try:
+            out["modelled"] = _card_status(cards.geometry())
+        except hou.Error:
+            pass
     return out
 
 

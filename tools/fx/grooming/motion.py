@@ -10,7 +10,7 @@ for a lock selection; several locks with both values read "mixed".
 """
 from __future__ import annotations
 
-from tools.fx.grooming import config, model
+from tools.fx.grooming import config, model, modelled, shot
 
 MOTION_KEY = "motion"
 MOTION_LABEL = "Motion"
@@ -47,6 +47,41 @@ class MotionMixin:
             return False
         return len(ins) > 4 and ins[4] is not None
 
+    def _anim_wired(self) -> bool:
+        node = getattr(self, "node", None)
+        try:
+            ins = node.inputs() if node is not None else ()
+        except Exception:
+            return False
+        return len(ins) > 2 and ins[2] is not None
+
+    def _motion_note(self, data: model.GroomData, locks: list, n_sim: int) -> tuple[str, bool] | None:
+        """The line under the Motion row (the user's pick B of t210's mockups, 2026-12-14): what the pick does for these
+        locks, read from the last shot cook (`shot_status`, which the panel's shot line reads too); amber when input 2
+        has no card for a Modelled-mesh lock. None for locks on Rig mesh (the default says nothing)."""
+        mod = [lk.id for lk in locks if lk.motion == config.MOTION_MODELLED_MESH]
+        if mod:
+            st: dict = {}
+            read = getattr(getattr(self, "adapter", None), "shot_status", None)
+            if read is not None and getattr(self, "node", None) is not None:
+                try:
+                    st = read(self.node) or {}
+                except Exception:
+                    st = {}
+            shot_in = "none" if not self._anim_wired() else "rig" if st.get("rig") else "cards"
+            groups = {g.id: g.name for g in data.groups}
+            kinds = {lk.id: (lk.name, shot.lock_kind(lk.name, groups.get(lk.group, ""))) for lk in data.locks}
+            text, warn = modelled.note(mod, st.get("modelled") or {}, {lk.id: lk.name for lk in data.locks}, kinds,
+                                       shot_in)
+            if len(mod) < len(locks):
+                text = f"Modelled mesh on {len(mod)} of {len(locks)}: {text[0].lower()}{text[1:]}"
+            return text, warn
+        if n_sim:
+            wired = self._sim_wired()
+            return ("Its guide goes out on output 4; " + ("the simmed guide on input 4 carries it" if wired else
+                                                          "input 4 not wired: it follows the rig mesh")), False
+        return None
+
     def motion_props(self, data: model.GroomData, props: dict) -> dict:
         """props["motion_row"] (a `_SettingRow` spec) for a lock selection, and a Details line while a sim lock is
         shown ("Houdini sim, input 4 wired" / "..., input 4 not wired: follows the rig mesh")."""
@@ -69,6 +104,7 @@ class MotionMixin:
             "mark": "own" if n_own == len(locks) else "some" if n_own else "",
             "set_on": (n_own, len(locks)) if 0 < n_own < len(locks) else None, "scale": 1.0,
             "where": "Each lock has its own Motion: a group or All locks pass none down (Rig mesh unless set)."}
+        props["motion_note"] = self._motion_note(data, locks, n_sim)
         if n_sim:
             wired = self._sim_wired()
             text = (f"Houdini sim{'' if n_sim == len(locks) else f' on {n_sim} of {len(locks)}'}, "

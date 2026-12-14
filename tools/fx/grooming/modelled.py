@@ -73,7 +73,7 @@ def lock_status(ids, piece_points, drawn, covered, P, rest_names=None, by_name=N
     """{lock id: (status, why)} for the Modelled-mesh locks `ids`.
 
     `piece_points` {lock id: rest point indices of its card piece} (empty or missing: no piece); `drawn` the ids drawn
-    on the skin; `covered` / `P` from `card_points`; `rest_names` and `by_name` to name the card mesh in a line."""
+    on the skin; a lock that follows gets its card mesh's name as `why` (the panel's line names it); `covered` / `P` from `card_points`; `rest_names` and `by_name` to name the card mesh in a line."""
     out = {}
     covered = np.asarray(covered, bool)
     P = np.asarray(P, dtype=float).reshape(-1, 3)
@@ -100,7 +100,7 @@ def lock_status(ids, piece_points, drawn, covered, P, rest_names=None, by_name=N
         if bad:
             out[i] = (NOT_FINITE, f"{bad} points of its card are not a number at this frame")
             continue
-        out[i] = (FOLLOWS, "")
+        out[i] = (FOLLOWS, str(names[pts[0]]) if names is not None else "")    # why = its card mesh's name
     return out
 
 
@@ -130,5 +130,54 @@ def lines(status: dict, names: dict) -> tuple[str, list]:
     return line, info
 
 
+def zone_words(kind: str) -> str:
+    """W5's root zone of a lock kind as the panel says it: "back zone 10 % / 10 %", "bang zone 3 / 9 cm"."""
+    z0, zb, share = shot.ROOT_ZONES.get(kind, shot.ROOT_ZONES[shot.KIND_BASE])
+    word = kind if kind in shot.ROOT_ZONES else shot.KIND_BASE
+    if share:
+        return f"{word} zone {z0 * 100:g} % / {zb * 100:g} %"
+    return f"{word} zone {z0:g} / {zb:g} cm"
+
+
+def note(ids, status: dict | None, names: dict, kinds: dict, shot_in: str = "rig") -> tuple[str, bool]:
+    """(the line under the Motion row, warn) for the Modelled-mesh locks `ids` of a selection (the user's pick B of
+    t210's mockups, 2026-12-14). `status` {id: (code, why)} from the last shot cook (`shot_status`' "modelled"; None or
+    missing ids: no shot read yet); `kinds` {id: (name, kind)}. Warn (amber, with a warning sign) when one of them has
+    no card this frame: it stays at rest on the skin. `shot_in`: "rig" (input 2 holds a rig mesh), "cards" (input 2
+    without one: v0.2b, every lock follows its card), "none" (input 2 not wired)."""
+    ids = sorted(ids)
+    if not ids:
+        return "", False
+    if shot_in == "none":
+        return "Follows its card once the shot's rig mesh and cards are in input 2", False
+    if shot_in == "cards":
+        return "Input 2 holds no rig mesh: every lock follows its card (as v0.2b)", False
+    nm = lambda i: names.get(i, f"lock {i}")                     # noqa: E731
+    kset = sorted({kinds.get(i, ("", shot.KIND_BASE))[1] for i in ids})
+    zone = zone_words(kset[0]) if len(kset) == 1 else "root zone by lock kind"
+    st = {i: status[i] for i in ids if status and i in status}
+    off = [(i, st[i]) for i in ids if i in st and st[i][0] != FOLLOWS]
+    if off:
+        if len(ids) == 1:
+            i, (code, why) = off[0]
+            if code == NO_CARD:
+                return f"Input 2 has no card for {nm(i)}: it stays at rest on the skin", True
+            return f"{nm(i)}: {why}; it stays at rest on the skin", True
+        shown = ", ".join(nm(i) for i, _s in off[:3]) + (", ..." if len(off) > 3 else "")
+        which = f"these {len(ids)} locks" if len(off) == len(ids) else f"{len(off)} of {len(ids)} ({shown})"
+        they = "it stays" if len(off) == 1 else "they stay"
+        if all(s[0] == NO_CARD for _i, s in off):
+            return f"Input 2 has no card for {which}: {they} at rest on the skin", True
+        return f"Input 2 has no matching card for {which}: {they} at rest on the skin (node info says why)", True
+    if len(ids) == 1:
+        i = ids[0]
+        card = f" ({st[i][1]})" if i in st and st[i][1] else ""
+        head = f"Follows its card in input 2{card}" if i in st else "Follows its card in input 2 (no shot read yet)"
+        return f"{head}; roots on the scalp, {zone}", False
+    head = (f"{shot._count(len(ids), 'lock')} follow their cards in input 2" if len(st) == len(ids)
+            else f"{shot._count(len(ids), 'lock')} follow their cards in input 2 (no shot read yet)")
+    return f"{head}; roots on the scalp, {zone}", False
+
+
 __all__ = ["COUNT", "DRAWN", "FOLLOWS", "NO_CARD", "NO_INPUT", "NO_PIECE", "NOT_FINITE", "card_points", "lines",
-           "lock_status", "modelled_ids", "zones"]
+           "lock_status", "modelled_ids", "note", "zone_words", "zones"]
