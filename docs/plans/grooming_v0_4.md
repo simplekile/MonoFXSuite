@@ -2879,3 +2879,8 @@ under section 4 on its own branch and a handoff line in section 10.
 - **2026-12-14, #153 panel row: mockup B (the user: "Mockup B").** Motion menu + one line under it (what the pick does,
   amber when input 2 has no card), read from the last shot cook. 141 builds it on #153.
   Trạng thái: Mesh gốc từng lọn ◐ 141 làm UI B.
+- **2026-12-14, #153 mockup B built (141, 5cfffb59).** The line under Motion reads the last shot cook: grey "Follows its
+  card in input 2 (<gprim>); roots on the scalp, <kind> zone ..." / amber "Input 2 has no card for <lock>: it stays at
+  rest on the skin", counts for several locks, a line for Houdini sim, none for Rig mesh. pytest 2845; hython sh025 f23
+  both states; grabs t210_modelled_per_lock/grabs (400 / 760 / 1100, scale 1 / 1.5), contrast 7.55 / 10.13. GUI untested.
+  Trạng thái: Mesh gốc từng lọn ◐ #153 chờ anh merge.
