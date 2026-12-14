@@ -3080,3 +3080,6 @@ under section 4 on its own branch and a handoff line in section 10.
   port 8101): Detect + Measure + Update regions 0.6 s, no errors; mono_grooming_copy added again (unsaved).
   W8 fixes all on main. Open: items 9 / 10 (P7 bang zone, waits for a real bang anim), hair_base_08 / 09 (the user
   looks in the GUI), W8 re-check on main, W9. Trạng thái: ✅ F3 tốc độ #165 dad6320b.
+- **2026-12-14, W8 re-check on main dad6320b (the user: "Re-run accept").** 146 runs accept_v04 and accept_v03 in full,
+  grooming-check on fresh measured Helen and pytest, grades each W8 finding on main; expected left: items 9 / 10 (P7),
+  hair_base_08 / 09, hair_bang_13 reach, density_off. Trạng thái: W8 kiểm lại ◐ 146.
