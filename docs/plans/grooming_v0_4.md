@@ -3039,3 +3039,15 @@ under section 4 on its own branch and a handoff line in section 10.
   follows. 154 (local_8c5d75e6, Sonnet): accept scripts (not_here logged apart, items 2 / 3 out of v0.4's gate, verdict
   reports hand-graded items, i12 nearest base run, persist check after publishes, item 1 docstring).
   Trạng thái: F3 tốc độ ◐ 152; F5 ◐ 153; script accept ◐ 154.
+- **2026-12-14, F5 PR #162 (153), not merged.** A lock drawn on an old-rule scene shares its footprint faces with the
+  neighbours under it (not takes them): helen_edited hair_base_22 0 -> 4 faces / 122 strands, neighbours' strands
+  unchanged (1026 / 2779 / 2585), Delete and undo restore the split; message "shares skin with ...", scene stays out of
+  date until Update regions (reason in the grooming CLAUDE.md). accept_v03 root_area 22 / 22 (the check now also wants
+  other locks unchanged). pytest 2364, 1 panel timing test fails only in the full run (passes alone). GUI untested.
+- **2026-12-14, accept scripts PR #163 (154), not merged.** Unmeasured rows log `BY_HAND` (accept_v03 too);
+  `v04_accepted` true for a full run with no script FAIL, by-hand rows listed apart; items 2 / 3 out of the gate; item 4
+  gets a real step (`accept_v04_topology.py`); item 15 scene part by hand; i12 nearest-run rule (old sim folders not
+  reusable); i2_save_reopen after the publishes; docstring det_base_fe09afe3. i4, i12, persist pass; pytest 2459. Dry
+  verdict from W8's rows: 4 script FAIL (items 9, 10 = P7 / back ring), 12 by-hand rows. No full run yet.
+  #161 -> #162 -> #163 merge without conflict (merge-tree). Trạng thái: F5 ◐ #162, script ◐ #163, L1-L4 ◐ #161 chờ anh
+  merge; F3 tốc độ ◐ 152 chạy i11 / i16; F4 ◐ 150 fix7.
