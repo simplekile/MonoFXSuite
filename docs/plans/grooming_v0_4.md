@@ -2868,3 +2868,11 @@ under section 4 on its own branch and a handoff line in section 10.
   (local_a2329760) adds a third Lock Motion value: the lock follows its animated modelled piece (v0.2b piece deform)
   plus W5's root zone; other locks keep the rig mesh; the shot reads both meshes at once. Mockups go to the user before
   the UI is built. Trạng thái: Mesh gốc từng lọn ◐ 141.
+- **2026-12-14, Modelled mesh per lock PR #153 (141), not merged.** Motion menu Rig mesh | Modelled mesh | Houdini sim;
+  cards on input 2 beside the tubes (told apart by groom_id, matched to the rest hair mesh by gprim name), no add-on
+  change; a Modelled-mesh lock follows its card (v0.2b) with W5's root zone per kind; a missing card -> rest on the skin,
+  one info line. accept_v04 --only i16 on sh025 / sh020 (5 frames, 20 back locks): roots 0 over 0.1 cm, past the zone
+  0.0 cm from v0.2b, rig-mesh locks / all-rig / cards-only equal to main (sh020 lock 40's known cold-cook jitter);
+  pytest 2837. Frame 1.5-1.8 s with 20 modelled locks vs 0.9 s. Left: the panel row (mockup A / B / C, the user's pick;
+  141 and the lead recommend B), viewport Shot deform path and GUI untested, Blender publish keeping the cards untested.
+  Trạng thái: Mesh gốc từng lọn ◐ #153, chờ chọn mockup.
