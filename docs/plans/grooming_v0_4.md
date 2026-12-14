@@ -2959,3 +2959,4 @@ under section 4 on its own branch and a handoff line in section 10.
   undoable in Houdini); no row tooltips. The amber hover stays: every panel menu takes Houdini's theme there. grooming
   pytest 2259. Test Houdini reopened on e5964a98 (pid 49616), no errors, second node mono_grooming_copy added again
   (unsaved). Trạng thái: ✅ sửa menu node #157 e5964a98.
+- **2026-12-14, 145 archived (the user: "Archive 145").**
