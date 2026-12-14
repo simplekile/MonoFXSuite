@@ -31,7 +31,7 @@ try:
 except ImportError:
     hou = None  # type: ignore[assignment]
 
-from tools.fx.grooming import logic, model, rig
+from tools.fx.grooming import config, logic, model, rig
 
 UNDO_PREFIX = "MONO Grooming: "
 NODE_RIG_SLOTS = "rig_slots"
@@ -177,13 +177,89 @@ def summary_dict(summary: rig.Summary) -> dict:
             "still_gone": summary.still_gone, "warnings": summary.warning_lines()}
 
 
-def review(node, version: str = PREVIEW_VERSION) -> dict:
-    """The pre-publish list for the panel: `summary_dict`, or {"error": line} when the rig cannot be made."""
+def publish_dir(node, data: model.GroomData | None = None) -> str | None:
+    """The asset's grooming publish folder (the folder of the vNNN folders) for the open scene, or None."""
+    from apps.houdini import grooming_adapter as ga
+    data = data if data is not None else ga.read_data(node)
+    path = hou.hipFile.path()
+    asset = data.asset or ga.asset_from_scene(hou.hipFile.basename())
     try:
-        _, summary = preview(node, version=version)
+        usd, _ = logic.publish_paths(os.path.dirname(path), asset, "v001")
+    except (ValueError, OSError):
+        return None
+    return os.path.dirname(os.path.dirname(usd))
+
+
+def adoption_of(node, data: model.GroomData, folder: str | None = None) -> rig.Adoption | None:
+    """W8 F1: the last publish's record when the scene's copy is missing or older (`rig.adoption`), else None.
+    ValueError when the newest `rig_map.json` cannot be read (P2: an older one is not the truth)."""
+    folder = folder if folder is not None else publish_dir(node, data)
+    if not folder:
+        return None
+    return rig.adoption(data.rig, data.rig_pending, rig.last_rig_map(folder), [(lk.id, lk.name) for lk in data.locks])
+
+
+def undo_adopt(version: str) -> str:
+    return f"{UNDO_PREFIX}Use {version}'s bone names"
+
+
+def adopt(node, data: model.GroomData, taken: rig.Adoption) -> model.GroomData:
+    """Write the taken record into the scene: one undo step of its own ("Use v001's bone names"). An undo of it (or of
+    the publish's own record step) never locks Publish: the next Publish or review takes it again."""
+    data.rig, data.rig_pending = taken.record, list(taken.pending)
+    with hou.undos.group(undo_adopt(taken.version)):
+        node.parm(config.DATA_PARM).set(data.to_json())
+    return data
+
+
+def adopt_rig(node) -> str:
+    """The panel's "Use vNNN's bone names" (the review strip, when Publish could not take them by itself): the last
+    publish's record into the scene, the locks it does not find listed (their chains go at the next publish). The
+    result line; ValueError says why nothing changed."""
+    from apps.houdini import grooming_adapter as ga
+    data = ga.read_data(node)
+    taken = adoption_of(node, data)
+    if taken is None:
+        return "Bone names: this scene already holds the last publish's"
+    adopt(node, data, taken)
+    text = taken.done_text()
+    return text[:1].upper() + text[1:]
+
+
+def _fresh_slots(locks, record: model.RigRecord):
+    """A dry run on a record the scene does not hold yet: RIG_SLOTS laid the locks out without it, so a lock the record
+    does not know takes the record's next slot instead of its provisional one (never a slot given before)."""
+    import dataclasses
+    return [lk if record.entry(lk.lock_id) is not None else dataclasses.replace(lk, slot=-1) for lk in locks]
+
+
+def review(node, version: str = PREVIEW_VERSION) -> dict:
+    """The pre-publish list for the panel: `summary_dict`, or {"error": line} when the rig cannot be made. A scene
+    without the last publish's record (or with an older one) is listed against that record (W8 F1: "61 frozen",
+    never "61 new"), with `adopt`: what Publish takes by itself (`auto`) or what needs "Use vNNN's bone names"."""
+    from apps.houdini import grooming_adapter as ga
+    data = ga.read_data(node)
+    try:
+        taken = adoption_of(node, data)
+        if taken is None:
+            _, summary = preview(node, data, version=version)
+        else:
+            data.rig, data.rig_pending = taken.record, list(taken.pending)
+            locks, centre_x, root = lock_guides(data, _cooked(node, NODE_RIG_SLOTS), _cooked(node, NODE_RIG_MESH),
+                                                _cooked(node, NODE_IN_SCALP))
+            _, summary = rig.next_record(data.rig, _fresh_slots(locks, data.rig), version=version,
+                                         unit_cm=_unit_cm(node), centre_x=centre_x, root=root,
+                                         pending=data.rig_pending)
     except (ValueError, RuntimeError) as e:
         return {"error": str(e)}
-    return summary_dict(summary)
+    out = summary_dict(summary)
+    if taken is not None:
+        out["adopt"] = {"version": taken.version, "auto": taken.auto, "missing": list(taken.missing),
+                        "renamed": [list(p) for p in taken.renamed],
+                        "text": taken.done_text() if taken.auto else taken.ask_text()}
+        if not taken.auto:
+            out["changed"] = True       # the strip shows the way on
+    return out
 
 
 def bone_info(data: model.GroomData, lock_id: int) -> str:
@@ -501,4 +577,5 @@ def export_files(node, data: model.GroomData, version: str, staged, rig_usd_path
 __all__ = ["lock_guides", "next_of", "preview", "review", "summary_dict", "bone_info", "cook_skeleton",
            "write_skeleton", "cook_weights", "rename_bones", "set_bones_overlay", "bones_shown", "joint_near",
            "NODE_RIG_SKEL", "NODE_RIG_SKIN", "NODE_RIG_BONES_SHOW", "UNDO_RENAME", "PREVIEW_VERSION",
-           "has_export", "export_meshes", "export_files", "NODE_PUBLISH_RIG_FBX", "PARM_PUBLISH_RIG_FBX_PATH"]
+           "has_export", "export_meshes", "export_files", "NODE_PUBLISH_RIG_FBX", "PARM_PUBLISH_RIG_FBX_PATH",
+           "publish_dir", "adoption_of", "adopt", "adopt_rig", "undo_adopt"]

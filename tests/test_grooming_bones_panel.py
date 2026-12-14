@@ -280,3 +280,67 @@ def test_properties_say_the_bones(panel) -> None:
     assert ("Bones", "4, frozen at v003") in ui._props["details"]
     c.select_locks([3])
     assert all(k != "Bones" for k, _v in ui._props["details"])
+
+
+# ---------------------------------------------------------------------------
+# W8 F1: a scene without the published record's copy
+
+ASK = dict(CHANGED, adopt={"version": "v003", "auto": False, "missing": ["drawn_09"], "renamed": [],
+                           "text": "v003 has a hair rig and this scene has no copy of it: 1 of its chains have no lock "
+                                   "here (drawn_09). Use v003's bone names to go on"})
+AUTO = dict(SAME, adopt={"version": "v003", "auto": True, "missing": [], "renamed": [],
+                         "text": "took v003's bone names from its publish"})
+
+
+def test_review_view_says_where_the_names_come_from() -> None:
+    v = B.review_view(ASK, "v004")
+    assert v["adopt"] == "v003" and "drawn_09" in v["warnings"][0]
+    a = B.review_view(dict(CHANGED, adopt=AUTO["adopt"]), "v004")
+    assert a["adopt"] == "" and a["warnings"][0] == B.ADOPT_AUTO.format(version="v003")
+    assert B.review_key(ASK) != B.review_key(CHANGED)
+
+
+def test_names_taken_by_themselves_publish_at_once(panel) -> None:
+    adapter, ui, c = panel
+    _clear_risks(adapter)
+    adapter.summary = dict(AUTO)
+    c.refresh()
+    ui._publish_btn.click()
+    assert adapter.published == 1 and not ui._bones_strip.isVisibleTo(ui)
+
+
+def test_names_publish_cannot_take_offer_use_names_in_publishs_place(panel, app) -> None:
+    from PySide6.QtWidgets import QPushButton
+
+    adapter, ui, c = panel
+    _clear_risks(adapter)
+    adapter.summary = dict(ASK)
+    took = []
+
+    def adopt_rig(node):
+        took.append(node)
+        adapter.summary = dict(CHANGED)          # what the next publish does once the names are in
+        return "Took v003's bone names from its publish; 1 of its chains have no lock here and go at the next publish"
+
+    adapter.adopt_rig = adopt_rig
+    c.refresh()
+    ui._version_edit.setText("v004")
+    ui._publish_btn.click()
+    app.processEvents()
+    parts = ui._bones_parts
+    assert adapter.published == 0 and ui._bones_strip.isVisibleTo(ui)
+    assert parts["adopt"].isVisibleTo(ui) and not parts["publish"].isVisibleTo(ui)
+    assert parts["adopt"].text().strip() == "Use v003's bone names"
+    shown = [b for b in ui.findChildren(QPushButton) if b.objectName() == "Publish" and b.isVisibleTo(ui)]
+    assert shown == [parts["adopt"]]                                  # one accent
+    parts["publish"].click()                                          # hidden: nothing; Publish again asks again
+    ui._publish_btn.click() if ui._publish_btn.isVisibleTo(ui) else None
+    assert adapter.published == 0
+    parts["adopt"].click()
+    app.processEvents()
+    assert took and adapter.published == 0                            # taking the names publishes nothing
+    assert ui._bones_strip.isVisibleTo(ui) and parts["publish"].isVisibleTo(ui) and not parts["adopt"].isVisibleTo(ui)
+    assert "Took v003's bone names" in ui.message()
+    parts["publish"].click()
+    app.processEvents()
+    assert adapter.published == 1

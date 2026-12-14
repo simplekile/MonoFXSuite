@@ -5,7 +5,7 @@ project folder this makes (docs/plans/grooming_v0_4.md 7 item 5; accept_v04.py s
 
 v001: the scene as saved. Edits: rename lock A (a bang), lengthen lock B (a back lock) 50 % (handles scaled about the
 root), draw lock D beside B, exclude lock C (a base lock) -> v002. Rename bones on A, delete D -> v003. Then P2: a scene
-copy of v002's record refuses v004. Per publish: the files, the record against the scene's copy and grooming_data.json,
+copy at v003 that differs from v003's record refuses v004; a copy of v002's (older) is listed against v003's (W8 F1). Per publish: the files, the record against the scene's copy and grooming_data.json,
 the rig USD (joint names, bind = world rest, purpose / visibility, skinned rest, primvars, the compliance checker), the
 FBX's joints (read back by Houdini's FBX Character Import), group bones, joints against the guides at equal arc length.
 v001's sides against the hand-made list. The scene is saved as `<project>/.../work/char_Helen_grooming_v003.hiplc` as
@@ -192,10 +192,16 @@ R["A"] = {"v001": c1[A.id][0]["deform"][0], "v002": c2[A.id][0]["deform"][0], "v
 R["B_joints"] = [c1[B.id][1], c2[B.id][1], c3[B.id][1]]
 R["C_gone"] = [c2[C.id][3], c3[C.id][3]]
 R["D"] = {"v002": c2.get(drawn["id"], [None])[0], "v003_gone": c3.get(drawn["id"], [None, 0, 0, None])[3]}
-# P2: a scene copy that is not the newest publish's
-d = ga.read_data(node); d.rig = r2; ga.write_data(node, d, "t143 stale copy")
+# P2: a scene copy of the newest publish's version that differs from it is refused, nothing written
+bad = rig.from_json(rig.to_json(r3)); bad.locks[0].name += "_x"
+d = ga.read_data(node); d.rig = bad; ga.write_data(node, d, "t143 differing copy")
 res = ga.publish(node, "v004")
 R["p2_refusal"] = {"ok": res.ok, "message": res.message, "v004_exists": os.path.exists(f"{PUB}/v004")}
+# W8 F1: an older copy (v002's) is not refused: the review lists against v003's record, which Publish takes
+d = ga.read_data(node); d.rig = r2; ga.write_data(node, d, "t143 older copy")
+rv = ga.rig_review(node)
+R["older_copy_review"] = {"adopt": rv.get("adopt"), "new": len(rv.get("new") or []),
+                          "frozen": len(rv.get("frozen") or []), "error": rv.get("error")}
 d = ga.read_data(node); d.rig = r3; ga.write_data(node, d, "t143 copy back")
 hou.hipFile.save(f"{work}/char_Helen_grooming_v003.hiplc")   # the scene as v003 published it (item 6's truth)
 R["errors"] = alib.node_errors(node)

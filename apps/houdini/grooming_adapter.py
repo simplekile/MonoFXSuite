@@ -43,7 +43,7 @@ from apps.houdini.grooming_effects import (  # noqa: F401  (v0.3 B3: the panel's
     effects_solo_ids, effects_view, effects_view_id,
 )
 from apps.houdini.grooming_rig import (  # noqa: F401  (v0.4 W3: the hair rig's panel commands)
-    bones_shown, joint_near, rename_bones, set_bones_overlay)
+    adopt_rig, bones_shown, joint_near, rename_bones, set_bones_overlay)
 from apps.houdini.grooming_rig import review as rig_review  # noqa: F401
 from apps.houdini.grooming_rig import auto_sides as rig_auto_sides  # noqa: F401  (P8: the Side row's Auto)
 from apps.houdini.grooming_shells import (  # noqa: F401  (hair shells: the panel's and the Shell tool's writes)
@@ -2686,12 +2686,26 @@ def publish(node, version: str | None = None) -> PublishResult:
     # change; refused before anything is written
     from apps.houdini import grooming_rig
     from tools.fx.grooming import rig as rig_rules
+    published = None
+    adopted = ""
+    if grooming_rig.has_export(node):
+        # W8 F1: a scene without the last publish's record (an undo of its step, the scene reopened as last saved)
+        # takes it back when every chain still live in it finds its lock; else Publish stops and the review strip
+        # offers "Use vNNN's bone names". Either way names never change silently (P2) and Publish never locks
+        try:
+            published = rig_rules.last_rig_map(os.path.dirname(os.path.dirname(usd)))
+            taken = rig_rules.adoption(data.rig, data.rig_pending, published, [(lk.id, lk.name) for lk in data.locks])
+        except ValueError as exc:
+            return PublishResult(False, usd, version, f"Publish refused: {exc}")
+        if taken is not None:
+            if not taken.auto:
+                return PublishResult(False, usd, version, f"Publish refused: {taken.ask_text()} (Publish's review "
+                                                          "strip)")
+            data = grooming_rig.adopt(node, data, taken)
+            adopted = taken.done_text()
     with_rig = grooming_rig.has_export(node) and rig_rules.publish_has_rig(data.rig, [lk.excluded for lk in data.locks])
     if with_rig:
-        try:
-            refusal = rig_rules.publish_refusal(data.rig, rig_rules.last_rig_map(os.path.dirname(os.path.dirname(usd))))
-        except ValueError as exc:
-            refusal = f"Publish refused: {exc}"
+        refusal = rig_rules.publish_refusal(data.rig, published)
         if refusal:
             return PublishResult(False, usd, version, refusal)
 
@@ -2754,16 +2768,21 @@ def publish(node, version: str | None = None) -> PublishResult:
         return PublishResult(False, usd, version, msg)
     msg = f"Published {asset} {version}: {strands:,} strands, {len(data.locks)} locks"
     if rig_record is not None:
-        # the scene's copy follows the publish (P2): one undo step, the groom itself unchanged
+        # the scene's copy follows the publish (P2): one undo step, the groom itself unchanged. Kept an undo step on
+        # purpose (W8 F1): the copy lives in the same parm as the groom, so any undo past this point brings an older
+        # copy back whatever this step is; what keeps Publish open is that the next one takes the folder's record
+        # back (`rig.adoption`), and an undo shows in Houdini's list what it took away
         with hou.undos.group(f"{config.HDA_LABEL}: Publish {version} (hair rig record)"):
             node.parm(config.DATA_PARM).set(data.to_json())
         msg += f", hair rig {rig_summary.text()}"
+    if adopted:
+        msg += f"; {adopted}"
     if data.regions_stale:
         msg += " (regions out of date)"
     if note:
         msg += f". {note}"
     _status(f"{config.HDA_LABEL}: {msg}")
-    return PublishResult(True, usd, version, msg)
+    return PublishResult(True, usd, version, msg, note=adopted)
 
 
 # ---------------------------------------------------------------------------
@@ -7053,7 +7072,7 @@ __all__ = [
     "set_node_setting",
     # v0.4 W3: the hair rig (apps/houdini/grooming_rig.py)
     "rig_review", "rename_bones", "set_bones_overlay", "bones_shown", "joint_near", "rig_bone_info",
-    "rig_auto_sides",
+    "rig_auto_sides", "adopt_rig",
     # v0.4 W5: the shot from the animated rig mesh (apps/houdini/grooming_shot.py)
     "shot_status",
 ]
