@@ -2966,3 +2966,10 @@ under section 4 on its own branch and a handoff line in section 10.
   Trạng thái: W8 ◐ 146.
 - **2026-12-14, W8 GUI pass allowed (the user: "ok cho chạy GUI").** 146 starts its own Houdini on another port
   (secondary monitor, MCP + PrintWindow only, own gui.lock line), leaving the user's test Houdini on 8101 alone.
+- **2026-12-14, W8 first findings (146, draft) and fix round 1 starts (the user: "sửa lỗi Publish bị khoá trước").**
+  F1 High: one undo after Publish, or reopening an unsaved scene, leaves no rig record and `rig.publish_refusal` blocks
+  every later publish; nothing in the UI adopts `rig_map.json`; the review strip says "61 new". F2 Medium-High: number
+  fields have no range (Density 999999 hung Houdini, -20 stored). F3 Medium: Measure on Helen fails grooming-check 10 /
+  49 (v0.3.x line). F4 Medium: Groom overview clipped at docked width. Full accept still running.
+  147 (local_755b29ab) fixes F1: adopt the published record when every published lock matches, else a way out in the
+  panel; the review strip reads the published record. Trạng thái: W8 ◐ 146 kiểm; sửa F1 ◐ 147.
