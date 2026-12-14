@@ -2973,3 +2973,6 @@ under section 4 on its own branch and a handoff line in section 10.
   49 (v0.3.x line). F4 Medium: Groom overview clipped at docked width. Full accept still running.
   147 (local_755b29ab) fixes F1: adopt the published record when every published lock matches, else a way out in the
   panel; the review strip reads the published record. Trạng thái: W8 ◐ 146 kiểm; sửa F1 ◐ 147.
+- **2026-12-14, F2 number ranges (the user: "sửa luôn lỗi ô số không có giới hạn").** 148 (local_06a56b1e, Sonnet):
+  one range table for every field (hard range + slider soft range, reasons written), refuse or clamp with a message,
+  a guard below the UI so no value can hang the cook. Trạng thái: sửa F2 ◐ 148.
