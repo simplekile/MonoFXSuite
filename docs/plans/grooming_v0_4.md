@@ -3084,3 +3084,8 @@ under section 4 on its own branch and a handoff line in section 10.
   grooming-check on fresh measured Helen and pytest, grades each W8 finding on main; expected left: items 9 / 10 (P7),
   hair_base_08 / 09, hair_bang_13 reach, density_off. Trạng thái: W8 kiểm lại ◐ 146.
 - **2026-12-14, archived 152 (the user: "Archive 152").**
+- **2026-12-14, W8 re-check, first result (146).** Full accept_v04 / accept_v03 on main dad6320b: items 9 / 10 still
+  fail with the same i9 numbers (P7); i12, the v0.3 save/reopen check and the drawn lock on an old-rule scene pass.
+  New regression: Length in Set / Add / Subtract mode is clamped to 5 cm ("set 10 cm" gives 5 cm), likely #160
+  applying the 0-5 multiplier range to centimetre values. Modelled mesh frames 1.13-1.20 s against the 1.1 s limit,
+  being re-timed alone. grooming-check, repros, pytest and the report section still to come. Trạng thái: W8 kiểm lại ◐ 146.
