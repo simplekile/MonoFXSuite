@@ -2917,3 +2917,5 @@ under section 4 on its own branch and a handoff line in section 10.
   port 8101): Detect + Measure + Update regions 7.0 s, no errors. Auto sides on helen_fresh 28 l / 25 r / 8 x: against
   the hand list only hair_back_11 differs (l, hand x), the borderline lock 142 named; the Side override covers it.
   Trạng thái: ✅ P8 #154 be79ff14.
+- **2026-12-14, 142 archived (the user: "Archive 142").** Left: P7 bang zone (waits for a real bang anim), W8, W9,
+  #153's viewport / Blender-publish checks, accept_v04 item 1 reference.
