@@ -155,3 +155,63 @@ def test_a_frozen_lock_is_told_its_bones_wait_for_rename() -> None:
     assert c.view.messages[-1].endswith("bones published already keep theirs until Rename bones")
     note = c.properties()["side_note"]
     assert note[1] and ".r, frozen at v001" in note[0]
+
+
+# ---- the row offscreen (mockup A, the user's pick 2026-12-14) ----
+
+@pytest.fixture(scope="module")
+def app():
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+@pytest.fixture
+def prefs(tmp_path, monkeypatch):
+    from tools.fx.grooming import ui as ui_mod
+    monkeypatch.setattr(ui_mod, "PREFS_PATH", str(tmp_path / "grooming_prefs.json"))
+    return ui_mod
+
+
+def _panel(app, width: int, frozen: bool):
+    from tools.fx.grooming.ui import GroomingUI
+    adapter, _c = _controller()
+    adapter.rig_auto_sides = lambda node: {lk.id: "r" for lk in adapter.read_data(None).locks}
+    data = adapter.read_data(None)
+    lid = data.locks[0].id
+    if frozen:
+        data.rig = _record(lid, "r")
+        adapter.write_data(None, data, "setup")
+    ui = GroomingUI()
+    c = ctl.GroomController(adapter, ui)
+    ctl.bind(ui, c)
+    c.set_node(adapter.node)
+    ui.resize(width, 900)
+    ui.show()
+    c.select_locks([lid])
+    return ui, c
+
+
+@pytest.mark.parametrize("width", [400, 1100])
+def test_the_side_row_sits_under_motion_with_its_line(app, prefs, width) -> None:
+    from PySide6.QtWidgets import QLabel, QWidget
+    from tools.fx.grooming.ui import WARN, _SettingRow
+    ui, c = _panel(app, width, frozen=True)
+    for _ in range(6):
+        app.processEvents()
+    rows = {r.key: r for r in ui.findChildren(_SettingRow)}
+    assert side.SIDE_KEY in rows
+    motion_y = rows["motion"].mapTo(ui, rows["motion"].rect().topLeft()).y()
+    side_row = rows[side.SIDE_KEY]
+    assert side_row.mapTo(ui, side_row.rect().topLeft()).y() > motion_y
+    text = ui.findChild(QWidget, "SideNote").findChild(QLabel, "SideNoteText")
+    assert text.text() == "Bones end in .r, frozen at v001." and WARN.lower() not in text.styleSheet().lower()
+    c.set_side(3.0)                                           # Centre on a chain frozen as .r: amber
+    for _ in range(6):
+        app.processEvents()
+    note = [n for n in ui.findChildren(QWidget, "SideNote") if n.isVisible()][-1]   # the panel rebuilt it
+    text = note.findChild(QLabel, "SideNoteText")
+    assert text.text().startswith("Bones stay .r, frozen at v001. Rename bones gives them .x")
+    assert WARN.lower() in text.styleSheet().lower()
+    assert any(lb.accessibleName() == "Warning" for lb in note.findChildren(QLabel))
+    assert note.geometry().right() <= note.parentWidget().width()
+    ui.close()

@@ -3637,10 +3637,10 @@ def joint_count(length_cm: float) -> int:
     return min(config.RIG_JOINTS_MAX, max(config.RIG_JOINTS_MIN, n))
 
 
-def lock_side(root_x: float, centre_x: float, unit_cm: float = 1.0, band_cm: float = config.RIG_SIDE_BAND_CM) -> str:
-    """P8 (a): "x" when the root lies within half the centre band of the scalp's centre plane (x), "l" on +x (the
-    character's left, facing +z), "r" on -x."""
-    d = (float(root_x) - float(centre_x)) * float(unit_cm)
+def lock_side(x: float, centre_x: float, unit_cm: float = 1.0, band_cm: float = config.RIG_SIDE_BAND_CM) -> str:
+    """P8: "x" when `x` (the lock's tip, `rig.auto_side`) lies within half the centre band of the scalp's centre
+    plane, "l" on +x (the character's left, facing +z), "r" on -x."""
+    d = (float(x) - float(centre_x)) * float(unit_cm)
     if abs(d) <= 0.5 * float(band_cm):
         return "x"
     return "l" if d > 0 else "r"

@@ -83,10 +83,17 @@ def test_characters_a_bone_name_cannot_hold_become_underscores():
     assert rig.bone_base("hair tóc.03") == "hair_t_c_03"
 
 
-@pytest.mark.parametrize("x_cm, side", [(5.0, "l"), (-5.0, "r"), (0.0, "x"), (0.5, "x"), (-0.5, "x"),
-                                        (0.51, "l"), (-0.51, "r")])
-def test_side_by_root_x_against_the_centre_plane_with_a_1_cm_band(x_cm, side):
+@pytest.mark.parametrize("x_cm, side", [(5.0, "l"), (-5.0, "r"), (0.0, "x"), (3.0, "x"), (-3.0, "x"),
+                                        (3.01, "l"), (-3.01, "r")])
+def test_side_by_x_against_the_centre_plane_with_a_6_cm_band(x_cm, side):
     assert rig.side_of((x_cm + 200.0) / UNIT, centre_x=2.0, unit_cm=UNIT) == side
+
+
+def test_auto_side_reads_the_tip_not_the_root():
+    # a fringe lock: root on the parting at the centre, falling 5 cm to the character's right (Helen's hair_bang_03)
+    guide = [(-0.0029, 1.72, 0.063), (-0.03, 1.66, 0.08), (-0.0533, 1.60, 0.09)]
+    assert rig.auto_side(guide, 0.0, 100.0) == "r"
+    assert rig.side_of(guide[0][0], 0.0, 100.0) == "x"          # the root alone could not tell
 
 
 def test_a_side_override_wins_and_a_bad_one_is_refused():

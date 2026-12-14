@@ -2321,6 +2321,19 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   `review_key`; resetting `_publish_armed` before the gate made the risk warning come back on every strip click.
   Show uses the tree filter's word `bones` (`FILTER_WORDS`). Rename bones arms on the first call with the same lock
   ids, runs on the second; Esc cancels both the warning and the strip first.
+- A lock's side (P8, the user's pick 2026-12-14 "Tip 6 cm + A"; `rig.auto_side`, `side.py`, sandbox
+  `tests/t211_p8_side/`): Auto = the lock's TIP x against the rest scalp's centre plane (bounding-box centre), centre
+  band `config.RIG_SIDE_BAND_CM` 6 cm (|x| <= 3 cm reads `.x`), +x = the character's left = `.l`. The root (P8 (a) as
+  first built, 1 cm band) gave Helen 26 `.x`: her fringe and crown base locks all start within +-0.6 cm of one parting
+  point and fan out (hair_base_08 starts +0.15 cm and ends -9.5 cm), so no band on the root can tell; the tip matches
+  the hand list (`tests/houdini/grooming/helen_v01_sides_hand.json`) on 61 / 61 with its x locks ending <= 2.52 cm and
+  sided ones >= 4.14 cm off centre. `Lock.side` (None = Auto, in the JSON only when set; an unknown value is
+  `NewerRecord`) is the artist's override, read by `grooming_rig.lock_guides`. A side is frozen with the names at the
+  first publish: a change on a published lock leaves the bones until Rename bones, which re-derives name and side.
+  Properties: the Side menu under Motion (Auto (Right) | Left | Right | Centre, mockup A), its line under it says
+  what the bones end in, amber with a warning sign when a frozen chain keeps another side; one undo step "MONO
+  Grooming: Side Centre on 2 locks". `adapter.rig_auto_sides` reads only rig_slots' guides and the scalp.
+  Checks: pytest `tests/test_grooming_p8_side.py`; accept_v04 `--only i5`.
 - Clean test anim of the rig mesh (S-ROOT on a clean anim, t136, 2026-12-07): W2's rig mesh turned per ring by the
   transfer tube's rotation since the shot's rest frame (F(f) F(ref)^T S(ref)), centres as an FK chain with the rig
   mesh's rest lengths, ring 0 riding the scalp: no stretch or kink from the method, the cards' rest bend and root lift

@@ -708,14 +708,15 @@ MOTION_MODELLED_MESH = "modelled_mesh"
 MOTIONS: tuple[str, ...] = (MOTION_RIG_MESH, MOTION_MODELLED_MESH, MOTION_HOUDINI_SIM)
 # The hair rig's frozen record (plan 5.3, P2 (a): the last publish's `_grooming/rig_map.json` is the truth, the scene
 # keeps a copy). Joints per lock: one per RIG_JOINT_SPACING_CM of its length, RIG_JOINTS_MIN..MAX, frozen at the first
-# publish. Rig mesh resolution (P9 (a)): RIG_SIDES x RIG_RINGS, frozen per lock. Side (P8 (a)): the root's x against
-# the scalp's centre plane, a centre band RIG_SIDE_BAND_CM wide in all (+-half of it reads centre)
+# publish. Rig mesh resolution (P9 (a)): RIG_SIDES x RIG_RINGS, frozen per lock. Side (P8, the user's pick 2026-12-14:
+# "Tip 6 cm"): the TIP's x against the scalp's centre plane, a centre band RIG_SIDE_BAND_CM wide in all (+-half of it
+# reads centre). The root could not tell: Helen's fringe and crown locks all start at one parting point and fan out
 RIG_JOINT_SPACING_CM = 8.0
 RIG_JOINTS_MIN = 4
 RIG_JOINTS_MAX = 12
 RIG_RINGS = 24
 RIG_SIDES = 8
-RIG_SIDE_BAND_CM = 1.0
+RIG_SIDE_BAND_CM = 6.0
 RIG_SIDES_NAMES: tuple[str, ...] = ("l", "r", "x")
 RIG_BONE_PREFIX = "hair_"
 RIG_ROOT_BONE = "c_hair_root.x"

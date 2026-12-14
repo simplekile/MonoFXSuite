@@ -500,7 +500,7 @@ def _sheet(z: Sz) -> str:
     QWidget[setting="true"] {{ border-bottom: 1px solid {ROW_LINE}; }}
     QWidget[setting="true"]:hover {{ background: #15151a; }}
     QWidget[setting="true"][noted="true"] {{ border-bottom: none; }}
-    QWidget#MotionNote {{ border-bottom: 1px solid {ROW_LINE}; }}
+    QWidget#MotionNote, QWidget#SideNote {{ border-bottom: 1px solid {ROW_LINE}; }}
     QWidget#Measured {{ background: {PANE}; border: {b}px solid {LINE}; border-radius: {p(8)}px; }}
     QWidget#Banner {{ background: {BG_RAISED}; border: {b}px solid #34343c; border-radius: {p(7)}px; }}
 
@@ -1661,14 +1661,14 @@ def label_width(z: Sz, compact: bool) -> int:
     return z.px(108 if compact else 150)
 
 
-def _motion_note(note: tuple, z: Sz, compact: bool, tight: bool) -> QWidget:
+def _motion_note(note: tuple, z: Sz, compact: bool, tight: bool, name: str = "MotionNote") -> QWidget:
     """The line under the Motion row (the user's pick B of t210's mockups, 2026-12-14): `note` = (text, warn) from
     `motion.MotionMixin._motion_note`. Under the field (the label column left empty; in a tight row, where the name sits
     above the field, from the left edge), wrapped, TEXT_LABEL; warn: WARN with a warning sign before it (never colour
     alone), when input 2 has no card for a Modelled-mesh lock."""
     text, warn = note
     w = QWidget()
-    w.setObjectName("MotionNote")
+    w.setObjectName(name)            # "SideNote" for the Side row's line (P8, the user's pick A, 2026-12-14)
     lay = QHBoxLayout(w)
     lay.setContentsMargins(z.px(4) + (0 if tight else label_width(z, compact) + z.px(6 if compact else 10)), 0,
                            z.px(2), z.px(4))
@@ -1681,7 +1681,7 @@ def _motion_note(note: tuple, z: Sz, compact: bool, tight: bool) -> QWidget:
         lay.addWidget(icon, alignment=Qt.AlignmentFlag.AlignTop)
     label = _label(text, "meta", color)
     label.setWordWrap(True)
-    label.setObjectName("MotionNoteText")
+    label.setObjectName(name + "Text")
     lay.addWidget(label, 1)
     return w
 
@@ -3822,6 +3822,16 @@ class GroomingUI(QWidget):
                 if props.get("motion_note"):   # the user's pick B (t210, 2026-12-14): what the pick does, under it
                     motion_row.setProperty("noted", True)   # the row's line goes under its note
                     pl.addWidget(_motion_note(props["motion_note"], z, compact, bool(getattr(self, "_tight", False))))
+            if props.get("side_row"):     # v0.4 P8 (the user's pick A, 2026-12-14): the lock's Side under its Motion
+                side_row = _SettingRow(
+                    props["side_row"], z, lambda key, value: self._fire("set_side", value),
+                    lambda key: self._fire("set_side", 0.0), None, compact=compact, level=level,
+                    tight=bool(getattr(self, "_tight", False)))
+                pl.addWidget(side_row)
+                if props.get("side_note"):   # what the bones end in; amber when a frozen chain keeps another side
+                    side_row.setProperty("noted", True)
+                    pl.addWidget(_motion_note(props["side_note"], z, compact, bool(getattr(self, "_tight", False)),
+                                              name="SideNote"))
             counts["settings"] = self._settings_count(props)
             pages["settings"] = w
         if props.get("measured"):
