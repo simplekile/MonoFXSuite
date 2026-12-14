@@ -2954,3 +2954,8 @@ under section 4 on its own branch and a handoff line in section 10.
   another node is undone at the next poll: `pick_node` leaves Houdini's selection alone and `follow_target` follows it.
   145 (local_55653c99, Sonnet): a pick selects the node too, Follow reacts only to a selection change, the menu takes
   the panel's own menu style (Houdini's amber hover showed). Trạng thái: sửa menu node ◐ 145.
+- **2026-12-14, node menu fix PR #157 (145) merged (e5964a98; the user said "Merge + reopen" ahead of the PR).**
+  Follow selection switches only on a selection change; a menu pick also selects the node (undo off: selection is
+  undoable in Houdini); no row tooltips. The amber hover stays: every panel menu takes Houdini's theme there. grooming
+  pytest 2259. Test Houdini reopened on e5964a98 (pid 49616), no errors, second node mono_grooming_copy added again
+  (unsaved). Trạng thái: ✅ sửa menu node #157 e5964a98.
