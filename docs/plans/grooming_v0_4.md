@@ -3008,3 +3008,6 @@ under section 4 on its own branch and a handoff line in section 10.
   (local_d358015e): reproduce on main, trace each of the 10 failing checks (defect / check unfit for measured locks /
   limit the user accepted), fix the conversion's defects; no limit loosened without the user.
   Trạng thái: sửa F3 ◐ 150.
+- **2026-12-14, W8 low findings L1-L4 (the user: "sửa luôn mấy lỗi nhỏ L1-L4").** 151 (local_6227d4ae, Sonnet):
+  L1 Side note after Rename bones, L2 needless Rename bones warning and wording, L3 Blender re-import keeps the rigger's
+  weights (or says what it drops), L4 action bar elides too early. Trạng thái: sửa L1-L4 ◐ 151.
