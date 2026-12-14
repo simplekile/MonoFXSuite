@@ -2919,3 +2919,7 @@ under section 4 on its own branch and a handoff line in section 10.
   Trạng thái: ✅ P8 #154 be79ff14.
 - **2026-12-14, 142 archived (the user: "Archive 142").** Left: P7 bang zone (waits for a real bang anim), W8, W9,
   #153's viewport / Blender-publish checks, accept_v04 item 1 reference.
+- **2026-12-14, number fields like Houdini (the user: "1,500" became 1.5 in Density; "để cách gõ như houdini").** Every
+  grooming numeric field turns "," into "." and shows fixed decimals ("1.500"). 143 (local_5bbccbfe, Sonnet) measures
+  Houdini 22's own float parm parsing and display, then puts one shared parser / formatter under every field.
+  Trạng thái: ô số như Houdini ◐ 143.
