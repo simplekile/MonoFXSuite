@@ -103,6 +103,7 @@ from tools.fx.auto_material.ui import (
     _rgba,
 )
 from tools.fx.grooming import config
+from tools.fx.grooming import numfield
 from tools.fx.grooming import ui_look as K
 from tools.fx.grooming import ui_layers as L
 from tools.fx.grooming import ui_spine as SP
@@ -873,8 +874,13 @@ def _hda_icon(size: int) -> QPixmap:
     return _hda_icon_cache[size]
 
 
-def _fmt(value: float) -> str:
-    return f"{value:.3g}" if abs(value) < 1000 else f"{value:,.0f}"
+def refuse_typed(widget: QWidget, typed: str, label: str, kept: str) -> None:
+    """A field's text is not a number: the panel's message line says so (never a dialog)."""
+    w = widget
+    while w is not None and not hasattr(w, "set_message"):
+        w = w.parentWidget()
+    if w is not None:
+        w.set_message(numfield.refusal(typed, label, kept), error=True)
 
 
 # ---------------------------------------------------------------------------
@@ -2079,17 +2085,17 @@ class _SettingRow(QWidget):
         menu.exec(self.mapToGlobal(pos))
 
     def _text(self) -> str:
-        return _fmt(self._value)
+        return numfield.text(self._value)
 
     def _to_steps(self, value: float) -> int:
         t = (value - self._lo) / (self._hi - self._lo) if self._hi > self._lo else 0.0
         return int(round(min(max(t, 0.0), 1.0) * SLIDER_STEPS))
 
     def _from_steps(self, steps: int) -> float:
-        return self._lo + (self._hi - self._lo) * steps / SLIDER_STEPS
+        return numfield.dragged(self._lo + (self._hi - self._lo) * steps / SLIDER_STEPS)
 
     def _on_slider(self, steps: int) -> None:
-        self.field.setText(_fmt(self._from_steps(steps)))
+        self.field.setText(numfield.text(self._from_steps(steps)))
         if not self.slider.isSliderDown():  # a click on the groove or a key: one change
             self._commit(self._from_steps(steps))
         elif self._on_preview is not None:  # dragging: the viewport follows, throttled
@@ -2108,12 +2114,16 @@ class _SettingRow(QWidget):
         self._commit(self._from_steps(self.slider.value()))
 
     def _on_field(self) -> None:
-        text = self.field.text().strip().replace(",", ".")
-        try:
-            value = float(text)
-        except ValueError:
-            self.field.setText("" if self._mixed else self._text())
+        typed = self.field.text().strip()
+        shown = "" if self._mixed else self._text()
+        if typed == shown:          # untouched: a click in and out never writes the rounded number back
             return
+        value = numfield.parse(typed, numfield.units_of(self._spec.get("unit")))
+        if value is None:
+            self.field.setText(shown)
+            refuse_typed(self, typed, self._spec["label"], shown)
+            return
+        self.field.setText(numfield.text(value))
         self._commit(value)
 
     def _on_choice(self, _index: int) -> None:

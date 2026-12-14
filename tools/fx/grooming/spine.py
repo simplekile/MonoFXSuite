@@ -33,6 +33,7 @@ import math
 from typing import Any
 
 from tools.fx.grooming import config, logic, model
+from tools.fx.grooming import numfield
 
 # The tools and drag modes: the names of points_keys (B3), kept here so the panel runs without it
 TOOL_SELECT, TOOL_POINTS, TOOL_DRAW, TOOL_PAINT = "select", "points", "draw", "paint"
@@ -185,15 +186,8 @@ def deg_text(degrees: float) -> str:
 
 
 def parse_degrees(text: Any) -> float | None:
-    """A tilt typed in the field ("12", "12°", "-7,5 deg") in degrees; None when it is not a finite number."""
-    s = str(text if text is not None else "").strip().lower()
-    for cut in ("°", "degrees", "degree", "deg"):
-        s = s.replace(cut, "")
-    try:
-        v = float(s.strip().replace(",", "."))
-    except ValueError:
-        return None
-    return v if math.isfinite(v) else None
+    """A tilt typed in the field ("12", "12°", "-7.5 deg") in degrees; None when it is not a number."""
+    return numfield.parse(text, numfield.DEGREES)
 
 
 def lock_tilt_degrees(lock: model.Lock, count: int) -> list[float]:
@@ -240,20 +234,11 @@ def x_text(x: float) -> str:
 
 
 def parse_x(text: Any) -> float | None:
-    """A multiplier typed in the field ("1.3", "x1.3", "×1,3"), None when it is not a number in
+    """A multiplier typed in the field ("1.3", "x1.3", "×1.3"), None when it is not a number in
     config.SECTION_RANGE."""
-    if isinstance(text, bool):
-        return None
-    if isinstance(text, (int, float)):
-        v = float(text)
-    else:
-        t = str(text).strip().lower().replace("×", "").replace("x", "").replace(",", ".").strip()
-        try:
-            v = float(t)
-        except ValueError:
-            return None
+    v = numfield.parse(text, numfield.TIMES)
     lo, hi = config.SECTION_RANGE
-    return v if math.isfinite(v) and lo <= v <= hi else None
+    return v if v is not None and lo <= v <= hi else None
 
 
 def picked_section(data: model.GroomData, handles: list[tuple[int, int]], counts: dict[int, int], which: str) -> dict:
@@ -275,11 +260,8 @@ def picked_section(data: model.GroomData, handles: list[tuple[int, int]], counts
 
 def clean_value(key: str, value: Any) -> float | None:
     """A drawn lock's width / thickness (cm, over 0) or tip taper (0..1) as typed; None when it is not one."""
-    try:
-        v = float(str(value).strip().replace(",", "."))
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(v):
+    v = numfield.parse(value, () if key == "taper" else ("cm",))
+    if v is None:
         return None
     if key == "taper":
         return min(1.0, max(0.0, v))
@@ -997,7 +979,7 @@ class SpineMixin:
             return False
         deg = parse_degrees(value)
         if deg is None:
-            self.view.set_message("Tilt: a number of degrees", error=True)
+            self.view.set_message(numfield.refusal(value, "Tilt"), error=True)
             self.show_tools()
             return False
         data = self.data()
@@ -1032,7 +1014,9 @@ class SpineMixin:
         word = "Width" if which == "width" else "Depth"
         if x is None:
             lo, hi = config.SECTION_RANGE
-            self.view.set_message(f"{word} ×: a number from {lo:g} to {hi:g}", error=True)
+            why = (f"{word} ×: a number from {lo:g} to {hi:g}" if numfield.parse(value, numfield.TIMES) is not None
+                   else numfield.refusal(value, f"{word} ×"))
+            self.view.set_message(why, error=True)
             self.show_tools()
             return False
         data = self.data()
@@ -1105,7 +1089,9 @@ class SpineMixin:
                 raise KeyError(key)
             v = clean_value(key, value)
             if v is None:
-                self.view.set_message(f"{DRAWN_LABELS[key]}: a number over 0", error=True)
+                why = (f"{DRAWN_LABELS[key]}: a number over 0" if numfield.parse(value, ("cm",)) is not None
+                       else numfield.refusal(value, DRAWN_LABELS[key]))
+                self.view.set_message(why, error=True)
                 continue
             self.new_lock[key] = v
         self._state_call("set_new_lock", self.new_lock["width_cm"], self.new_lock["thick_cm"], self.new_lock["taper"])

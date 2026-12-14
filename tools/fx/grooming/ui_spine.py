@@ -59,6 +59,7 @@ from PySide6.QtWidgets import (
 from tools.fx.auto_material.ui import ACCENT, LINE, LUCIDE, TEXT_ERROR, TEXT_LABEL, TEXT_META, TEXT_PRIMARY, \
     _lucide_icon, _lucide_pixmap
 from tools.fx.grooming import spine as S
+from tools.fx.grooming import numfield
 from tools.fx.grooming import ui_look as K
 
 LUCIDE.update({
@@ -470,9 +471,12 @@ def _section_typed(ui, which: str, field: QLineEdit) -> None:
 
 def _new_lock_typed(ui, key: str, field: QLineEdit) -> None:
     cells, strip = ui._tool_state
-    if strip and strip.get(key) is not None and field.text().strip() == f"{strip[key]:g}":
+    if strip and strip.get(key) is not None and field.text().strip() == numfield.text(strip[key]):
         return
     ui._fire("set_new_lock", **{key: field.text()})
+    _cells, strip = ui._tool_state          # what is stored now, the old value when refused
+    if strip and strip.get(key) is not None:
+        field.setText(numfield.text(strip[key]))
 
 
 def show_tools(ui, cells: list[dict], strip: dict) -> None:
@@ -505,7 +509,7 @@ def show_tools(ui, cells: list[dict], strip: dict) -> None:
         short = {"width_cm": "W", "thick_cm": "T", "taper": "Taper"}
         for key, (field, name) in ui._next_fields.items():
             if not field.hasFocus():
-                field.setText(f"{float(strip.get(key, 0.0)):g}")
+                field.setText(numfield.text(strip.get(key, 0.0)))
             name.setText(short[key] if narrow else S.DRAWN_LABELS[key])
         ui._draw_flow.refit()
 

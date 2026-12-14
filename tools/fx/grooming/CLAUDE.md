@@ -3819,3 +3819,13 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   fresh tip_width_off 0.604 (limits 0.1, 0.6). Against main 925c79b4 the four scenes keep every passing check but one:
   Goat measured width_mid_off 0.441 -> 0.454 (limit 0.45; hair_top_12, main's lowest_inside lock too). Helen
   measured lock_fill_d_high 1.53 -> 1.46 goes to pass, lock_outside 0.247 -> 0.193.
+
+## Number fields (the user's ask: type as in Houdini)
+
+- Every number field of the panel reads and shows numbers through `tools/fx/grooming/numfield.py` (pure, no Qt):
+  a new field must too, never `float(text.replace(",", "."))` or a `,`-grouped format. "1,500" is refused as in
+  Houdini (the old panel showed 1500 as "1,500" and read it back as 1.5 on focus out). Constant math is evaluated,
+  the field's own unit suffix is taken, a refused text puts the old value back with a red message line.
+- Shown: no trailing zeros, no separator, 6 significant digits at most (4 decimals). A field whose text is still
+  what it showed writes nothing, so a rounded display never rounds the stored value; a slider drag stores 3
+  significant digits, what it shows.

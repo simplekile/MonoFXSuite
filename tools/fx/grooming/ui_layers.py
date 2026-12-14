@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 
 from tools.fx.auto_material.ui import ACCENT, LUCIDE, TEXT_LABEL, TEXT_META, TEXT_PRIMARY, _lucide_icon
 from tools.fx.grooming import config, logic
+from tools.fx.grooming import numfield
 from tools.fx.grooming.layers import GB_RANGE, MODE_LABELS, MODE_SHORT, SEL_LAYER, VIEW_LABELS
 
 LUCIDE.update({
@@ -251,18 +252,28 @@ def build_row_bar(ui) -> QWidget:
     return bar
 
 
-def _field(ui, text: str, width: int, tip: str, commit) -> QLineEdit:
+def _field(ui, text: str, width: int, tip: str, commit, label: str, units: tuple[str, ...]) -> QLineEdit:
     f = QLineEdit(text)
     f.setFixedWidth(ui.z.px(width))
     f.setAlignment(Qt.AlignmentFlag.AlignRight)
     f.setToolTip(tip)
 
+    shown = [text]
+
     def done() -> None:
-        raw = f.text().strip().replace(",", ".").rstrip("%").replace("/cm²", "").strip()
-        try:
-            commit(float(raw))
-        except ValueError:
-            f.setText(text)
+        typed = f.text().strip()
+        if typed == shown[0]:
+            return
+        value = numfield.parse(typed, units)
+        if value is None:
+            f.setText(shown[0])
+            ui.set_message(numfield.refusal(typed, label, shown[0]), error=True)
+            return
+        new = numfield.text(value) + ("%" if units == ("%",) else "")
+        f.setText(new)
+        if new != shown[0]:
+            shown[0] = new
+            commit(value)
     f.editingFinished.connect(done)
     return f
 
@@ -314,8 +325,8 @@ def show_row_bar(ui, props: dict) -> None:
     if layer["layer"] == "base":
         lay.addWidget(U._label("nothing to blend", "small"))
     elif layer["layer"] == "density":
-        lay.addWidget(_field(ui, f"{layer['density']:g}", 64, "D: strands / cm² where the mask is white",
-                             lambda v: ui._fire("set_layer", lid, density=v)))
+        lay.addWidget(_field(ui, numfield.text(layer["density"]), 72, "D: strands / cm² where the mask is white",
+                             lambda v: ui._fire("set_layer", lid, density=v), "Density", numfield.PER_CM2))
         lay.addWidget(U._label("/cm²", "small"))
     else:
         combo = U._Combo()
@@ -328,7 +339,8 @@ def show_row_bar(ui, props: dict) -> None:
         lay.addWidget(combo)
     if layer["layer"] != "base":
         lay.addWidget(_field(ui, f"{round(layer['opacity'] * 100)}%", 62, "Opacity, %",
-                             lambda v: ui._fire("set_layer", lid, opacity=max(0.0, min(100.0, v)) / 100.0)))
+                             lambda v: ui._fire("set_layer", lid, opacity=max(0.0, min(100.0, v)) / 100.0),
+                             "Opacity", ("%",)))
     bar.fit()
 
 
@@ -357,6 +369,7 @@ class _ValueRow(QWidget):
         if tip:
             name.setToolTip(tip)
         lay.addWidget(name)
+        self._ui, self._label, self._units = ui, label, numfield.units_of(unit)
         self.slider = U._Slider()
         self.slider.setRange(0, U.SLIDER_STEPS)
         self.slider.setValue(self._steps(self._value))
@@ -365,7 +378,7 @@ class _ValueRow(QWidget):
         self.slider.sliderReleased.connect(lambda: self._commit(self._from(self.slider.value())))
         lay.addWidget(self.slider, stretch=1)
         self.field = QLineEdit(self._text(self._value))
-        self.field.setFixedWidth(z.px(64))
+        self.field.setFixedWidth(z.px(72))
         self.field.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.field.setProperty("inherited", False)
         self.field.editingFinished.connect(self._typed)
@@ -374,7 +387,7 @@ class _ValueRow(QWidget):
             lay.addWidget(U._label(unit, "small"))
 
     def _text(self, v: float) -> str:
-        return f"{v * self._scale:.3g}"
+        return numfield.text(v * self._scale)
 
     def _steps(self, v: float) -> int:
         U = _ui()
@@ -382,7 +395,8 @@ class _ValueRow(QWidget):
         return int(round(min(max(t, 0.0), 1.0) * U.SLIDER_STEPS))
 
     def _from(self, steps: int) -> float:
-        return self._lo + (self._hi - self._lo) * steps / _ui().SLIDER_STEPS
+        v = self._lo + (self._hi - self._lo) * steps / _ui().SLIDER_STEPS
+        return numfield.dragged(v * self._scale) / self._scale
 
     def _moved(self, steps: int) -> None:
         self.field.setText(self._text(self._from(steps)))
@@ -390,14 +404,18 @@ class _ValueRow(QWidget):
             self._commit(self._from(steps))
 
     def _typed(self) -> None:
-        try:
-            v = float(self.field.text().strip().replace(",", ".").rstrip("%")) / self._scale
-        except ValueError:
-            self.field.setText(self._text(self._value))
+        typed, shown = self.field.text().strip(), self._text(self._value)
+        if typed == shown:
             return
+        got = numfield.parse(typed, self._units)
+        if got is None:
+            self.field.setText(shown)
+            self._ui.set_message(numfield.refusal(typed, self._label, shown), error=True)
+            return
+        v = got / self._scale
         if self._clamp:
             v = min(max(v, self._lo), self._hi)
-            self.field.setText(self._text(v))
+        self.field.setText(self._text(v))
         self._commit(v)
 
     def _commit(self, v: float) -> None:
