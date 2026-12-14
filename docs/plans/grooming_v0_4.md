@@ -2964,3 +2964,5 @@ under section 4 on its own branch and a handoff line in section 10.
   the builders) runs the full accept_v04 (no --only), grades items 1-15 one by one, reviews W1-W7 and #141-#157 code,
   and plans the GUI pass (runs it only with the user's yes). Report on its branch, no fixes; at most 2 fix rounds after.
   Trạng thái: W8 ◐ 146.
+- **2026-12-14, W8 GUI pass allowed (the user: "ok cho chạy GUI").** 146 starts its own Houdini on another port
+  (secondary monitor, MCP + PrintWindow only, own gui.lock line), leaving the user's test Houdini on 8101 alone.
