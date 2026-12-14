@@ -3076,3 +3076,7 @@ under section 4 on its own branch and a handoff line in section 10.
   (lock 40's known cold-cook float step aside, on main too). New row `i16_'shot'_frame_cook_modelled` (limit 1.1 s): 0.80
   / 0.86. accept i11, i16 pass; pytest 2390; branch has main ed30ae3b merged, HDA rebuilt. GUI untested.
   Trạng thái: F3 tốc độ ◐ #165 chờ anh merge.
+- **2026-12-14, #165 merged (dad6320b; the user: "Merge + reopen").** Test Houdini reopened on dad6320b (pid 36392,
+  port 8101): Detect + Measure + Update regions 0.6 s, no errors; mono_grooming_copy added again (unsaved).
+  W8 fixes all on main. Open: items 9 / 10 (P7 bang zone, waits for a real bang anim), hair_base_08 / 09 (the user
+  looks in the GUI), W8 re-check on main, W9. Trạng thái: ✅ F3 tốc độ #165 dad6320b.
