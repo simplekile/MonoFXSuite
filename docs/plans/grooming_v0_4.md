@@ -2985,3 +2985,8 @@ under section 4 on its own branch and a handoff line in section 10.
   main; accept_v04 i5,i6 12 / 12; grooming pytest 2269. GUI untested. Trạng thái: sửa F1 ◐ #158 chờ anh merge.
 - **2026-12-14, F4 overview clipped (the user: "sửa luôn lỗi Groom overview bị cắt").** 149 (local_55ee9874,
   Sonnet): long status texts wrap / elide inside the panel, no horizontal scroll at 400 px. Trạng thái: sửa F4 ◐ 149.
+- **2026-12-14, F4 PR #159 (149), not merged.** Cause: stat cells wrapped only in the narrowest layout, so the Regions
+  reason forced Properties to 833 px in a 393 px pane (1247 in 589 at UI 1.5). Stat cells always wrap, a value over 24
+  characters takes a full row, long names break after _ . -. New test fails 8 / 8 without the fix; grooming pytest
+  2267; grabs t217_overview_clip, no horizontal scroll at 400 / 760 / 1100, UI 1 / 1.5. GUI untested. Touches `ui.py`
+  as 148 does: check conflicts at the second merge. Trạng thái: sửa F4 ◐ #159 chờ anh merge; F2 ◐ 148 chạy lại test.
