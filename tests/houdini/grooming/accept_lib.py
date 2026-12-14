@@ -31,13 +31,16 @@ class Checks:
 
     def add(self, item: str, passed, value=None, limit=None, evidence: str = "", note: str = "") -> bool:
         """`passed` None: a KNOWN, decided miss, reported with its numbers and counted neither as a pass nor as a
-        fail (listed under "known")."""
-        entry = {"item": item, "pass": None if passed is None else bool(passed), "value": value, "limit": limit,
+        fail (listed under "known"). "by_hand" / "not_here": a line this script does not check, kept as that word,
+        never logged as a PASS."""
+        unchecked = passed if isinstance(passed, str) and passed in ("by_hand", "not_here") else ""
+        entry = {"item": item, "pass": unchecked or (None if passed is None else bool(passed)), "value": value,
+                 "limit": limit,
                  "evidence": evidence or os.path.basename(self.path)}
         if note:
             entry["note"] = note
         self.items = [i for i in self.items if i["item"] != item] + [entry]
-        word = "KNOWN" if passed is None else "PASS" if passed else "FAIL"
+        word = unchecked.upper() or ("KNOWN" if passed is None else "PASS" if passed else "FAIL")
         self.log(word, item, json.dumps(value, default=str)[:300], "limit", limit, note)
         self.write()
         return bool(passed)

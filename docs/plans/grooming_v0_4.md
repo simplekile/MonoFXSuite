@@ -989,7 +989,7 @@ is an input to `rig.py`, chosen by W3's network half.
   copy reviewed as 60 frozen against v003). pytest `test_grooming_rig_adopt.py` (7), `test_grooming_bones_panel.py`
   (+3); grooming pytest 2269 passed. No GUI test.
 
-#### W8 F3: Modelled mesh frame cost (fix, 2026-12-14; branch `claude/grooming-modelled-mesh-speed`, sandbox `tests/t220_mm_speed/`)
+#### W8 report F3: Modelled mesh frame cost (fix, 2026-12-14; branch `claude/grooming-modelled-mesh-speed`, sandbox `tests/t220_mm_speed/`)
 
 - **The finding (W8 report F3, Medium-High; the user: "Fix all three").** sh025 with the 20 back locks on Modelled
   mesh cooked 1.66 s a frame (item 11 allows 1.1 s); item 11 timed the rig mesh alone and item 16 had no time row.
@@ -1007,6 +1007,50 @@ is an input to `rig.py`, chosen by W3's network half.
   units on 61 points; the rerun was byte-equal). accept_v04 `--only i11,i16` (sim-base = main a19f1178): every row
   PASS; i11 sh025 0.449 s / match 0.209, sh020 0.536 / 0.143; the new `i16_<shot>_frame_cook_modelled` (timed alone,
   frames 11-20) sh025 0.796 s, sh020 0.860 s. pytest grooming 2372 passed. No GUI test.
+
+#### W8 F3: grooming-check after Measure (fix, 2026-12-14; branch `claude/grooming-measure-check-fix`, sandbox `tests/t218_measure_check/`)
+
+- **The finding (W8 check 146, F3, Medium; the user: fix it).** Fresh Helen (defaults, fresh Detect), at rest, Measure
+  all 61 locks: grooming-check 2 / 34 failing -> 10 / 49 (reproduced on main a19f1178 to the digit).
+- **Causes and fixes** (notes in `tools/fx/grooming/CLAUDE.md`, "grooming-check after Measure"):
+  1. Real defect: `fx_section` lays a non-rail measured lock's points again and lost strand_smooth's root relax:
+     hair_back_03 / 11 turned 100-140 deg at u 0.025 on ~90 % of strands. New `fx_section_relax` (first fifth, at
+     corners over 40 deg only).
+  2. Real defect: round 1's path (no rails) read leaning end loops as width (hair_back_20 / 04 11.4 cm at 0.86, twins
+     on rails 5.6). `loop_record(cut_tip=False)`: the card's cut sections, round 1's tip, the tip never wider than the
+     nearest cut.
+  3. Check that does not fit measured locks (changed, for the user to confirm): Section's outline checks judged rail
+     locks, which Section does not lay out (`pack_lock`'s 4th number), by point index against the key: 2.8 radii
+     "outside". `qc_metrics._section_checks` leaves them out and says how many; the mesh checks still judge them.
+- **Fresh Helen, Measure all** (main a19f1178 -> this branch; unconverted groom byte-equal, sha e0e16c29):
+
+  | check | limit | before Measure | main, measured | fixed, measured |
+  |---|---|---|---|---|
+  | kink_p95_deg (and stack) | 64.1 (ref) | pass | 84.59 FAIL | 43.10 pass |
+  | lock_dmax_p95_worst_cm | 3.0 | pass | 4.75 FAIL | 1.51 pass |
+  | lock_kink_p95_worst_deg | 50 | pass | 116.8 FAIL | 64.0 FAIL (hair_base_08) |
+  | tip_end_wide_worst | 1.5 | pass | 2.39 FAIL | 1.08 pass |
+  | lock_turned_worst | 0.1 | 0.043 | 0.215 FAIL | 0.217 FAIL (hair_base_08) |
+  | lock_edge_reach_low | 0.9 | 0.985 | 0.864 FAIL | 0.864 FAIL (hair_bang_13) |
+  | section_outside_p95 | 0.05 | - | 2.82 FAIL | 0.0 pass (46 rail locks left out) |
+  | section_bare_over_even | 0.05 | - | 0.84 FAIL | 0.0 pass |
+  | uncovered | 0.1 | 0.1006 FAIL | 0.050 | 0.044 pass |
+  | density_off_worst | 0.15 | 11.9 FAIL | 13.0 FAIL | 13.0 FAIL |
+
+  10 / 49 -> 4 / 49. Left, with cause: hair_base_08 / 09 (kink 64 / 63, turned 0.217 at tenth 8): the card bends
+  ~30 deg a station at u 0.85-0.92 while it narrows 2.9 -> 0.8 cm, round 1's KNOWN "base_08 0 -> 134"; a blur of the
+  whole strand after Section took it to 49.5 but broke Section's outline checks (0.95 / 0.78): dropped, for the user.
+  hair_bang_13 edge reach 0.864 (non-rail fringe; the same on main). density_off fails before Measure too.
+- **helen_edited** (B2's edited scene, Measure all): 12 failing on main -> 8; none new; the 8 are main's or the saved
+  scene's (lock_outside 0.467 base_13, fill_d_high 1.93 bang_19: Measure on edited locks, equal on main).
+- **Goat** (`goat_try`, out of the done criteria since 2026-12-09): 28 -> 28 failing; kink p95 134 -> 108, maxseg
+  4.93 -> 3.89, section_outside 1.01 -> 0.023 (pass); one new fail, lock_uncovered_worst 0.34 -> 0.41 on hair_top_10 /
+  11 (kinks 103-128 deg on main already; the corner relax moves their roots).
+- **Centreline item 3** (converted against unconverted, p95 under 0.2 cm proposed): 55 / 61 over 0.2, median 0.99 cm,
+  worst hair_back_02 / 12 7.4 cm: the rail locks follow their card, not the old spine; unchanged by this fix.
+- **accept_v04 item 1 (eq)** is not touched: every change acts on measured locks only, and item 1's scenes hold none
+  (definition 4). accept_v03 `--only check`: 64 rows equal to W8's run on main (the 2 fails are main's).
+  Pytest grooming 2366 passed. No GUI test.
 
 #### W3 logic (085, 2026-12-07; the pure part, built early)
 
@@ -1738,11 +1782,11 @@ wave has turned them into steps), so item 4 runs as check4 above.
 1. **v0.3 scenes open the same.** Every scene in v0.3's `--eq-base` list (and the eq-base snapshot taken on v0.3's
    merge 630486b) opens with output 1, output 2 and the publish byte for byte (SHA-1), before any v0.4 action.
    Nothing measures, freezes or writes a rig on open.
-2. **Measured conversion.** After Measure on Helen: per lock, the stored width / depth at each station within 2 % of
+2. **Measured conversion** (moved to v0.3.x: section 1; not in v0.4's gate). After Measure on Helen: per lock, the stored width / depth at each station within 2 % of
    the card's measured section (same `measure_samples`); with input 1 unwired, output 1 byte-equal to wired; hair
    outside its made mesh by over 2 mm past the root fan no worse than today's oval (median 0.18 %, worst 3.3 %, 11
    locks over 1 %); grooming-check passes today's limits unchanged on the converted groom.
-3. **Conversion keeps the look.** Converted against unconverted, per lock: strand root-to-tip centreline p95
+3. **Conversion keeps the look** (moved to v0.3.x with item 2). Converted against unconverted, per lock: strand root-to-tip centreline p95
    distance under 0.2 cm (proposed; W1 measures it before the limit is written, the lead brings it to the user if
    the converted groom cannot meet it).
 4. **Topology stays.** The rig mesh's point count, point order (hash of (lock_id, ring, side) per point) and `groom_id`
@@ -1795,7 +1839,12 @@ FAIL until t79's statistic is traced. The limit is not loosened.
 Files: `tests/houdini/grooming/accept_v04.py` (judging + run, importable without Houdini), `accept_v04_eq.py` (one
 scene in its own process), `tests/test_grooming_accept_v04.py`, `tests/test_grooming_check_shot.py`; shot metrics in
 `.claude/skills/grooming-check/scripts/qc_metrics.py` (`SHOT_LIMITS`, skill section 1b). Sandbox
-`tests/t138_w7/run_accept.sh <new out folder> [--only i1]` (eq-base `t119_w2b/det_base_ffeb23c`, scenes `work_v03`).
+`tests/t138_w7/run_accept.sh <new out folder> [--only i1]` (eq-base `t119_w2b/det_base_ffeb23c`, scenes `work_v03`;
+the reference is now `det_base_fe09afe3`).
+
+**Verdict rule (the user's ask after W8, 2026-12-14; replaces the `not_here` rows below).** Item 4 has its own step
+(`accept_v04_topology.py`). What no step measures is a BY_HAND row, never logged as PASS; `v04_accepted` is true for a
+whole run with no script FAIL, and accept.json's `verdict` lists the BY_HAND rows beside it. Items 2 and 3 are v0.3.x's.
 
 - Item 1: v0.3's `--eq-base` scene list (4 shot variants; 7 Helen scenes, 10 base runs and 2 of this build each).
   Held: output 1 (v0.3's digest), output 2 (every attribute and the topology), both publish USDs' content (every

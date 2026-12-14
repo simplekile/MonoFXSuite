@@ -171,6 +171,8 @@ try:
     save()
 
     # ---- save and reopen (soloed when saved: the solo must not come back) ----
+    # what was saved is what comes back: read after the publishes, which write the hair rig record into groom_data
+    stack_d, stack_g = data_text(), groom_digest()
     gfx.effects_solo(node, [kink])
     hou.hipFile.save(HIP)
     R["saved_solo"] = list(gfx.effects_solo_ids(node))

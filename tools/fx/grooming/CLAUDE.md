@@ -2213,7 +2213,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   importers guess bone lengths: the import step puts each tail on the next joint. Roll: first joint's Z outward,
   later joints keep the previous side (a per-joint outward test flipped Z 24 times on Helen).
 - v0.4 acceptance (W7, `tests/houdini/grooming/accept_v04.py`; plan section 7 "W7 scaffold"): a wave adds its step to
-  `Run` and takes its rows out of `NOT_HERE`; the limits there and in `qc_metrics.SHOT_LIMITS` are the plan's and are
+  `Run` and takes its rows out of `BY_HAND` (rows no step measures: never logged as PASS, listed in `verdict`
+  beside `v04_accepted`, which counts script checks only); the limits there and in `qc_metrics.SHOT_LIMITS` are the plan's and are
   held equal by `tests/test_grooming_accept_v04.py`. The module must import without `hou`. Shot metrics (grooming-check
   section 1b) grade every pair of frames and every strand; "nothing measured" fails.
 - **A crumb of the hair mesh is not a lock** (v0.3 patch, 2026-12-07, t139). Skin no root oval covers goes to the hair
@@ -2296,7 +2297,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
 - v0.4 W4b, Blender side of the hair rig (`monofx_pipeline_blender/hair_rig_import*.py`, `anim_usd_cache_groom_id.py`;
   plan block "W4b Blender import"): Import MONO hair rig reads the grooming publish's `*_grooming_rig.fbx` (or the
   fixed UsdSkel), `c_hair_root.x` follows the head by a Child Of constraint, re-import keeps keys and the rigger's
-  bones, gone bones go only by "Remove Gone Chains". Blender 5.2's FBX import with `use_anim=False` leaves control
+  bones, gone bones go only by "Remove Gone Chains". With the same topology (point count, faces) a re-import updates the
+  mesh in place, so the rigger's weights, groups and attributes stay; the publish's weights are taken only while the
+  digest in `monofx_hair_weights` (the publish's groups as imported) still matches. Painted (or an older import without
+  the digest): kept, and moved to the new names after Rename bones (`rig_map.json` `locks[].renames`). A changed
+  topology replaces the data and names what could not be kept. Blender 5.2's FBX import with `use_anim=False` leaves control
   bones turned: keep `use_anim` on. The anim cache writes a mesh's `groom_id` map as `primvars:groom_id` (vertex,
   default time), never `st`; points whose corners disagree get (-1, -1). Check: `blender -b`
   `tests/blender/accept_hair_rig_import.py`.
@@ -2335,7 +2340,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   view state (`adapter.set_bones_overlay`, drawn again in `refresh` while on). Publish runs `bones_gate` AFTER its own
   risk warning: the strip's Publish fires the same `publish`, and the gate passes while the strip shows the same
   `review_key`; resetting `_publish_armed` before the gate made the risk warning come back on every strip click.
-  Show uses the tree filter's word `bones` (`FILTER_WORDS`). Rename bones arms on the first call with the same lock
+  Show uses the tree filter's word `bones` (`FILTER_WORDS`). Only locks whose bones would change arm Rename bones
+  (`adapter.rename_check`, a dry run by `rig.rename_plan`: "rename" / "cancel" = named back, a waiting rename dropped /
+  "same" = nothing to do): with none, one calm line; only "cancel" runs without a warning. The Side note keeps the
+  published side ("at vNNN") apart from a pending one ("from the next publish"). Rename bones arms on the first call with the same lock
   ids, runs on the second; Esc cancels both the warning and the strip first.
 - A lock's side (P8, the user's pick 2026-12-14 "Tip 6 cm + A"; `rig.auto_side`, `side.py`, sandbox
   `tests/t211_p8_side/`): Auto = the lock's TIP x against the rest scalp's centre plane (bounding-box centre), centre
@@ -2648,6 +2656,16 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     `owner_div`, Root spread -1 "no limit"). A scene split by an older rule opens with regions out of date
     (`mark_old_regions`) and Update regions splits it by today's rule. Stacked prims get `owner_div` [1, 1, ...] (each
     owner keeps its full density; `ROOT_AREA_STACKED_DIVIDE` divides by the count).
+  - A drawn lock on such a scene still gets skin and hair at once (W8 F5, 2026-12-14). Before, `update_regions`
+    left the split alone while the message named donors from the footprint: 0 faces, 0 strands. Now
+    `_edit_old_split` writes it: the lock becomes a CO-OWNER of its footprint points (`footprint_owners`), nothing
+    else is split. Why co-owner and not taking the skin: nobody loses a face; `owner_div` keeps each old owner's
+    divisor and gives the new lock 1, so every other lock's strands are byte-equal; and Delete just removes the id
+    (the split comes back as it was, with no record of who had what). Taking the skin would have left that
+    footprint bare on Delete. The message says "shares skin with", not "skin from". The rest of the split stays by
+    the old rule, regions stay out of date, and Update regions splits the lock by today's rule. A root moved
+    meanwhile leaves its skin where it was, as for every lock of such a scene. Helen edited (t220): 4 faces, 122
+    strands, donors 1,026 / 2,779 / 2,585 as before.
   - Migration (`model.migrate`, SCHEMA 14): one step for any older file: renames settings (`thick_*` -> `depth_*`,
     `spread_cm` -> `root_spread_cm`, `territory_take` -> `exclusive`) and lock fields (`thick_cm`, `thicks`), drops
     Influence / Max reach / Influence mode, a Root spread below 0, the bake flag and Influence / Territory layers.
@@ -3897,3 +3915,23 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   holds strand counts to `STRANDS_PER_LOCK_MAX` / `STRANDS_PER_GROOM_MAX` (`held_factors` in `cook_lock_keys`, via
   the lock's strand factor; `LockInfo.held`), because a valid density on a large area is still millions of strands.
   `cook_lock_keys` is not covered by pytest: check a change there in hython.
+- grooming-check after Measure (W8 finding F3, t218, 2026-12-14; plan block "W8 F3"; sandbox `tests/t218_measure_check/`):
+  fresh Helen went 2 / 34 failing -> 10 / 49 after Measure all. Three causes in the tool, one in the check:
+  - Non-rail measured locks (Loop without rails, `rail_turn` refused them; 15 on Helen) are laid out again by
+    `fx_section`, which drops strand_smooth's root relax: where the card's root end lies behind the skin roots
+    (hair_back_03 / 11, spine 1.7 cm up the card) 90 % of strands turned 100-140 deg at u 0.025. `fx_section_relax`
+    (prim wrangle after `fx_section`) relaxes the first fifth again as strand_smooth does, ONLY at corners over 40 deg:
+    relaxed everywhere it pulled the Goat's hair_top_10 / 11 off their cards (first tenth outside 0.08 -> 0.35).
+  - Round 1's path (no rails) took no card cuts: leaning loops at a slanted end read the slant as width (hair_back_20 /
+    back_04 11.4 cm at 0.86, their twins on rails 5.6): dmax 4.75, tip_end_wide 2.39, section outside. Now
+    `loop_record(cut_tip=False)` keeps round 1's tip but takes the cut sections, and the tip station is never wider
+    than the nearest cut (a cut to 2.8 cm then a tip of 5.9 bent 162 strands at 0.98). A tip gather in `fx_section`
+    was tried and dropped: it changed nothing on Helen beyond the cuts and thinned the Goat's blunt tubes.
+  - The check: Section's outline checks judged rail locks (Section leaves them while every key is the measured card,
+    `pack_lock`'s 4th number) against the key at the spine's u by point index: 2.8 radii outside on hair_back_08.
+    `_section_checks` leaves those locks out and says how many (the lead / the user to confirm; the mesh checks still
+    hold them).
+  - Left, with cause: hair_base_08 / 09 kink 64 / 63 deg and turned 0.217 at tenth 8: their card bends ~30 deg a
+    station at u 0.85-0.92 while it narrows 2.9 -> 0.8 cm (the KNOWN "base_08 0 -> 134" of round 1); a light blur of
+    the whole strand after Section brought it to 49.5 but broke Section's outline checks (0.95 / 0.78), dropped.
+    hair_bang_13 edge reach 0.864 (non-rail fringe; main the same). density_off 13.0 fails before Measure too (11.9).

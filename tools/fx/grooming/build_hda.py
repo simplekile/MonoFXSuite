@@ -42,6 +42,7 @@ Only `hou`; no Houdini GUI needed. Indie licence -> .hdalc.
 from __future__ import annotations
 
 import glob
+import math
 import os
 import sys
 
@@ -3421,6 +3422,38 @@ vector Pt = targ[1] + (root - targ[0]) * (1 - smooth(0, ub, us));
     .replace("@RF0@", repr(float(config.BLUE_ROOT_FADE[0]))).replace("@RF1@", repr(float(config.BLUE_ROOT_FADE[1])))
 
 
+VEX_FX_SECTION_RELAX = r"""// t218: the root zone of a measured lock's strand relaxed again after Section, as strand_smooth relaxes every
+// other mesh lock's (the first fifth, root held, fading weight, the same passes). Section lays each point again from
+// its key, and where the card's root end lies behind the roots on the skin (Helen hair_back_03 / back_11: the spine
+// starts 1.7 cm up the card) the strand went back to it and turned: corners of 100-140 deg at u 0.025 on 90 % of
+// their strands. A rail lock (Section leaves it) and any other lock are not touched.
+int pr = @primnum;
+if (prim(0, "fx_sw", pr) <= 0) return;
+if (!prim(1, "measured", 0) || prim(1, "drawn", 0)) return;
+float fsr[] = prim(1, "fx_sec", 0);
+if (len(fsr) > 3 && fsr[3] > 0) return;
+int pts[] = primpoints(0, pr);
+int n = len(pts), it = chi("../strand_smooth");
+if (n < 4 || it <= 0) return;
+vector P[]; resize(P, n);
+for (int i = 0; i < n; i++) P[i] = point(0, "P", pts[i]);
+int nr = max(4, int(ceil(n * 0.2)));
+for (int k = 0; k < it * 2; k++) {
+    vector Q[] = P;
+    for (int i = 1; i < min(nr, n - 1); i++) {
+        // only at a corner: a strand already along its card stays on it (the Goat's hair_top_10 / 11: relaxed
+        // everywhere, their first tenth left the card, outside 0.08 -> 0.35)
+        vector d0 = P[i] - P[i - 1], d1 = P[i + 1] - P[i];
+        if (dot(normalize(d0), normalize(d1)) > @CORNER_COS@) continue;
+        float wgt = 0.5 * (1 - smooth(0, 1, float(i) / nr));
+        Q[i] = lerp(P[i], (P[i - 1] + P[i + 1]) * 0.5, wgt);
+    }
+    P = Q;
+}
+for (int i = 1; i < min(nr, n - 1); i++) setpointattrib(0, "P", pts[i], P[i]);
+""".replace("@CORNER_COS@", repr(math.cos(math.radians(40.0))))
+
+
 VEX_HAIR_OUT = """// contract attributes on the strands. Clumped per lock, so hairclump's clump numbers restart in
 // every lock: clump_id = lock_id x CLUMP_ID_STRIDE + its clump, unique in the groom
 i@clump_id = i@lock_id * %d + i@clumpid;
@@ -4662,6 +4695,7 @@ def _fx_pass(sub, prefix: str, fb, cur, cut, skin, begin):
     # 1 Section shape (S4): polar ranks and weight per strand, then each point to its place in the shape
     rank = w("fx_section_rank", VEX_FX_SECTION_RANK, DETAIL, [fb, cur, cut, begin])
     sec = w("fx_section", VEX_FX_SECTION, POINT, [rank, begin, cur])
+    sec = w("fx_section_relax", VEX_FX_SECTION_RELAX, PRIM, [sec, begin, cur])   # t218: the root zone again
     sec_out = nd("attribdelete", "fx_section_clean", [sec], primdel="sec_rho sec_rho0 sec_th fx_sw fx_len")
     # 2 Clump: per strand blend, then hairclump per level (2 and 3 only when the effect has them)
     blend = w("fx_clump_blend", VEX_FX_CLUMP, PRIM, [fb, cur, cut])

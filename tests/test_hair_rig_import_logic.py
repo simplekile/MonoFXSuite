@@ -149,3 +149,31 @@ def test_no_rig_file_outside_an_asset_or_before_a_publish(tmp_path):
 def test_rig_map_sits_in_the_publish_versions_tool_folder():
     rig = Path("p/04_grooming/publish/v002/char_A_grooming_rig.fbx")
     assert L.rig_map_path(rig) == Path("p/04_grooming/publish/v002/_grooming/rig_map.json")
+
+
+def test_renamed_bones_map_every_old_name_to_the_one_now():
+    text = json.dumps({"schema": 1, "locks": [
+        {"renames": [["hair_a.l", "hair_tail.l", "v002"], ["hair_tail.l", "hair_tail.r", "v003"]],
+         "names": {"controls": ["c_hair_tail_01.r"], "deform": ["hair_tail_01.r"], "end": "hair_tail_end.r"}},
+        {"renames": [], "names": {"controls": ["c_hair_b_01.l"], "deform": ["hair_b_01.l"]}}]})
+    assert L.renamed_bones(text) == {
+        "hair_a_01.l": "hair_tail_01.r", "c_hair_a_01.l": "c_hair_tail_01.r",
+        "hair_tail_01.l": "hair_tail_01.r", "c_hair_tail_01.l": "c_hair_tail_01.r"}
+    assert L.renamed_bones(json.dumps({"schema": 1, "chains": []})) == {}
+    with pytest.raises(ValueError):
+        L.renamed_bones("not json")
+
+
+def test_renamed_back_is_not_renamed():
+    text = json.dumps({"locks": [{"renames": [["hair_a.l", "hair_a.r", "v002"], ["hair_a.r", "hair_a.l", "v003"]],
+                                  "names": {"controls": [], "deform": ["hair_a_01.l"]}}]})
+    assert L.renamed_bones(text) == {"hair_a_01.r": "hair_a_01.l"}
+
+
+def test_weights_digest_sees_painting_and_not_the_riggers_own_groups():
+    bones = {"hair_a_01.l", "hair_a_02.l"}
+    base = [{"hair_a_01.l": 1.0}, {"hair_a_01.l": 0.5, "hair_a_02.l": 0.5}]
+    digest = L.weights_digest(base, bones)
+    assert L.weights_digest([dict(reversed(list(w.items()))) for w in base], bones) == digest
+    assert L.weights_digest([dict(base[0], mask=0.3), base[1]], bones) == digest   # an own group
+    assert L.weights_digest([base[0], {"hair_a_01.l": 0.6, "hair_a_02.l": 0.4}], bones) != digest

@@ -18,6 +18,7 @@ import re
 import sys
 from pathlib import Path
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
@@ -381,13 +382,157 @@ left = [b.name for b in arm.data.bones if DROPPED_BASE in b.name or GONE_BASE in
 check("v002: Remove gone chains removes them and only them", not left and removed == 24
       and f"c_{MOVED_BASE}_01.l" in arm.data.bones, (removed, left))
 
+# ---- 3b. the rigger's painted weights over a re-import (W8 L3) ------------------------------------
+V_WEIGHTS = FIXTURES / "v003/char_T_grooming_rig.fbx"   # v001 with one point's weights changed by the publish
+V_RENAMED = FIXTURES / "v004/char_T_grooming_rig.fbx"   # v001 after "Rename bones" on MOVED_BASE
+V_POINTS = FIXTURES / "v005/char_T_grooming_rig.fbx"    # v001 with one point less
+TAIL_BASE, POINT = "hair_tail_05", 40
+
+
+def group_of(obj, point: int) -> str:
+    return max(weights_of(obj)[point].items(), key=lambda kv: kv[1])[0]
+
+
+def paint(obj, point: int) -> dict:
+    """Half of the point's weight to another chain's bone, as a rigger would; the point's weights after."""
+    main = group_of(obj, point)
+    other = next(g.name for g in obj.vertex_groups if g.name != main and MOVED_BASE not in g.name)
+    weight = weights_of(obj)[point][main]
+    obj.vertex_groups[main].add([point], weight * 0.5, "REPLACE")
+    obj.vertex_groups[other].add([point], weight * 0.5, "REPLACE")
+    return weights_of(obj)[point]
+
+
+def near(a: dict, b: dict) -> bool:
+    return max(abs(a.get(k, 0.0) - b.get(k, 0.0)) for k in set(a) | set(b)) <= WEIGHT_LIMIT
+
+
+arm, mesh = raw_import()
+add_uvs(mesh)
+changed = paint(mesh, POINT)
+export_fbx(V_WEIGHTS)
+
+arm, mesh = raw_import()
+add_uvs(mesh)
+renamed_from = sorted(b.name for b in arm.data.bones if MOVED_BASE in b.name and not is_end(b.name))
+for bone_name in [b.name for b in arm.data.bones if MOVED_BASE in b.name]:
+    arm.data.bones[bone_name].name = bone_name.replace(MOVED_BASE, TAIL_BASE)  # groups follow
+moved_point = next(i for i, w in enumerate(weights_of(mesh)) if any(TAIL_BASE in k for k in w))
+export_fbx(V_RENAMED)
+(V_RENAMED.parent / "_grooming").mkdir(exist_ok=True)
+side = renamed_from[0].rpartition(".")[2]
+controls = [f"c_{TAIL_BASE}_{i:02d}.{side}" for i in range(1, 7)]
+(V_RENAMED.parent / "_grooming/rig_map.json").write_text(json.dumps({"schema": 1, "chains": [], "locks": [{
+    "renames": [[f"{MOVED_BASE}.{side}", f"{TAIL_BASE}.{side}", "v004"]],
+    "names": {"controls": controls, "deform": [n[2:] for n in controls]}}]}), encoding="utf-8", newline="\n")
+
+arm, mesh = raw_import()
+add_uvs(mesh)
+bm = bmesh.new()
+bm.from_mesh(mesh.data)
+bm.verts.ensure_lookup_table()
+bmesh.ops.delete(bm, geom=[bm.verts[-1]], context="VERTS")
+bm.to_mesh(mesh.data)
+bm.free()
+export_fbx(V_POINTS)
+
+
+def add_own_data(obj) -> None:
+    obj.vertex_groups.new(name="rigger_mask").add([0, 1, 2], 0.7, "REPLACE")
+    attr = obj.data.attributes.new("rigger_note", "FLOAT", "POINT")
+    attr.data[3].value = 4.5
+
+
+def own_data_kept(obj) -> bool:
+    w = weights_of(obj)
+    attr = obj.data.attributes.get("rigger_note")
+    return abs(w[1].get("rigger_mask", 0.0) - 0.7) < 1e-4 and attr is not None and attr.data[3].value == 4.5
+
+
+# painted, saved, reopened, then the newer publish
+fresh()
+res = import_file(V1)
+mesh = hair_mesh()
+painted = paint(mesh, POINT)
+add_own_data(mesh)
+all_before = weights_of(mesh)
+rest = world_points(mesh)
+blend = OUT / "painted_v001.blend"
+bpy.ops.wm.save_as_mainfile(filepath=str(blend))
+bpy.ops.wm.open_mainfile(filepath=str(blend))
+res = import_file(V2)
+mesh = hair_mesh()
+after = weights_of(mesh)
+NUMBERS["painted point"] = {"painted": painted, "after": after[POINT], "lines": res.lines}
+check("painted: the painted point keeps its weights", res.ok and near(painted, after[POINT]), (painted, after[POINT]))
+check("painted: every other weight too", all(near(a, b) for a, b in zip(all_before, after)))
+check("painted: the mesh still took the new points", worst_cm(world_points(mesh), rest) > 1.0,
+      f"{worst_cm(world_points(mesh), rest):.2f} cm")
+check("painted: the rigger's own group and attribute stay", own_data_kept(mesh))
+check("painted: the report says the weights are kept",
+      any("its weights are kept (you painted them)" in s for s in res.lines), res.lines)
+res = import_file(V2)
+check("painted: kept again on the next re-import", near(painted, weights_of(hair_mesh())[POINT]), res.lines)
+
+# not painted: the publish's own weights arrive, the rigger's group stays
+fresh()
+import_file(V1)
+add_own_data(hair_mesh())
+res = import_file(V_WEIGHTS)
+got = weights_of(hair_mesh())[POINT]
+got.pop("rigger_mask", None)
+check("not painted: takes the publish's new weights", res.ok and near(got, changed), (got, changed))
+check("not painted: own group and attribute stay", own_data_kept(hair_mesh()))
+check("not painted: nothing to report about weights", not any("weights" in s for s in res.lines), res.lines)
+res = import_file(V1)
+check("not painted: and follows the next publish too", not near(weights_of(hair_mesh())[POINT], changed), res.lines)
+
+# an import from an older add-on (no digest): kept, and said
+fresh()
+import_file(V1)
+mesh = hair_mesh()
+del mesh["monofx_hair_weights"]
+painted = paint(mesh, POINT)
+res = import_file(V2)
+check("older import: weights kept", near(painted, weights_of(hair_mesh())[POINT]), res.lines)
+check("older import: the report says why", any("older add-on" in s for s in res.lines), res.lines)
+
+# painted, then the publish renamed the bones: the painted weights follow the new names
+fresh()
+import_file(V1)
+mesh = hair_mesh()
+painted = paint(mesh, moved_point)
+res = import_file(V_RENAMED)
+mesh = hair_mesh()
+want = {k.replace(MOVED_BASE, TAIL_BASE): v for k, v in painted.items()}
+check("renamed: painted weights under the new names", res.ok and near(want, weights_of(mesh)[moved_point]),
+      (want, weights_of(mesh)[moved_point], res.lines))
+check("renamed: no group of an old name left", not any(MOVED_BASE in g.name for g in mesh.vertex_groups))
+check("renamed: the report says so", any("moved to the renamed bones" in s for s in res.lines), res.lines)
+
+# the publish changed its points: said, with what could not be kept
+fresh()
+import_file(V1)
+mesh = hair_mesh()
+paint(mesh, POINT)
+add_own_data(mesh)
+res = import_file(V_POINTS)
+text = "\n".join(res.lines)
+check("points changed: replaced, and the report names what was lost",
+      res.ok and len(hair_mesh().data.vertices) == points_before - 1 and "could not be kept" in text
+      and "painted weights" in text and "rigger_mask" in text and "rigger_note" in text, res.lines)
+fresh()
+import_file(V1)
+res = import_file(V_POINTS)
+check("points changed, nothing of the rigger's: no such line", not any("could not be kept" in s for s in res.lines),
+      res.lines)
+
+
 # a mesh the rigger edited is left alone
 fresh()
 res = import_file(V1)
 mesh = hair_mesh()
 bpy.context.view_layer.objects.active = mesh
-import bmesh  # noqa: E402
-
 bm = bmesh.new()
 bm.from_mesh(mesh.data)
 bm.verts.ensure_lookup_table()

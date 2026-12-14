@@ -445,6 +445,21 @@ def test_rename_bones_refuses_when_there_is_nothing_to_rename():
         rig.rename_bones(v1, [], lock(1, "hair_a"), centre_x=0.0, unit_cm=UNIT)
 
 
+def test_rename_plan_sorts_the_locks_by_what_happens_to_them():
+    """W8 L2: the panel warns only for locks whose names change."""
+    v1, _ = publish(None, [lock(1, "hair_a"), lock(2, "hair_b"), lock(3, "hair_c")])
+    now = [lock(1, "hair_a"), lock(2, "hair_tail"), lock(3, "hair_c"), lock(9, "hair_new")]
+    pending, what = rig.rename_plan(v1, [], now, centre_x=0.0, unit_cm=UNIT)
+    assert what == {"rename": [2], "cancel": [], "same": [1, 3, 9]}
+    assert [(p.lock_id, p.name) for p in pending] == [(2, "hair_tail")]
+    # asked again while it waits: nothing more to do
+    again, what = rig.rename_plan(v1, pending, [now[1]], centre_x=0.0, unit_cm=UNIT)
+    assert what == {"rename": [], "cancel": [], "same": [2]} and again == pending
+    # named back: the waiting rename is dropped
+    back, what = rig.rename_plan(v1, pending, [lock(2, "hair_b")], centre_x=0.0, unit_cm=UNIT)
+    assert what == {"rename": [], "cancel": [2], "same": []} and back == []
+
+
 def test_a_second_rename_replaces_the_pending_one_and_names_back_drop_it():
     v1, _ = publish(None, [lock(1, "hair_a")])
     p = rig.rename_bones(v1, [], lock(1, "hair_b"), centre_x=0.0, unit_cm=UNIT)
