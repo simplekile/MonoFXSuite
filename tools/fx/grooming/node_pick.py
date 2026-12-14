@@ -3,9 +3,12 @@
 With several MONO Grooming nodes in a scene the panel used to stay on the node it opened on: only the shelf tool
 re-targeted it, and only a floating window (a docked Python Panel never changed node). Now:
   - the node menu lists every MONO Grooming node in the scene; a pick switches the panel to it (`set_node`, which
-    ends Paint / Edit points / Draw lock of the old node first) and Show in Network Editor selects and frames it;
+    ends Paint / Edit points / Draw lock of the old node first) and makes it Houdini's selected node, so panel and
+    selection agree; Show in Network Editor selects and frames it;
   - Follows selection (a view pref of the panel, `grooming_prefs.json`): while on, a MONO Grooming node selected in
-    the Network Editor becomes the panel's node. Selecting anything else changes nothing. It never switches while a
+    the Network Editor becomes the panel's node. Only a CHANGE of the selection counts: every `set_node` (a pick, the
+    shelf tool, opening the panel) remembers the selection as it is, so what was already selected never takes the
+    panel back; turning the toggle on forgets it. Selecting anything else changes nothing. It never switches while a
     mouse button is held (a drag), a slider is dragged, a change is cooking, or a tool runs on the node (Paint, Edit
     points, Draw lock): the message line says to end the tool once, and the switch happens at the next poll after.
 Both are view state: no undo step, nothing is written to any node. The read is `adapter.selected_groom_nodes()`
@@ -34,11 +37,12 @@ def split_path(path: str) -> tuple[str, str]:
     return name or path, network or "/"
 
 
-def follow_target(current: str, selected: list[str]) -> str | None:
+def follow_target(current: str, selected: list[str], seen: list[str] | None = None) -> str | None:
     """The MONO Grooming node the panel should follow, from those selected (in selection order), or None to stay.
     The current node among the selection keeps the panel where it is (no jumping between two selected grooms);
-    otherwise the one selected last."""
-    if not selected or current in selected:
+    otherwise the one selected last. `seen` is the selection the panel already answered (None: none yet): the same
+    one again is no new choice, unless the panel has no node."""
+    if not selected or current in selected or (current and selected == seen):
         return None
     return selected[-1]
 
@@ -67,6 +71,7 @@ class NodePickMixin:
     """The controller's part: `node_menu`, `pick_node`, `show_in_network`, `set_follow`, `poll_follow`."""
 
     follow = False
+    _follow_seen: list | None = None       # the selection already answered (paths); None: none yet
     _follow_refused: tuple | None = None   # (target, reason) said once on the message line
 
     # -- the menu --------------------------------------------------------
@@ -93,15 +98,49 @@ class NodePickMixin:
                 return node
         return None
 
+    def _selection(self) -> list | None:
+        """Houdini's selected MONO Grooming nodes, None when they cannot be read."""
+        read = getattr(self.adapter, "selected_groom_nodes", None)
+        if read is None:
+            return None
+        try:
+            return list(read())
+        except Exception:
+            return None
+
+    def remember_selection(self) -> None:
+        """The selection as it is now is answered: Follows selection acts on the next change only (`set_node`)."""
+        selected = self._selection()
+        if selected is not None:
+            self._follow_seen = [p for p in (_path(n) for n in selected) if p]
+
+    def _select(self, node: Any) -> None:
+        """Make the picked node Houdini's selected node (view only: no undo step)."""
+        call = getattr(self.adapter, "select_node", None)
+        if call is None:
+            return
+        try:
+            call(node)
+        except Exception as e:
+            self.view.set_message(f"Could not select the node: {e}", error=True)
+            return
+        self.remember_selection()
+
     def pick_node(self, path: str) -> bool:
-        """The node menu's pick: the panel edits that node (a tool on the old node ends, as `set_node` does)."""
-        if not path or path == self._current_path():
+        """The node menu's pick: the panel edits that node (a tool on the old node ends, as `set_node` does) and
+        Houdini selects it."""
+        if not path:
+            return False
+        if path == self._current_path():
+            if self.node_alive():
+                self._select(self.node)
             return False
         node = self._node_at(path)
         if node is None:
             self.view.set_message(f"{path} is no longer in the scene", error=True)
             return False
         self._switch_to(node, why="")
+        self._select(node)    # after the switch: the old node's tool has ended
         return True
 
     def _switch_to(self, node: Any, why: str) -> None:
@@ -134,6 +173,7 @@ class NodePickMixin:
     def set_follow(self, on: bool) -> None:
         """The view's toggle (it saves the pref); turning it on follows the current selection at the next poll."""
         self.follow = bool(on)
+        self._follow_seen = None
         self._follow_refused = None
 
     def _held(self) -> bool:
@@ -154,18 +194,15 @@ class NodePickMixin:
         """Follows selection, from the poll: True when the panel switched node (the poll then has nothing left)."""
         if not self.follow:
             return False
-        read = getattr(self.adapter, "selected_groom_nodes", None)
-        if read is None:
-            return False
-        try:
-            selected = list(read())
-        except Exception:
+        selected = self._selection()
+        if selected is None:
             return False
         paths = [_path(n) for n in selected]
+        named = [p for p in paths if p]
         current = self._current_path() if self.node_alive() else ""
-        target = follow_target(current, [p for p in paths if p])
+        target = follow_target(current, named, self._follow_seen)
         if target is None:
-            self._follow_refused = None
+            self._follow_seen, self._follow_refused = named, None
             return False
         tool = getattr(self, "tool_now", lambda: "select")() if self.node is not None else "select"
         reason, say = switch_blocked(tool, getattr(self, "_drag_origin", None) is not None, self._held(),

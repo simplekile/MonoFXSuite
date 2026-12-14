@@ -30,6 +30,11 @@ class SceneAdapter(FakeAdapter):
         self.node = self.nodes[0]
         self.picked: list = []
         self.shown: list = []
+        self.selected_calls: list = []
+
+    def select_node(self, node) -> None:
+        self.selected_calls.append(node.path())
+        self.picked = [node]
 
     def find_nodes(self):
         return [n for n in self.nodes if not n.dead]
@@ -71,6 +76,14 @@ def test_follow_target_takes_the_node_selected_last() -> None:
     assert NP.follow_target("/a", ["/b"]) == "/b"
     assert NP.follow_target("/a", ["/b", "/c"]) == "/c"
     assert NP.follow_target("", ["/b"]) == "/b"              # no node open: the selection opens one
+
+
+def test_follow_target_reacts_only_to_a_change_of_the_selection() -> None:
+    assert NP.follow_target("/a", ["/b"], ["/b"]) is None    # already there when last looked: not a new choice
+    assert NP.follow_target("/a", ["/b"], []) == "/b"
+    assert NP.follow_target("/a", ["/b"], ["/c"]) == "/b"
+    assert NP.follow_target("/a", ["/b"], None) == "/b"      # nothing seen yet (the toggle just went on)
+    assert NP.follow_target("", ["/b"], ["/b"]) == "/b"      # no node open: the selection opens one
 
 
 def test_switch_blocked_waits_silently_for_a_drag_or_a_cook_and_tells_about_a_tool() -> None:
@@ -234,6 +247,101 @@ def test_create_panel_binds_the_node_menu_events() -> None:
     assert "follow_selection" in src
 
 
+def test_pick_is_not_undone_by_the_selection_already_there(env) -> None:
+    """The user's report: the copy selected, the original picked in the menu, the panel jumped back."""
+    adapter, view, c = env
+    c.set_follow(True)
+    adapter.picked = [adapter.nodes[1]]
+    c.poll()
+    assert c.pick_node("/obj/char_Helen/groom_hair")
+    assert adapter.selected_calls == ["/obj/char_Helen/groom_hair"]   # panel and Houdini's selection agree
+    c.poll()
+    assert c.node is adapter.nodes[0]
+    assert adapter.writes == []
+
+
+def test_pick_holds_when_the_adapter_cannot_select(env) -> None:
+    adapter, view, c = env
+    c.set_follow(True)
+    adapter.picked = [adapter.nodes[1]]
+    c.poll()
+    adapter.select_node = None
+    assert c.pick_node("/obj/char_Helen/groom_hair")
+    c.poll()
+    assert c.node is adapter.nodes[0]
+
+
+def test_pick_of_the_open_node_selects_it_too(env) -> None:
+    adapter, view, c = env
+    assert not c.pick_node("/obj/char_Helen/groom_hair")
+    assert adapter.selected_calls == ["/obj/char_Helen/groom_hair"]
+
+
+def test_a_node_opened_by_the_shelf_or_the_panel_is_not_undone_by_an_old_selection(env) -> None:
+    adapter, view, c = env
+    adapter.picked = [adapter.nodes[1]]
+    c.set_follow(True)          # create_panel: the pref, then the node
+    c.set_node(adapter.node)
+    c.poll()
+    assert c.node is adapter.nodes[0]
+    c.set_node(adapter.nodes[2])    # the shelf tool
+    c.poll()
+    assert c.node is adapter.nodes[2]
+
+
+def test_follow_takes_a_selection_again_once_it_changed(env) -> None:
+    adapter, view, c = env
+    c.set_follow(True)
+    adapter.picked = [adapter.nodes[1]]
+    c.set_node(adapter.node)
+    adapter.picked = []
+    c.poll()
+    adapter.picked = [adapter.nodes[1]]      # clicked away and back
+    c.poll()
+    assert c.node is adapter.nodes[1]
+
+
+def test_the_toggle_turned_on_opens_what_is_selected(env) -> None:
+    adapter, view, c = env
+    adapter.picked = [adapter.nodes[1]]
+    c.poll()
+    c.set_follow(True)
+    c.poll()
+    assert c.node is adapter.nodes[1]
+
+
+def test_the_adapter_selects_alone_without_an_undo_step(monkeypatch) -> None:
+    from contextlib import contextmanager
+    from apps.houdini import grooming_adapter as A
+
+    calls: list = []
+
+    @contextmanager
+    def disabler():
+        calls.append("undo off")
+        yield
+        calls.append("undo on")
+
+    class Hou:
+        class undos:
+            pass
+
+    Hou.undos.disabler = staticmethod(disabler)
+
+    class N:
+        def setSelected(self, on, clear_all_selected=False):
+            calls.append(("selected", on, clear_all_selected))
+
+        def setCurrent(self, on, clear_all_selected=False):
+            calls.append(("current", on, clear_all_selected))
+
+    monkeypatch.setattr(A, "hou", Hou, raising=False)
+    monkeypatch.setattr(A, "_require_hou", lambda: None)
+    A.select_node(N())
+    assert calls == ["undo off", ("selected", True, True), ("current", True, True), "undo on"]
+    assert "select_node" in A.__all__
+
+
 # -- the panel (offscreen): mockup B, the user's pick ------------------------------
 @pytest.fixture
 def panel(tmp_path, monkeypatch):
@@ -281,6 +389,7 @@ def test_the_node_menu_lists_the_nodes_and_a_pick_switches(panel) -> None:
     assert texts[:3] == ["groom_brows\t/obj/char_Helen", "groom_hair\t/obj/char_Helen", "groom_hair\t/obj/char_Mermaid"]
     assert [a.isChecked() for a in ui._node_menu.actions()[:3]] == [False, True, False]
     assert texts[-1] == "Show in Network Editor"
+    assert not ui._node_menu.toolTipsVisible()     # nothing is cut: a tip only covered the rows
     ui._node_menu.actions()[0].trigger()
     assert c.node is adapter.nodes[1]
     NPU.fill_node_menu(ui, ui._node_menu, with_follow=False)
