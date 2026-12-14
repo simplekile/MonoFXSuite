@@ -33,6 +33,7 @@ from tools.fx.grooming.shade import ShadeMixin
 from tools.fx.grooming.shells_panel import ShellsMixin
 from tools.fx.grooming.motion import MOTION_CHOICES, MOTION_KEY, MotionMixin
 from tools.fx.grooming.side import SIDE_CHOICES, SIDE_KEY, SideMixin
+from tools.fx.grooming.node_pick import NodePickMixin
 
 # How often the panel reads the viewport selection and the node's data (ms)
 SELECTION_POLL_MS = 400
@@ -252,7 +253,7 @@ def _names(names: list[str], most: int = 3) -> str:
 
 
 class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMixin,
-                      MotionMixin, SideMixin):
+                      MotionMixin, SideMixin, NodePickMixin):
     """The panel's actions on one node. *view* gets what to show (see the module docstring)."""
 
     def __init__(self, adapter: Any, view: Any, node: Any = None) -> None:
@@ -457,8 +458,8 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
                                    "overview": [], "attribs": "", "shortcuts": SHORTCUTS})
         if hasattr(self.view, "set_paint_state"):
             self.view.set_paint_state(False, self.brush_state())
-        self.view.set_message(f"{path} no longer exists (deleted, or a new scene): run the Grooming shelf tool"
-                              " to open the panel on a MONO Grooming node", error=True)
+        self.view.set_message(f"{path} no longer exists (deleted, or a new scene): pick a MONO Grooming node from the"
+                              " node menu, or select one with Follow selection on", error=True)
 
     def refresh(self, data: model.GroomData | None = None) -> None:
         """Show the node again: tree, properties, warnings. Measured values are read from the cook."""
@@ -2364,10 +2365,12 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
     def poll(self) -> None:
         """Timer tick: the node's data changed outside (undo, the HDA's parms) → show it again; the
         viewport selection changed → select those locks here."""
-        if self.node is None:
-            return
         alive = getattr(self.view, "is_alive", None)
         if alive is not None and not alive():   # a poll queued (hdefereval) before the panel was closed
+            return
+        if self.poll_follow():          # t212: Follows selection switched the panel to another node
+            return
+        if self.node is None:
             return
         if not self.node_alive():
             self.node_gone()
@@ -2526,6 +2529,11 @@ def bind(ui: Any, controller: GroomController) -> None:
         ui.on(name, getattr(controller, name))
     ui.on("poll", controller.poll)
     ui.on("refresh", controller.refresh)
+    # t212: the node menu and Follows selection (view state)
+    ui.on("node_menu", controller.node_menu)
+    ui.on("pick_node", controller.pick_node)
+    ui.on("show_in_network", controller.show_in_network)
+    ui.on("set_follow", controller.set_follow)
     # density layers (v0.2a)
     ui.on("add_density_layer", controller.add_density_layer)
     ui.on("add_mask_layer", controller.add_mask_layer)
@@ -2620,6 +2628,8 @@ def create_panel(adapter: Any = None, node: Any = None, docked: bool = False):
     bind(ui, controller)
     ui.on("poll", _when_idle(controller.poll))
     ui.on("dock", lambda: _dock(ui))
+    follow = getattr(ui, "follow_selection", None)    # t212: the panel's pref, read once; the toggle fires set_follow
+    controller.set_follow(bool(follow()) if follow is not None else False)
     if node is not None:
         controller.set_node(node)
     else:

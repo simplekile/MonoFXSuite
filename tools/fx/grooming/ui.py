@@ -18,6 +18,8 @@ sandbox, tests/t74_loader_look/mockups/index.html; lessons.md there): the MonoFX
   - every button has hover, pressed, checked, checked + hover; rounded borders 2 px at least (`_border_px`),
     dividers 1 px; thin scroll bars at the pane's edge; the result line two lines at most (whole text in its
     tooltip); a refresh keeps scroll, folds, selection and the current row.
+t212 (the user's pick B, 2026-12-14): a node row above the menus: the node's name (its menu: every MONO Grooming node,
+Show in Network Editor), its network and the Follow selection toggle (on by default; `ui_nodepick.py`).
 Before t74 the zones were:
   top bar      the node, its asset, Settings (font size, X-ray strength), Dock; under it the view bar: what the viewport draws
                (Display, Color by, Deform, Isolate). Viewing never sits next to an action that writes.
@@ -114,6 +116,7 @@ from tools.fx.grooming import ui_menubar as MB
 from tools.fx.grooming import ui_menus as MN
 from tools.fx.grooming import ui_shade as SH
 from tools.fx.grooming import ui_shells as SHL
+from tools.fx.grooming import ui_nodepick as NP
 from tools.fx.grooming import spine as S
 from tools.fx.grooming import theme_tokens as TT
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
@@ -427,6 +430,14 @@ def _sheet(z: Sz) -> str:
     QToolButton[flat="true"]:checked:hover {{ background: {K.CHECKED_HOVER}; }}
     QToolButton[flat="true"]:checked:pressed {{ background: {K.CHECKED_PRESSED}; }}
     QToolButton[iconflat="true"] {{ padding: 0px; }}
+    QWidget#NodeRow {{ background: {PANE}; }}
+    QToolButton#NodeChip {{ background: transparent; border: none; border-radius: {p(6)}px; color: {TEXT_PRIMARY};
+                            padding: {p(3)}px {p(24)}px {p(3)}px {p(6)}px; font-size: {p(16)}px; font-weight: 600; }}
+    QToolButton#NodeChip:hover {{ background: {K.FLAT_HOVER}; }}
+    QToolButton#NodeChip:pressed {{ background: {K.FLAT_PRESSED}; }}
+    QToolButton#NodeChip::menu-indicator {{ image: url("{chevron}"); subcontrol-origin: padding;
+                                            subcontrol-position: right center; right: {p(6)}px;
+                                            width: {p(14)}px; height: {p(14)}px; }}
     QPushButton#Publish {{
         background: {ACCENT_FILL}; color: #ffffff; border: none; font-weight: 600;
         padding: {p(8)}px {p(20)}px;
@@ -2194,6 +2205,8 @@ class GroomingUI(QWidget):
         self._message_timer.setSingleShot(True)
         self._message_timer.timeout.connect(lambda: (self._message_label.setText(""),
                                                      self._message_label.setToolTip("")))
+        root.addWidget(self._build_node_row())   # t212, mockup B (the user's pick): the node, its menu, Follow
+        root.addWidget(_line())
         root.addWidget(self._build_top_bar())
         root.addWidget(_line())
         root.addWidget(self._build_view_bar())   # narrow only: wide, its controls sit in the top bar (t74 "C")
@@ -2287,6 +2300,9 @@ class GroomingUI(QWidget):
             b.setFixedSize(*SP.step_size(z))
         self._footer_words()
         self._hda_label.setPixmap(_hda_icon(z.px(20)))
+        self._node_chip.setIcon(QIcon(_hda_icon(z.px(20))))
+        self._node_chip.setIconSize(QSize(z.px(20), z.px(20)))
+        self._node_row_lay.setContentsMargins(z.px(10), z.px(4), z.px(10), z.px(4))
         self._tree.z = z
         self._tree.setIndentation(z.px(TIGHT_INDENT if getattr(self, "_tight", False) else 14))   # A5: 12 + 12
         self._tree.setIconSize(QSize(z.px(14), z.px(14)))
@@ -2452,6 +2468,7 @@ class GroomingUI(QWidget):
         lay.setSpacing(8)
         self._top_lay = lay
         self._hda_label = QLabel()
+        self._hda_label.setVisible(False)    # t212: the node row above carries the node's icon
         lay.addWidget(self._hda_label)
         self._overlays = {"scalp": False, "source": "off"}
         self._menu_bar = MB.build_menu_bar(self)
@@ -2541,6 +2558,44 @@ class GroomingUI(QWidget):
         lay.addWidget(self._dock_btn)
         self._node_path = ""
         return bar
+
+    def _build_node_row(self) -> QWidget:
+        """t212 mockup B (the user's pick, 2026-12-14): the node the panel edits, as a row of its own above the
+        menus: its icon and name (a click opens the node menu: every MONO Grooming node, Follow selection, Show in
+        Network Editor), its network, and the Follow selection toggle at the right. Docked or floating alike."""
+        row = QWidget()
+        row.setObjectName("NodeRow")
+        row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(10, 4, 10, 4)
+        lay.setSpacing(8)
+        self._node_row_lay = lay
+        chip = QToolButton()
+        chip.setObjectName("NodeChip")
+        chip.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        chip.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        chip.setCursor(Qt.CursorShape.PointingHandCursor)
+        chip.setText("No node")
+        chip.setAccessibleName("Node")
+        chip.setToolTip("The MONO Grooming node this panel edits: click for the others in the scene")
+        chip.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        menu = self._menu(chip)
+        menu.setToolTipsVisible(True)
+        menu.aboutToShow.connect(lambda m=menu: NP.fill_node_menu(self, m, with_follow=False))
+        chip.setMenu(menu)
+        self._node_chip, self._node_menu = chip, menu
+        lay.addWidget(chip)
+        self._node_net = _label("", "meta")
+        self._node_net.setMinimumWidth(1)
+        self._node_net.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        lay.addWidget(self._node_net, 1)
+        self._follow_btn = self._icon_button("mouse-pointer-click", NP.FOLLOW_TIP, checkable=True)
+        self._follow_btn.setAccessibleName("Follow selection")
+        self._follow_btn.setChecked(self.follow_selection())
+        self._follow_btn.toggled.connect(lambda on: on != self.follow_selection() and self.set_follow_selection(on))
+        lay.addWidget(self._follow_btn)
+        self._show_follow()
+        return row
 
     def _build_view_bar(self) -> QWidget:
         """What the viewport draws: changes nothing in the groom, so it sits apart from Detect / Publish."""
@@ -3251,14 +3306,18 @@ class GroomingUI(QWidget):
         self._node_path = path
         self._show_node_label()
         self._node_label.setToolTip(path)
+        name, network = NP.split_path(path) if path else ("No node", "")
+        self._node_chip.setText(name)
+        self._node_chip.setToolTip((f"{path}: " if path else "") + "click for the MONO Grooming nodes in the scene")
+        self._node_net.setText(network)
+        self._node_net.setToolTip(path)
         self._asset_label.setText(asset or "")
         self.setWindowTitle(f"{config.WINDOW_TITLE}: {path}" if path else config.WINDOW_TITLE)
 
     def _show_node_label(self) -> None:
         """No path on the bar (the user, note 63): "No node" only when none is open. The label keeps its stretch,
         so the view controls stay right; the path is in its tooltip and the window title."""
-        path = getattr(self, "_node_path", "")
-        self._node_label.setText("" if path else "No node")
+        self._node_label.setText("")    # t212: the node row says the node, or "No node"
 
     def show_shells(self, rows: list[dict], props=None, strip=None) -> None:
         SHL.show_shells(self, rows, props, strip)
@@ -4330,6 +4389,7 @@ class GroomingUI(QWidget):
     def set_busy(self, what: str | None) -> None:
         """A change is being made and cooked (None: done). The line shows only past BUSY_DELAY_MS, so a
         quick change draws nothing."""
+        self._busy_on = bool(what)     # t212: Follow selection waits while a change cooks (shown or not yet)
         if what:
             self._busy_text = f"Cooking: {what}…"
             self._busy_timer.start(self.BUSY_DELAY_MS)
@@ -4344,6 +4404,41 @@ class GroomingUI(QWidget):
 
     def is_busy(self) -> bool:
         return self._busy.isVisible()
+
+    def change_running(self) -> bool:
+        """t212: a change is being made and cooked, from `set_busy`'s start (the line shows only after a moment)."""
+        return bool(getattr(self, "_busy_on", False))
+
+    # t212: the node menu and Follow selection (ui_nodepick)
+    def follow_selection(self) -> bool:
+        if not hasattr(self, "_follow"):
+            self._follow = NP.follow_pref()
+        return self._follow
+
+    def set_follow_selection(self, on: bool) -> None:
+        """The toggle: saved for this user (view state), the controller told; nothing is written to a node."""
+        self._follow = bool(on)
+        NP.save_follow(self._follow)
+        self._fire("set_follow", self._follow)
+        self._show_follow()
+        self.set_message("Follow selection on: selecting a MONO Grooming node opens it here" if on else
+                         "Follow selection off: the panel stays on this node")
+
+    def _show_follow(self) -> None:
+        """The toggle's look: checked and an accent icon while on (the panel's rule for a toggle that is on)."""
+        btn = getattr(self, "_follow_btn", None)
+        if btn is None:
+            return
+        on = self.follow_selection()
+        if btn.isChecked() != on:
+            btn.blockSignals(True)
+            btn.setChecked(on)
+            btn.blockSignals(False)
+        self._recolor_icon(btn, ACCENT if on else TEXT_LABEL)
+        btn.setToolTip(NP.FOLLOW_TIP + (" (on)" if on else " (off)"))
+
+    def pointer_held(self) -> bool:
+        return NP.pointer_held()
 
     FOOT_WORDS_PX = 900   # v14: Detect locks / Update regions keep their words from this panel width (x scale)
     FOOT_LAST_PX = 860    # ... "Last published v003" from this one (narrower: the result line keeps the room)

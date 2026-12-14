@@ -3829,3 +3829,26 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
 - Shown: no trailing zeros, no separator, 6 significant digits at most (4 decimals). A field whose text is still
   what it showed writes nothing, so a rounded display never rounds the stored value; a slider drag stores 3
   significant digits, what it shows.
+
+## Node picker and Follow selection (t212, mockup B, the user's pick 2026-12-14: "B, bật sẵn")
+
+- Before, the panel never changed node: `run()` (shelf) re-targeted a floating window only, a docked Python Panel
+  stayed on its node for good. Now a node row of its own sits above the menus (`ui._build_node_row`): the node's icon
+  and name (a click opens the node menu: every MONO Grooming node by name, its network on the right, the open one
+  ticked, then Show in Network Editor), its network (meta), and the Follow selection toggle (accent while on).
+  Docked and floating alike. Logic in `node_pick.py` (pure parts + `NodePickMixin`), view in `ui_nodepick.py`.
+- A pick goes through `set_node`, which ends Paint / Edit points / Draw lock of the old node first (the message says
+  so). Show in Network Editor = `adapter.show_in_network` (select alone, undo off, frame in a Network Editor showing
+  the node's network, else the first one moved there).
+- Follow selection (pref `follow_selection`, ON by default): the poll reads `adapter.selected_groom_nodes()` (Houdini's
+  selection only, nothing cooks) BEFORE anything else, from the idle loop (`_when_idle`). The node selected last
+  becomes the panel's; the current node among the selection keeps it; other node types change nothing. It waits
+  silently while a mouse button is held anywhere in Houdini (`QApplication.mouseButtons`), a slider drags or a change
+  cooks (`ui.change_running`, true from `set_busy`, before the loading line shows); it waits for a tool (Paint, Edit
+  points, Draw lock) and says so ONCE ("end Edit points first (Esc)"), then follows at the next poll once the tool
+  ends. A deleted panel node goes through `node_gone` before the switch. View state only: no undo step, no node write.
+- The menu's network column is Qt's shortcut column: Qt places it from the base font, so the menu gets a minimum
+  width from the sheet's px size (`fill_node_menu`), or the network was cut ("/obj/char_Merma").
+- Checks: `tests/test_grooming_node_pick.py` (22: which node, when a switch waits, the menu, the toggle's pref, the
+  row). Grabs: sandbox `tests/t212_node_picker/grabs/` (400 / 760 / 1100 x 1 / 1.5, on / off / no node, the menu).
+  Not yet checked in GUI Houdini (the user's go first).
