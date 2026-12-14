@@ -1719,11 +1719,11 @@ wave has turned them into steps), so item 4 runs as check4 above.
 1. **v0.3 scenes open the same.** Every scene in v0.3's `--eq-base` list (and the eq-base snapshot taken on v0.3's
    merge 630486b) opens with output 1, output 2 and the publish byte for byte (SHA-1), before any v0.4 action.
    Nothing measures, freezes or writes a rig on open.
-2. **Measured conversion.** After Measure on Helen: per lock, the stored width / depth at each station within 2 % of
+2. **Measured conversion** (moved to v0.3.x: section 1; not in v0.4's gate). After Measure on Helen: per lock, the stored width / depth at each station within 2 % of
    the card's measured section (same `measure_samples`); with input 1 unwired, output 1 byte-equal to wired; hair
    outside its made mesh by over 2 mm past the root fan no worse than today's oval (median 0.18 %, worst 3.3 %, 11
    locks over 1 %); grooming-check passes today's limits unchanged on the converted groom.
-3. **Conversion keeps the look.** Converted against unconverted, per lock: strand root-to-tip centreline p95
+3. **Conversion keeps the look** (moved to v0.3.x with item 2). Converted against unconverted, per lock: strand root-to-tip centreline p95
    distance under 0.2 cm (proposed; W1 measures it before the limit is written, the lead brings it to the user if
    the converted groom cannot meet it).
 4. **Topology stays.** The rig mesh's point count, point order (hash of (lock_id, ring, side) per point) and `groom_id`
@@ -1776,7 +1776,12 @@ FAIL until t79's statistic is traced. The limit is not loosened.
 Files: `tests/houdini/grooming/accept_v04.py` (judging + run, importable without Houdini), `accept_v04_eq.py` (one
 scene in its own process), `tests/test_grooming_accept_v04.py`, `tests/test_grooming_check_shot.py`; shot metrics in
 `.claude/skills/grooming-check/scripts/qc_metrics.py` (`SHOT_LIMITS`, skill section 1b). Sandbox
-`tests/t138_w7/run_accept.sh <new out folder> [--only i1]` (eq-base `t119_w2b/det_base_ffeb23c`, scenes `work_v03`).
+`tests/t138_w7/run_accept.sh <new out folder> [--only i1]` (eq-base `t119_w2b/det_base_ffeb23c`, scenes `work_v03`;
+the reference is now `det_base_fe09afe3`).
+
+**Verdict rule (the user's ask after W8, 2026-12-14; replaces the `not_here` rows below).** Item 4 has its own step
+(`accept_v04_topology.py`). What no step measures is a BY_HAND row, never logged as PASS; `v04_accepted` is true for a
+whole run with no script FAIL, and accept.json's `verdict` lists the BY_HAND rows beside it. Items 2 and 3 are v0.3.x's.
 
 - Item 1: v0.3's `--eq-base` scene list (4 shot variants; 7 Helen scenes, 10 base runs and 2 of this build each).
   Held: output 1 (v0.3's digest), output 2 (every attribute and the topology), both publish USDs' content (every
