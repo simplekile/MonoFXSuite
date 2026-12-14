@@ -3067,3 +3067,4 @@ under section 4 on its own branch and a handoff line in section 10.
   ed30ae3b (pid 44080, port 8101): Detect + Measure + Update regions 0.8 s, no errors; mono_grooming_copy added again
   (unsaved). Trạng thái: ✅ L1-L4 #161; ✅ F5 #162; ✅ script #163; ✅ F4 #164 (base_08 / 09 chờ anh xem GUI);
   F3 tốc độ ◐ 152.
+- **2026-12-14, archived 150, 151, 153, 154 (the user: "Archive all four").** 152 continues; 146 (W8 done) still open.
