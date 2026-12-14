@@ -2992,3 +2992,10 @@ under section 4 on its own branch and a handoff line in section 10.
   as 148 does: check conflicts at the second merge. Trạng thái: sửa F4 ◐ #159 chờ anh merge; F2 ◐ 148 chạy lại test.
 - **2026-12-14, #158 merged (0306f956; the user: "Merge #158 now").** F1 fixed on main; test Houdini not reopened
   (not asked). #159 and 148 wait. Trạng thái: ✅ sửa F1 #158 0306f956.
+- **2026-12-14, F2 PR #160 (148), not merged.** `tools/fx/grooming/limits.py`: a hard range per field with its reason
+  (Density 0-10000 /cm²; Helen's densest drawn ~5104); out of range is clamped to the end with a message (text still
+  refused); stored data clamped on open and on every write; cook caps 100,000 strands a lock, 600,000 a groom. Helen
+  sandbox density 999999: biggest lock 16.3 s / 3.4 GB, all locks 13.8 s / 4.4 GB (5.2 GB reading output 1). grooming
+  pytest 2348. Changed: width / thickness / Width x / Depth x out of range now clamp instead of refuse; Clump size up to
+  200 cm. Left: `effects_add` from scripts does not clamp Clump size / Frizz amplitude (no point growth). GUI untested.
+  #159 and #160 merge together without conflict (git merge-tree). Trạng thái: sửa F2 ◐ #160 chờ anh merge.
