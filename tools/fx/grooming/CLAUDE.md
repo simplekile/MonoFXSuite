@@ -1306,6 +1306,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     "edited drawn" words and the at-rest icon (288c9ca) widened the tree to 340 at 760 px, so a group was cut. The hint wraps, and whole rows with the
     levels-below column start at `COMPACT_BELOW_PX` (594; they ask for 591), not at `COMPACT_PX`: a group was also cut
     at 780-880 px. `test_properties_never_ask_for_more_than_their_column` holds it at every width.
+    Text that comes from data wraps too (W8 F4: why regions are out of date, one line, a sideways scroll bar): every
+    stat cell wraps, a value over `LONG_STAT` characters takes a row of its own, and names go through `_breakable`
+    (zero-width spaces in an unbroken word). `test_long_texts_never_widen_properties`.
   - grooming-check on an edited groom (B5, t83, 2026-11-22): `qc_metrics.py` measures every lock against
     `MESH_CARRIED` (`--mesh modelled` for comparison only), the reference against `pieces`. A drawn lock (`drawn` on
     SPINES) is left out of every mesh number (VEX writes -1, `summary` masks it, its row's mesh fields are None) and
