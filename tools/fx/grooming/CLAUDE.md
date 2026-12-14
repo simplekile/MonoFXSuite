@@ -2648,6 +2648,16 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     `owner_div`, Root spread -1 "no limit"). A scene split by an older rule opens with regions out of date
     (`mark_old_regions`) and Update regions splits it by today's rule. Stacked prims get `owner_div` [1, 1, ...] (each
     owner keeps its full density; `ROOT_AREA_STACKED_DIVIDE` divides by the count).
+  - A drawn lock on such a scene still gets skin and hair at once (W8 F5, 2026-12-14). Before, `update_regions`
+    left the split alone while the message named donors from the footprint: 0 faces, 0 strands. Now
+    `_edit_old_split` writes it: the lock becomes a CO-OWNER of its footprint points (`footprint_owners`), nothing
+    else is split. Why co-owner and not taking the skin: nobody loses a face; `owner_div` keeps each old owner's
+    divisor and gives the new lock 1, so every other lock's strands are byte-equal; and Delete just removes the id
+    (the split comes back as it was, with no record of who had what). Taking the skin would have left that
+    footprint bare on Delete. The message says "shares skin with", not "skin from". The rest of the split stays by
+    the old rule, regions stay out of date, and Update regions splits the lock by today's rule. A root moved
+    meanwhile leaves its skin where it was, as for every lock of such a scene. Helen edited (t220): 4 faces, 122
+    strands, donors 1,026 / 2,779 / 2,585 as before.
   - Migration (`model.migrate`, SCHEMA 14): one step for any older file: renames settings (`thick_*` -> `depth_*`,
     `spread_cm` -> `root_spread_cm`, `territory_take` -> `exclusive`) and lock fields (`thick_cm`, `thicks`), drops
     Influence / Max reach / Influence mode, a Root spread below 0, the bake flag and Influence / Territory layers.

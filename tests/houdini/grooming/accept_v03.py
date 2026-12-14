@@ -714,9 +714,11 @@ def step_root_area():
         add("terr_first_draw_ran", False, (fd.get("error") or "not done")[-1500:], evidence="root_area_first_draw.json")
     else:
         add("terr_first_draw_keeps_the_rule",
-            bool("root_spread_cm" not in fd["new_overrides"] and fd["new_owned_prims"] > 0 and fd["new_strands"] > 0),
+            bool("root_spread_cm" not in fd["new_overrides"] and fd["new_owned_prims"] > 0 and fd["new_strands"] > 0
+                 and (not fd["older_rule"] or (fd["others_skin_same"] and fd["others_strands_same"]))),
             {k: v for k, v in fd.items() if k != "suite"},
-            "a lock drawn first thing after opening the scene is split by the rule: it owns skin and grows hair",
+            "a lock drawn first thing after opening the scene owns skin and grows hair; on a split made by an older "
+            "rule every other lock keeps its skin and strands",
             "first edit after opening an older scene is a drawn lock (083's GUI check, Goat: 0 strands)",
             "root_area_first_draw.json")
     for tag, _scene in ROOT_AREA_SCENES:
