@@ -2931,3 +2931,4 @@ under section 4 on its own branch and a handoff line in section 10.
   matches. pytest 2950. Real typing in a Houdini field not checked. Trạng thái: ô số ◐ #155 chờ anh merge.
 - **2026-12-14, #155 merged (bfc41441; the user: "Merge + reopen").** Test Houdini reopened on bfc41441 (pid 36744,
   port 8101): Detect + Measure + Update regions, no errors. Trạng thái: ✅ ô số như Houdini #155 bfc41441.
+- **2026-12-14, 143 archived (the user: "Archive 143").**
