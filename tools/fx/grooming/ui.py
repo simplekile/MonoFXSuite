@@ -640,6 +640,18 @@ def _breakable(text: str) -> str:
     return re.sub(rf"\S{{{LONG_STAT + 1},}}", word, text)
 
 
+class _ResultLabel(QLabel):
+    """The action bar's result line: it says when its width changed, so the text is fitted to the width it really has
+    (the buttons beside it come and go without a resize of the panel)."""
+
+    on_width = None
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if self.on_width is not None and event.size().width() != event.oldSize().width():
+            self.on_width()
+
+
 class _FitLabel(QLabel):
     """One line that never shows cut words (t75: the tree head read "61 locks, 3 group"): the first of its forms
     that fits ("61 locks, 3 groups", then "61 locks"), else the last one elided with "…"; a shorter form carries the
@@ -2868,7 +2880,9 @@ class GroomingUI(QWidget):
         self._busy_timer.setSingleShot(True)
         self._busy_timer.timeout.connect(self._show_busy)
         outer.addWidget(self._busy)
-        self._message_label = _label("", "meta")
+        self._message_label = _ResultLabel()
+        self._message_label.setProperty("role", "meta")
+        self._message_label.on_width = self._fit_message
         self._message_label.setWordWrap(True)
         self._message_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self._message_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -2911,7 +2925,7 @@ class GroomingUI(QWidget):
         self._stale_text.setVisible(False)
         groom.addWidget(self._stale_text)
         self._groom_lay = groom
-        groom.addStretch(1)
+        groom.addStretch(1)     # holds the buttons left while the result line is not on their row
         publish = QHBoxLayout()
         publish.setSpacing(8)
         self._last_pub = _label("", "small")    # v14: "Last published v003"
@@ -3111,6 +3125,8 @@ class GroomingUI(QWidget):
             self._action_outer.insertWidget(1, self._message_label)
         else:
             self._groom_lay.insertWidget(self._groom_lay.indexOf(self._stale_text) + 1, self._message_label, 1)
+        # W8 L4: beside the icons the line takes all the free width; the stretch after it would take half
+        self._groom_lay.setStretch(self._groom_lay.count() - 1, 1 if narrow else 0)
         w, h = max(self.width(), 1), max(self.height(), 1)    # the body's own size is not laid out yet
         tree_w = self._tree_width(w)
         self._body.setSizes([int(h * 0.45), int(h * 0.55)] if narrow else [tree_w, max(w - tree_w, 1)])

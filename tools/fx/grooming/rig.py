@@ -315,14 +315,18 @@ def _place(lock: LockGuide, count: int, before: RigLock | None = None):
 # ---------------------------------------------------------------------------
 # Rename bones
 
+class NothingToRename(ValueError):
+    """Rename bones has nothing to do on a lock: no published bones, or they are named that already."""
+
+
 def rename_bones(record: RigRecord | None, pending: Sequence[RigPending], lock: LockGuide, *,
                  centre_x: float, unit_cm: float) -> list[RigPending]:
     """The "Rename bones" command on one lock: its chain's names derived again from the lock's name and side as they
-    are now, carried out by the next publish. Returns the new pending list (`pending` is left alone). ValueError when
-    the lock has no published bones, or they are named that already."""
+    are now, carried out by the next publish. Returns the new pending list (`pending` is left alone).
+    `NothingToRename` when the lock has no published bones, or they are named that already."""
     entry = None if record is None else record.entry(lock.lock_id)
     if entry is None or entry.gone:
-        raise ValueError(f"{lock.name} has no bones published: they take its name at the next publish")
+        raise NothingToRename(f"{lock.name} has no bones published: they take its name at the next publish")
     others = [p for p in pending if p.lock_id != lock.lock_id]
     _checked(lock)
     side = _side(lock, centre_x, unit_cm)
@@ -330,8 +334,28 @@ def rename_bones(record: RigRecord | None, pending: Sequence[RigPending], lock: 
     if (base, side) == (entry.name, entry.side):
         if len(others) != len(pending):         # named back: the pending rename is dropped
             return others
-        raise ValueError(f"{lock.name}: its bones are already named {entry.name}, side {entry.side}")
+        raise NothingToRename(f"{lock.name}: its bones are already named {entry.name}, side {entry.side}")
     return others + [RigPending(lock.lock_id, base, side)]
+
+
+def rename_plan(record: RigRecord | None, pending: Sequence[RigPending], locks: Sequence[LockGuide], *,
+                centre_x: float, unit_cm: float) -> tuple[list[RigPending], dict[str, list[int]]]:
+    """Rename bones on several locks, one after the other: (the new pending list, the lock ids by what happens).
+    "rename": takes new names at the next publish. "cancel": named back, a waiting rename is dropped. "same": nothing
+    to do (no published bones, already named so, or already waiting to be)."""
+    out: dict[str, list[int]] = {"rename": [], "cancel": [], "same": []}
+    now = list(pending)
+    for lock in locks:
+        old = next((p for p in now if p.lock_id == lock.lock_id), None)
+        try:
+            after = rename_bones(record, now, lock, centre_x=centre_x, unit_cm=unit_cm)
+        except NothingToRename:
+            out["same"].append(lock.lock_id)
+            continue
+        new = next((p for p in after if p.lock_id == lock.lock_id), None)
+        out["cancel" if new is None else "same" if new == old else "rename"].append(lock.lock_id)
+        now = after
+    return now, out
 
 
 def rename_pairs(old: str, new: str, joints: int) -> list[tuple[str, str]]:

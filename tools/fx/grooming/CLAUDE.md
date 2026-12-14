@@ -2296,7 +2296,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
 - v0.4 W4b, Blender side of the hair rig (`monofx_pipeline_blender/hair_rig_import*.py`, `anim_usd_cache_groom_id.py`;
   plan block "W4b Blender import"): Import MONO hair rig reads the grooming publish's `*_grooming_rig.fbx` (or the
   fixed UsdSkel), `c_hair_root.x` follows the head by a Child Of constraint, re-import keeps keys and the rigger's
-  bones, gone bones go only by "Remove Gone Chains". Blender 5.2's FBX import with `use_anim=False` leaves control
+  bones, gone bones go only by "Remove Gone Chains". With the same topology (point count, faces) a re-import updates the
+  mesh in place, so the rigger's weights, groups and attributes stay; the publish's weights are taken only while the
+  digest in `monofx_hair_weights` (the publish's groups as imported) still matches. Painted (or an older import without
+  the digest): kept, and moved to the new names after Rename bones (`rig_map.json` `locks[].renames`). A changed
+  topology replaces the data and names what could not be kept. Blender 5.2's FBX import with `use_anim=False` leaves control
   bones turned: keep `use_anim` on. The anim cache writes a mesh's `groom_id` map as `primvars:groom_id` (vertex,
   default time), never `st`; points whose corners disagree get (-1, -1). Check: `blender -b`
   `tests/blender/accept_hair_rig_import.py`.
@@ -2335,7 +2339,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   view state (`adapter.set_bones_overlay`, drawn again in `refresh` while on). Publish runs `bones_gate` AFTER its own
   risk warning: the strip's Publish fires the same `publish`, and the gate passes while the strip shows the same
   `review_key`; resetting `_publish_armed` before the gate made the risk warning come back on every strip click.
-  Show uses the tree filter's word `bones` (`FILTER_WORDS`). Rename bones arms on the first call with the same lock
+  Show uses the tree filter's word `bones` (`FILTER_WORDS`). Only locks whose bones would change arm Rename bones
+  (`adapter.rename_check`, a dry run by `rig.rename_plan`: "rename" / "cancel" = named back, a waiting rename dropped /
+  "same" = nothing to do): with none, one calm line; only "cancel" runs without a warning. The Side note keeps the
+  published side ("at vNNN") apart from a pending one ("from the next publish"). Rename bones arms on the first call with the same lock
   ids, runs on the second; Esc cancels both the warning and the strip first.
 - A lock's side (P8, the user's pick 2026-12-14 "Tip 6 cm + A"; `rig.auto_side`, `side.py`, sandbox
   `tests/t211_p8_side/`): Auto = the lock's TIP x against the rest scalp's centre plane (bounding-box centre), centre

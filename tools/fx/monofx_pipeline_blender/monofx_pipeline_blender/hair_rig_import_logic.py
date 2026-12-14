@@ -9,6 +9,7 @@ Convert Units or Remove Scaling from Joint Transforms lands wrong.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -132,6 +133,41 @@ def gone_bones(rig_map_text: str) -> set[str]:
         return out
     except (KeyError, TypeError) as exc:
         raise ValueError(f"rig_map.json cannot be read: {exc}") from None
+
+
+def renamed_bones(rig_map_text: str) -> dict[str, str]:
+    """``{old bone name: name now}`` for the controls and deform bones "Rename bones" renamed, from
+    ``rig_map.json``'s record (its ``locks``; each rename is ``["base.side", "base.side", version]``)."""
+    try:
+        raw = json.loads(rig_map_text)
+        out: dict[str, str] = {}
+        for lock in raw.get("locks", []):
+            now = lock.get("names") or {}
+            current = [*now.get("controls", []), *now.get("deform", [])]
+            for old_key, *_ in lock.get("renames", []):
+                base, _, side = str(old_key).rpartition(".")
+                for name in current:
+                    parsed = parse_chain(name)
+                    if parsed is None:
+                        continue
+                    control, _now_base, index, _now_side = parsed
+                    was = f"{'c_' if control else ''}{base}_{index:02d}.{side}"
+                    if was != name:
+                        out[was] = name
+        return out
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise ValueError(f"rig_map.json cannot be read: {exc}") from None
+
+
+def weights_digest(points: Sequence[Mapping[str, float]], bones: set[str]) -> str:
+    """A digest of the weights on ``bones``' groups, point by point: how the import tells whether
+    the rigger painted them since. Groups of other names (the rigger's own) do not count."""
+    h = hashlib.sha1()
+    for weights in points:
+        h.update(repr(sorted((n, round(w, 4)) for n, w in weights.items()
+                             if n in bones and w > 1e-4)).encode("utf-8"))
+        h.update(b";")
+    return h.hexdigest()
 
 
 def rig_map_path(rig_file: Path) -> Path:

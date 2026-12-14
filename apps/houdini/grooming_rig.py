@@ -388,26 +388,45 @@ def cook_weights(sop) -> None:
 # ---------------------------------------------------------------------------
 # Panel commands
 
-def rename_bones(node, lock_ids) -> str:
-    """"Rename bones" on `lock_ids` (the panel asked it twice: the warn line, then the click): each chain's names
-    derived again from its lock's name and side now, pending until the next publish. One undo step. Returns the
-    result line; ValueError says why nothing changed."""
-    from apps.houdini import grooming_adapter as ga
-    data = ga.read_data(node)
+def _rename_plan(node, data, lock_ids) -> tuple[list, dict[str, list[int]], dict[int, str]]:
+    """`rig.rename_plan` for `lock_ids` as the scene is now, and the locks' names."""
     locks, centre_x, _ = lock_guides(data, _cooked(node, NODE_RIG_SLOTS), _cooked(node, NODE_RIG_MESH),
                                      _cooked(node, NODE_IN_SCALP))
     by_id = {lk.lock_id: lk for lk in locks}
-    pending = list(data.rig_pending)
-    done = []
+    asked = []
     for lid in lock_ids:
-        lock = by_id.get(int(lid))
-        if lock is None:
+        if int(lid) not in by_id:
             raise ValueError(f"lock {lid} is not on the spines")
-        pending = rig.rename_bones(data.rig, pending, lock, centre_x=centre_x, unit_cm=_unit_cm(node))
-        done.append(lock.name)
+        asked.append(by_id[int(lid)])
+    pending, what = rig.rename_plan(data.rig, list(data.rig_pending), asked, centre_x=centre_x,
+                                    unit_cm=_unit_cm(node))
+    return pending, what, {lk.lock_id: lk.name for lk in asked}
+
+
+def rename_check(node, lock_ids) -> dict[str, list[int]]:
+    """A dry run of Rename bones, so the panel warns only when names change: `rig.rename_plan`'s lock ids."""
+    from apps.houdini import grooming_adapter as ga
+    return _rename_plan(node, ga.read_data(node), lock_ids)[1]
+
+
+def rename_bones(node, lock_ids) -> str:
+    """"Rename bones" on `lock_ids` (the panel asked it twice: the warn line, then the click): each chain's names
+    derived again from its lock's name and side now, pending until the next publish. Locks with nothing to rename are
+    left out. One undo step. Returns the result line; ValueError says why nothing changed."""
+    from apps.houdini import grooming_adapter as ga
+    data = ga.read_data(node)
+    pending, what, names = _rename_plan(node, data, lock_ids)
+    if not what["rename"] and not what["cancel"]:
+        raise ValueError("nothing to rename: the bones of these locks already match them")
     data.rig_pending = pending
     ga.write_data(node, data, UNDO_RENAME)
-    return f"Bones of {logic.names_text(done)} take their new names at the next publish"
+    said = []
+    if what["rename"]:
+        said.append(f"Bones of {logic.names_text([names[i] for i in what['rename']])} take their new names at the "
+                    "next publish")
+    if what["cancel"]:
+        said.append(f"Bones of {logic.names_text([names[i] for i in what['cancel']])} keep their published names")
+    return "; ".join(said)
 
 
 _BONES: dict = {}   # node path -> its Bones drawables (view only: never in the node's output, no undo)
@@ -578,4 +597,4 @@ __all__ = ["lock_guides", "next_of", "preview", "review", "summary_dict", "bone_
            "write_skeleton", "cook_weights", "rename_bones", "set_bones_overlay", "bones_shown", "joint_near",
            "NODE_RIG_SKEL", "NODE_RIG_SKIN", "NODE_RIG_BONES_SHOW", "UNDO_RENAME", "PREVIEW_VERSION",
            "has_export", "export_meshes", "export_files", "NODE_PUBLISH_RIG_FBX", "PARM_PUBLISH_RIG_FBX_PATH",
-           "publish_dir", "adoption_of", "adopt", "adopt_rig", "undo_adopt"]
+           "publish_dir", "adoption_of", "adopt", "adopt_rig", "undo_adopt", "rename_check"]

@@ -56,6 +56,15 @@ class BonesAdapter(FakeAdapter):
     def bones_shown(self, node) -> bool:
         return bool(self.overlay and self.overlay[-1])
 
+    unchanged: tuple = ()      # locks whose bones already match them
+    cancels: tuple = ()        # locks named back: a waiting rename is dropped
+
+    def rename_check(self, node, ids) -> dict:
+        have = {e.lock_id for e in self.read_data(None).rig.locks}
+        same = [i for i in ids if i in self.unchanged or i not in have]
+        cancel = [i for i in ids if i in self.cancels and i not in same]
+        return {"same": same, "cancel": cancel, "rename": [i for i in ids if i not in same + cancel]}
+
     def rename_bones(self, node, ids) -> str:
         self.renamed.append(list(ids))
         return "Bones of fringe_01 take their new names at the next publish"
@@ -263,6 +272,35 @@ def test_rename_bones_on_a_lock_without_bones_says_so(panel) -> None:
     ui._fire("rename_bones", [3])
     assert adapter.renamed == [] and not ui._bones_warn.isVisibleTo(ui)
     assert "no published bones" in ui.message()
+
+
+def test_rename_bones_with_nothing_to_rename_says_so_calmly(panel) -> None:
+    """W8 L2: no warning, no second click that fails."""
+    adapter, ui, c = panel
+    adapter.unchanged = (1,)
+    ui._fire("rename_bones", [1])
+    assert adapter.renamed == [] and not ui._bones_warn.isVisibleTo(ui)
+    assert ui.message() == ("Rename bones: nothing to rename, the bones of fringe_01 already match its lock's name "
+                            "and side")
+    ui._fire("rename_bones", [1])
+    assert adapter.renamed == [] and not ui._bones_warn.isVisibleTo(ui)
+
+
+def test_rename_bones_leaves_out_the_locks_with_nothing_to_rename(panel) -> None:
+    adapter, ui, c = panel
+    adapter.unchanged = (1,)
+    ui._fire("rename_bones", [1, 2, 3])           # 3 has no published bones
+    warn = ui._bones_warn_label.text()
+    assert "fringe_02 follow its lock's name and side" in warn and "fringe_01" not in warn and "back_01" not in warn
+    ui._fire("rename_bones", [1, 2, 3])
+    assert adapter.renamed == [[2]]
+
+
+def test_rename_bones_named_back_runs_without_a_warning(panel) -> None:
+    adapter, ui, c = panel
+    adapter.cancels = (1,)
+    ui._fire("rename_bones", [1])
+    assert adapter.renamed == [[1]] and not ui._bones_warn.isVisibleTo(ui)
 
 
 def test_row_menu_has_rename_bones(panel) -> None:

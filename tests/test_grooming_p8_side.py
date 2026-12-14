@@ -73,6 +73,31 @@ def test_a_published_chain_keeps_its_side_until_rename_bones() -> None:
 
 # ---- the note under the row ----
 
+def test_side_note_keeps_the_published_side_apart_from_the_pending_one() -> None:
+    """W8 L1: after Rename bones v001 still has .l; .r only comes with the next publish."""
+    rec = _record(1, "l")
+    lk = model.Lock(id=1, name="hair_bang_01", group="", side="r")
+    pend = [model.RigPending(1, "hair_bang_01", "r")]
+    text, warn = side.side_note([lk], {1: "l"}, rec, pend)
+    assert (text, warn) == ("Bones end in .l at v001; .r from the next publish (Rename bones).", False)
+    # undone: the pending list is empty again
+    assert side.side_note([lk], {1: "l"}, rec, [])[0].startswith("Bones stay .l, frozen at v001. Rename bones gives")
+    # the Side changed again while the rename waits
+    lk.side = "x"
+    text, warn = side.side_note([lk], {1: "l"}, rec, pend)
+    assert warn and text.startswith("Bones end in .l at v001; .r from the next publish (Rename bones). Rename bones "
+                                    "again gives them .x")
+
+
+def test_side_note_dates_a_side_from_the_publish_that_renamed_it() -> None:
+    rec = _record(1, "l")
+    entry = rec.entry(1)
+    entry.side, rec.version = "r", "v004"
+    entry.renames.append(["hair_bang_01.l", "hair_bang_01.r", "v003"])
+    lk = model.Lock(id=1, name="hair_bang_01", group="", side="r")
+    assert side.side_note([lk], {}, rec, []) == ("Bones end in .r, frozen at v003.", False)
+
+
 def _record(lid: int, s: str, version: str = "v001") -> model.RigRecord:
     rec, _ = rig.next_record(None, [_lock(lid, 0.03 if s == "l" else -0.03, 0.05 if s == "l" else -0.05)],
                              version=version, unit_cm=100.0, centre_x=0.0, root=(0.0, 1.6, 0.0))
@@ -88,7 +113,8 @@ def test_side_note_says_what_the_bones_end_in() -> None:
     text, warn = side.side_note([lk], {1: "r"}, rec, [])
     assert warn and text.startswith("Bones stay .r, frozen at v001. Rename bones gives them .x")
     pend = [model.RigPending(1, "hair_bang_01", "x")]
-    assert side.side_note([lk], {1: "r"}, rec, pend) == ("Bones end in .x, frozen at v001.", False)
+    assert side.side_note([lk], {1: "r"}, rec, pend) == (
+        "Bones end in .r at v001; .x from the next publish (Rename bones).", False)
     lk.side = None
     assert side.side_note([lk], {1: "r"}, rec, []) == ("Bones end in .r, frozen at v001.", False)
 

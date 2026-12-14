@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+### Houdini
+- **MONO Grooming, result line**: a long message beside the action bar's buttons now takes all the free width instead of half of it, so it is cut only when two lines really do not hold it.
 
 ## [0.1.55] - 2026-12-11
 
