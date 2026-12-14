@@ -1161,7 +1161,7 @@ lesson: "files do not overlap" was wrong once).
 | **W5b Render-time deform** | ⏹ dừng (the user, 2026-12-13): giữ cache; spike (1) ✅ 8ce12a89; spike ✅ bc04075 (t156) | 1) finish the spike: Maximum Points 8-16 (capture size, match), motion blur, XPU, Goat, edited / drawn locks, render time and memory; 2) Publish writes the per-lock capture, the groom split per hair-mesh prim and the hair mesh rest; 3) MonoFX Loader: `rest` on the anim's hair mesh + Configure Guide Deform, a switch "Deform at render / Cache" (Cache by default until a real shot render is approved), falls back to the cache when the anim's point count changes or a lock cannot follow | sandbox (1); `grooming_adapter.py` (publish), `build_hda.py` (capture), `tools/fx/anim_loader/` + `anim_loader_adapter.py` (3) | S (1) + M (2) + M (2) | (1) none; (2)-(3) the user's go after (1); W5 if the made mesh is the deformer | W1-W4 |
 | **W6 Sim fallback** | ✅ 041164f (#143) | Motion per lock, output 4 / input 5, follow sim guides | `build_hda.py`, `grooming_adapter.py`, A5 Properties | M (2) | W5, P11 | — |
 | **W7 Acceptance** | ◐ khung ✅ 19b6b9e (086, item 1 42/42); lớn dần theo wave | `tests/houdini/grooming/accept_v04.py` (`--eq-base`, KNOWN list), grooming-check shot metrics (`qc_metrics.py`: tube follow, root on scalp, stretch, joint turn), control and fault runs | tests, skill `grooming-check` scripts | M (3), grown wave by wave | each wave's items | all |
-| **W8 Check** | ○ | independent checker on another model; at most 2 fix rounds; GUI real-input pass at UI 1.0 / 1.5 on the secondary monitor (only with the user's yes) | — | check M (2), fixes M (3) | W1-W7 merged | — |
+| **W8 Check** | ◐ 146 | independent checker on another model; at most 2 fix rounds; GUI real-input pass at UI 1.0 / 1.5 on the secondary monitor (only with the user's yes) | — | check M (2), fixes M (3) | W1-W7 merged | — |
 | **W9 User look, release** | ○ | flipbooks of sh020 / sh025 (transfer anim and Blender anim), the rig in Blender, a short GUI try; `release.ps1` | — | S | W8 | — |
 
 ### W1a model contract (session 083, 2026-12-07; branch `claude/grooming-v04-w1-measured-8f3878`)
@@ -2960,3 +2960,7 @@ under section 4 on its own branch and a handoff line in section 10.
   pytest 2259. Test Houdini reopened on e5964a98 (pid 49616), no errors, second node mono_grooming_copy added again
   (unsaved). Trạng thái: ✅ sửa menu node #157 e5964a98.
 - **2026-12-14, 145 archived (the user: "Archive 145").**
+- **2026-12-14, W8 check started (the user: "làm W8 bước kiểm").** 146 (local_c5093fc1, Sonnet: another model than
+  the builders) runs the full accept_v04 (no --only), grades items 1-15 one by one, reviews W1-W7 and #141-#157 code,
+  and plans the GUI pass (runs it only with the user's yes). Report on its branch, no fixes; at most 2 fix rounds after.
+  Trạng thái: W8 ◐ 146.
