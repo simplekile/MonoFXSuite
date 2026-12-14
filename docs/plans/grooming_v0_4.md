@@ -2923,3 +2923,9 @@ under section 4 on its own branch and a handoff line in section 10.
   grooming numeric field turns "," into "." and shows fixed decimals ("1.500"). 143 (local_5bbccbfe, Sonnet) measures
   Houdini 22's own float parm parsing and display, then puts one shared parser / formatter under every field.
   Trạng thái: ô số như Houdini ◐ 143.
+- **2026-12-14, number fields PR #155 (143), not merged.** Cause: fields showed values >= 1000 with a thousands
+  separator ("1,500") and read "," as a decimal point, so leaving such a field wrote 1.5. One parser
+  (`tools/fx/grooming/numfield.py`) as Houdini 22's float parm: "." only, simple math (2*3, 7/2, 1e3, 1_500), "1,500"
+  refused (old value kept, message line; Houdini reads 0); shown with no separator, no trailing zeros, 6 significant
+  digits; Density / value fields 64 -> 72 px. Houdini's parm display checked in the GUI by script (the user's go),
+  matches. pytest 2950. Real typing in a Houdini field not checked. Trạng thái: ô số ◐ #155 chờ anh merge.
