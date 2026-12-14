@@ -3024,3 +3024,12 @@ under section 4 on its own branch and a handoff line in section 10.
   v0.3: `uncovered` / density and planted length on main's known list; NEW: save + reopen changes the groom data and a
   lock drawn right after opening grows 0 strands, rerun on this build and the one before v0.4. Items 5, 6, 16 pass. 19
   `not_here` parts keep the flag false. Trạng thái: W8 ◐ 146 chạy lại 2 lỗi mới + mục 11, 15.
+- **2026-12-14, W8 report done (146, 667d64ae on claude/grooming-w8-check, no PR): `v04_accepted` False.** accept_v04
+  5 FAIL / 19 not_here; accept_v03 4 FAIL / 2 KNOWN. The final report renumbers: F1 Publish lock (✅ #158), F2 ranges
+  (✅ #160), **F3 new: 20 locks on Modelled mesh, a shot frame 1.66 s (limit 1.1), no script catches it**, F4 Measure
+  grooming-check (◐ 150), **F5 new: on a scene split by an older rule a drawn lock grows no hair while the message says
+  it got skin; Update regions fixes it**, F6 overview (✅ #159). Check-script work for the lead: item 12 compares against
+  one run only; v0.3 save/reopen check out of date (Publish writes the rig record); accept_v04 cannot reach True (rows
+  with no step) and logs not_here rows as PASS. Not checked: S-ORDER matching in Houdini, item 8 on a Blender anim,
+  sh025 Curl, cache flow cost, fault runs in Houdini, Goat width, real input, panel grabs. Items 9, 10 wait on P7.
+  Trạng thái: ✅ W8 146 667d64ae; vòng sửa: F3-mới, F5, script accept chưa giao.
