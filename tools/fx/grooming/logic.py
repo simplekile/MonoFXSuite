@@ -3087,7 +3087,8 @@ def tip_keep(size, past):
 
 
 def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = False,
-                round_section: float = 0.15, smooth: float = config.MEASURED_LOOP_SMOOTH, faces=None):
+                round_section: float = 0.15, smooth: float = config.MEASURED_LOOP_SMOOTH, faces=None,
+                cut_tip: bool = True):
     """Pure (numpy, t165): a measured record from a card's loops (`card_rings`). Each loop gives a section: its
     centre (`_ring_centre`), the width axis from its points' spread in a frame carried along the loops (as
     spine_build's bands: a loop rounder than `round_section` keeps the one before's), width / depth its points'
@@ -3103,8 +3104,10 @@ def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = Fa
     đây mới là hình dáng của lọn"): the spine runs on to the card's vertex, and over the last `MEASURED_LOOP_CUT_SHARE` a
     section is the card's own cut by the station's plane (`CardCutter`: where its lengthwise edges are; one that has
     ended on the card's end drops out) when that cut lies near the station and is no wider than the loops there.
-    Loops leaning along a slanted or fanned end read the slant as width; the cut reads the lock. Returns (points, tangents, axes, widths, depths,
-    twists, u, outline, centre)."""
+    Loops leaning along a slanted or fanned end read the slant as width; the cut reads the lock. `cut_tip` False (t218,
+    a card without rails): the cut sections only, the tip as without `faces` (round 1's path: round 2's cut tip bent
+    the Goat's tubes); without them Helen's hair_back_20 / back_04 read 11.4 cm wide at 0.86 where the card is ~5.
+    Returns (points, tangents, axes, widths, depths, twists, u, outline, centre)."""
     np = _np()
     P = np.asarray(points, dtype=float).reshape(-1, 3)
     if not isinstance(rings, CardRings):
@@ -3189,7 +3192,7 @@ def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = Fa
         if float(e.max()) <= 1e-9:
             continue
         tip = at_start == bool(tip_at_start)
-        if tip and cutter is not None:
+        if tip and cutter is not None and cut_tip:
             # past the last loop the card's rails (its lengthwise edges) end one by one on its end edge: the path
             # runs through the middle of what is left of the card at planes every half station, its section the
             # rails still there, down to the last rail's end, the card's vertex (the user's drawing of hair_back_08,
@@ -3316,6 +3319,14 @@ def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = Fa
                         float(SD[k]), 0.5 * float(SW[k])):
                     continue
                 SW[k], SD[k], SC[k], SR[k] = CW[i], CD[i], CC[i], CR[i]
+            if not cut_tip:
+                # round 1's tip keeps `tip_keep` of the LOOP's width, which the cuts before it may have narrowed far
+                # below: the section widened again at the tip and every strand bent there (t218: hair_back_04 cut
+                # to 2.8 cm at 0.98, tip 5.9; 162 strands over 60 deg). The tip goes on from the nearest cut
+                n = got[0] if tip_at_start else got[-1]
+                if SW[n] < SW[last]:
+                    SW[last], SD[last] = SW[n], min(float(SD[last]), float(SD[n]))
+                    SC[last], SR[last] = SC[n], SR[n]
     SA = SA - T * np.einsum("ij,ij->i", SA, T)[:, None]
     SA /= np.maximum(np.linalg.norm(SA, axis=1, keepdims=True), 1e-12)
     G1, G2 = transport(T)

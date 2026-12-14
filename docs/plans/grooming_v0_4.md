@@ -989,6 +989,50 @@ is an input to `rig.py`, chosen by W3's network half.
   copy reviewed as 60 frozen against v003). pytest `test_grooming_rig_adopt.py` (7), `test_grooming_bones_panel.py`
   (+3); grooming pytest 2269 passed. No GUI test.
 
+#### W8 F3: grooming-check after Measure (fix, 2026-12-14; branch `claude/grooming-measure-check-fix`, sandbox `tests/t218_measure_check/`)
+
+- **The finding (W8 check 146, F3, Medium; the user: fix it).** Fresh Helen (defaults, fresh Detect), at rest, Measure
+  all 61 locks: grooming-check 2 / 34 failing -> 10 / 49 (reproduced on main a19f1178 to the digit).
+- **Causes and fixes** (notes in `tools/fx/grooming/CLAUDE.md`, "grooming-check after Measure"):
+  1. Real defect: `fx_section` lays a non-rail measured lock's points again and lost strand_smooth's root relax:
+     hair_back_03 / 11 turned 100-140 deg at u 0.025 on ~90 % of strands. New `fx_section_relax` (first fifth, at
+     corners over 40 deg only).
+  2. Real defect: round 1's path (no rails) read leaning end loops as width (hair_back_20 / 04 11.4 cm at 0.86, twins
+     on rails 5.6). `loop_record(cut_tip=False)`: the card's cut sections, round 1's tip, the tip never wider than the
+     nearest cut.
+  3. Check that does not fit measured locks (changed, for the user to confirm): Section's outline checks judged rail
+     locks, which Section does not lay out (`pack_lock`'s 4th number), by point index against the key: 2.8 radii
+     "outside". `qc_metrics._section_checks` leaves them out and says how many; the mesh checks still judge them.
+- **Fresh Helen, Measure all** (main a19f1178 -> this branch; unconverted groom byte-equal, sha e0e16c29):
+
+  | check | limit | before Measure | main, measured | fixed, measured |
+  |---|---|---|---|---|
+  | kink_p95_deg (and stack) | 64.1 (ref) | pass | 84.59 FAIL | 43.10 pass |
+  | lock_dmax_p95_worst_cm | 3.0 | pass | 4.75 FAIL | 1.51 pass |
+  | lock_kink_p95_worst_deg | 50 | pass | 116.8 FAIL | 64.0 FAIL (hair_base_08) |
+  | tip_end_wide_worst | 1.5 | pass | 2.39 FAIL | 1.08 pass |
+  | lock_turned_worst | 0.1 | 0.043 | 0.215 FAIL | 0.217 FAIL (hair_base_08) |
+  | lock_edge_reach_low | 0.9 | 0.985 | 0.864 FAIL | 0.864 FAIL (hair_bang_13) |
+  | section_outside_p95 | 0.05 | - | 2.82 FAIL | 0.0 pass (46 rail locks left out) |
+  | section_bare_over_even | 0.05 | - | 0.84 FAIL | 0.0 pass |
+  | uncovered | 0.1 | 0.1006 FAIL | 0.050 | 0.044 pass |
+  | density_off_worst | 0.15 | 11.9 FAIL | 13.0 FAIL | 13.0 FAIL |
+
+  10 / 49 -> 4 / 49. Left, with cause: hair_base_08 / 09 (kink 64 / 63, turned 0.217 at tenth 8): the card bends
+  ~30 deg a station at u 0.85-0.92 while it narrows 2.9 -> 0.8 cm, round 1's KNOWN "base_08 0 -> 134"; a blur of the
+  whole strand after Section took it to 49.5 but broke Section's outline checks (0.95 / 0.78): dropped, for the user.
+  hair_bang_13 edge reach 0.864 (non-rail fringe; the same on main). density_off fails before Measure too.
+- **helen_edited** (B2's edited scene, Measure all): 12 failing on main -> 8; none new; the 8 are main's or the saved
+  scene's (lock_outside 0.467 base_13, fill_d_high 1.93 bang_19: Measure on edited locks, equal on main).
+- **Goat** (`goat_try`, out of the done criteria since 2026-12-09): 28 -> 28 failing; kink p95 134 -> 108, maxseg
+  4.93 -> 3.89, section_outside 1.01 -> 0.023 (pass); one new fail, lock_uncovered_worst 0.34 -> 0.41 on hair_top_10 /
+  11 (kinks 103-128 deg on main already; the corner relax moves their roots).
+- **Centreline item 3** (converted against unconverted, p95 under 0.2 cm proposed): 55 / 61 over 0.2, median 0.99 cm,
+  worst hair_back_02 / 12 7.4 cm: the rail locks follow their card, not the old spine; unchanged by this fix.
+- **accept_v04 item 1 (eq)** is not touched: every change acts on measured locks only, and item 1's scenes hold none
+  (definition 4). accept_v03 `--only check`: 64 rows equal to W8's run on main (the 2 fails are main's).
+  Pytest grooming 2366 passed. No GUI test.
+
 #### W3 logic (085, 2026-12-07; the pure part, built early)
 
 `tools/fx/grooming/rig.py` (no `hou`, no UI; `logic` and `config` read, `model.py` not edited), pytest
