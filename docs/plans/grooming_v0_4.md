@@ -2913,3 +2913,7 @@ under section 4 on its own branch and a handoff line in section 10.
   hand list, 0 differ; the row's differ count fixed); --only eq against dc081c61 42 / 42 (rig files of those publishes
   not compared, sides new by design). Grabs t211_p8_side/grabs, contrast 7.55-10.13. GUI untested.
   Trạng thái: P8 ◐ #154 chờ anh merge.
+- **2026-12-14, #154 merged (be79ff14; the user: "Merge + reopen").** Test Houdini reopened on be79ff14 (pid 78872,
+  port 8101): Detect + Measure + Update regions 7.0 s, no errors. Auto sides on helen_fresh 28 l / 25 r / 8 x: against
+  the hand list only hair_back_11 differs (l, hand x), the borderline lock 142 named; the Side override covers it.
+  Trạng thái: ✅ P8 #154 be79ff14.
