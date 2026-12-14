@@ -3068,3 +3068,11 @@ under section 4 on its own branch and a handoff line in section 10.
   (unsaved). Trạng thái: ✅ L1-L4 #161; ✅ F5 #162; ✅ script #163; ✅ F4 #164 (base_08 / 09 chờ anh xem GUI);
   F3 tốc độ ◐ 152.
 - **2026-12-14, archived 150, 151, 153, 154 (the user: "Archive all four").** 152 continues; 146 (W8 done) still open.
+- **2026-12-14, F3 speed PR #165 (152), not merged.** Profile on sh025: ANIM_CARDS 548 ms (414 making 196,202 points a
+  frame), RIG_TOPO + RIG_SHOT ~500 ms (832,000 corners hashed a frame, 780,000 the cards' that the shot drops),
+  mm_piece_fit ~135 ms (left). Card faces dropped before RIG_TOPO; ANIM_CARDS keeps its points in memory, rest data only
+  on input cooks; `mm_piece_samples` empties fit windows of locks not on Modelled mesh. Median frame 12-20: sh025 1.68 ->
+  0.86 s, sh020 1.59 -> 0.86 s (first frame 13.4 -> 11.7 / 12.6 -> 11.5 s). Output 1 byte-equal to main on both shots
+  (lock 40's known cold-cook float step aside, on main too). New row `i16_'shot'_frame_cook_modelled` (limit 1.1 s): 0.80
+  / 0.86. accept i11, i16 pass; pytest 2390; branch has main ed30ae3b merged, HDA rebuilt. GUI untested.
+  Trạng thái: F3 tốc độ ◐ #165 chờ anh merge.
