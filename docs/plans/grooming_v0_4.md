@@ -2936,3 +2936,6 @@ under section 4 on its own branch and a handoff line in section 10.
   and cannot pick another. 144 (local_70c46ca7) adds a node menu in the panel's top (switch, Show in Network Editor)
   and a Follows selection toggle (never mid-tool), view state only; mockups to the user first.
   Trạng thái: chọn node ◐ 144.
+- **2026-12-14, node picker: mockup B, Follow selection on by default (the user: "B, bật sẵn").** A node row above the
+  menus (name menu, network, Follow selection toggle on the right); the docked panel can switch node too (today it
+  never could). 144 builds it. Trạng thái: chọn node ◐ 144 làm UI B.
