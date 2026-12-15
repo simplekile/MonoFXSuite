@@ -2146,19 +2146,26 @@ def _spine_tangents(P):
     return t / np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
 
 
-def _made_rings(made_node, lid, n_ring):
-    """The made mesh's points of a lock as rings (n_ring, K, 3), when it is made ring by ring along the spine; else
-    None (the section's size and frame then cannot be read)."""
-    if made_node is None:
-        return None
-    g = made_node.geometry()
+def _made_points(made_node):
+    """The made mesh's points by lock, {lock id: P (n, 3) in point order}, read in one pass over its prims: one pass a
+    lock took minutes on Helen's 61 locks."""
+    g = made_node.geometry() if made_node is not None else None
     if g is None or g.findPrimAttrib("card_lock") is None:
+        return {}
+    by_lock = {}
+    for pr, lid in zip(g.prims(), g.primIntAttribValues("card_lock")):
+        by_lock.setdefault(lid, set()).update(v.point().number() for v in pr.vertices())
+    P = np.frombuffer(g.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3).astype(float)
+    return {lid: P[sorted(pts)] for lid, pts in by_lock.items()}
+
+
+def _made_rings(made, lid, n_ring):
+    """A lock's points of the made mesh (`_made_points`) as rings (n_ring, K, 3), when it is made ring by ring along
+    the spine; else None (the section's size and frame then cannot be read)."""
+    P = made.get(lid)
+    if P is None or not len(P) or len(P) % n_ring:
         return None
-    pts = sorted({v.point().number() for pr in g.prims() if pr.attribValue("card_lock") == lid for v in pr.vertices()})
-    if not pts or len(pts) % n_ring:
-        return None
-    P = np.frombuffer(g.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3).astype(float)[pts]
-    return P.reshape(n_ring, len(pts) // n_ring, 3)
+    return P.reshape(n_ring, len(P) // n_ring, 3)
 
 
 def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
@@ -2176,11 +2183,12 @@ def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
     fb = np.array(g.primFloatAttribValues("fit_blend")) if g.findPrimAttrib("fit_blend") is not None else None
     u0 = np.array(g.primFloatAttribValues("fit_u0")) if g.findPrimAttrib("fit_u0") is not None else None
     stations, offs, notes = [], [], []
+    made = _made_points(made_node)
     rails_left = 0
     for lid in sorted({r[0] for r in rows}):
         le = next(r[1] for r in rows if r[0] == lid)
         P, _A = spines.get(lid, (None, None))
-        rings = _made_rings(made_node, lid, len(P)) if P is not None else None
+        rings = _made_rings(made, lid, len(P)) if P is not None else None
         A = spines.get(lid, (None, None))[1]
         if A is None:
             notes.append(f"lock {lid}: no lock_axis on the spine")
@@ -3060,7 +3068,19 @@ def main():
     return 0 if report["passed"] else 1
 
 
-if __name__ == "__main__":
-    code = main()
+def leave(code):
+    """End the process with this exit code, at once. hython's normal exit can hang with Qt modules loaded, and
+    os._exit on Windows lets Houdini import a module while it unloads, which crashes in PySide's import hook: exit code
+    139 and "Segmentation fault" after a report that was complete."""
     sys.stdout.flush()
-    os._exit(code)   # hython's normal exit can hang with Qt modules loaded
+    sys.stderr.flush()
+    if os.name == "nt":
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        k.TerminateProcess(ctypes.c_void_p(k.GetCurrentProcess()), code)
+    os._exit(code)
+
+
+if __name__ == "__main__":
+    leave(main())
