@@ -19,6 +19,7 @@ from typing import Any
 PER_CM2 = ("/cm²", "/cm2")
 DEGREES = ("degrees", "degree", "deg", "°")
 TIMES = ("×", "x")
+TIP = "tip"           # a measured lock's tip share, shown "tip 0.5" (t225)
 
 DECIMALS = 4          # what the panel stores (every typed value is rounded to 4)
 SHOWN_DIGITS = 6      # ...of which a field shows this many significant digits, so a long one is not clipped
@@ -110,13 +111,13 @@ def _evaluate(tokens: list) -> float:
 
 
 def _without_unit(s: str, units: tuple[str, ...]) -> str:
-    """`s` with one of the field's units taken off its end ("×" and "x" also off its start)."""
+    """`s` with one of the field's units taken off its end ("×", "x" and "tip" also off its start)."""
     low = s.lower()
     for unit in sorted(units, key=len, reverse=True):
         if low.endswith(unit.lower()):
             return s[:-len(unit)].rstrip()
     for unit in units:
-        if unit in TIMES and low.startswith(unit):
+        if unit in (*TIMES, TIP) and low.startswith(unit):
             return s[len(unit):].lstrip()
     return s
 

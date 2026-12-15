@@ -132,6 +132,8 @@ _KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "whorl_
                      config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK,    # B7': the same
                      config.ATTR_EDIT_SHARE,                # note 28: the same (it exists on every spine once one
                                                             # lock has uneven handles)
+                     config.ATTR_EDIT_TIP, config.ATTR_TIP_QW, config.ATTR_TIP_QD, config.ATTR_TIP_REF,
+                     config.ATTR_TIP_HOLD, config.ATTR_TIP_A, config.ATTR_TIP_B,   # t225: the same (what tip_profile makes of edit_tip)
                      "take_ex",                             # t168: in the key only when not empty (cook_lock_keys)
                      "oval_only", "oval_c", "oval_a", "oval_b", "oval_sa", "oval_sb", "oval_ctx", "oval_bare",   # v0.4: in the key
                                                             # only for a lock of oval_only 1 (cook_lock_keys)
@@ -164,7 +166,7 @@ _CACHE_ATTR = "_mono_grooming_hair_cache"
 _PLAYBAR_ATTR = "_mono_grooming_playbar_callback"
 MERGED_LOCK = -1                     # LockCache slot of a whole merge (hair_cache / groom_cache), not a lock
 MERGED_MODE = "merged:"
-CACHE_NET_VERSION = "partial-1-root-spread-8-mask-23-spine-2-tip-b7-fx-9-depth-1-oval-6-measured-1-edge-4-sec-relax-3"      # bump when the per-lock network changes what it makes
+CACHE_NET_VERSION = "partial-1-root-spread-8-mask-23-spine-2-tip-b7-fx-9-depth-1-oval-6-measured-1-edge-4-sec-relax-3-tip-open-1"      # bump when the per-lock network changes what it makes
 
 DEFAULT_GROUP = "main"
 UNDO_PREFIX = "MONO Grooming: "
@@ -732,6 +734,17 @@ def edit_section_values(data: model.GroomData, lock_ids: Sequence[int]) -> tuple
         widths.append(logic.flat_sections(lk.widths) if lk is not None else [])
         thicks.append(logic.flat_sections(lk.depths) if lk is not None else [])
     return widths, thicks
+
+
+def edit_tip_values(data: model.GroomData, lock_ids: Sequence[int]) -> list[list[float]]:
+    """Pure (t225): per spine prim (lock id or -1) the tip shares [width, depth] its last handle set, -1 for one not set,
+    as `config.ATTR_EDIT_TIP`; [] on a lock with none (or not measured): its hair and meshes as before."""
+    out = []
+    for lid in lock_ids:
+        lk = data.lock(lid) if lid >= 0 else None
+        out.append([-1.0 if v is None else float(v) for v in (lk.tip_width, lk.tip_depth)]
+                   if lk is not None and lk.tipped else [])
+    return out
 
 
 NO_SHADE_COLOR = (-1.0, -1.0, -1.0)   # shade_cd of a lock with no Viewport color (Quick shade: the hair colour)
@@ -2868,6 +2881,12 @@ def cook_assign(sop) -> None:
         for prim, values in zip(geo.prims(), edit_share_values(data, ids)):
             if values:
                 prim.setAttribValue(attr, values)
+    # t225: a measured lock's tip shares, the same way (tip_profile reads them)
+    if any(lk.tipped for lk in data.locks):
+        attr = geo.addArrayAttrib(hou.attribType.Prim, config.ATTR_EDIT_TIP, hou.attribData.Float, 1)
+        for prim, values in zip(geo.prims(), edit_tip_values(data, ids)):
+            if values:
+                prim.setAttribValue(attr, values)
     geo.addAttrib(hou.attribType.Prim, ATTR_DRAWN, 0)
     missing = ids.count(-1) - len(crumbs)
     if missing:
@@ -3875,7 +3894,7 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
                  for name in ("oval_c", "oval_a", "oval_b", "oval_sa", "oval_sb", "oval_ctx", "oval_bare")
                  if geo.findPrimAttrib(name) is not None]
     sections = []           # B7': (attribute, values by prim) of the width / thickness multipliers, the same way
-    for name in (config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK, config.ATTR_EDIT_SHARE):
+    for name in (config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK, config.ATTR_EDIT_SHARE, config.ATTR_EDIT_TIP):
         at = geo.findPrimAttrib(name)
         if at is not None:
             sections.append((name, [tuple(p.attribValue(at)) for p in geo.iterPrims()]))
@@ -5750,6 +5769,10 @@ def lock_handles(node, lock_ids: Sequence[int] | None = None) -> dict[int, dict]
             "tilt": [float(t) for t in logic.lock_tilts(lk.tilt, len(H))], "tilted": bool(lk.tilted),
             "width": [float(v) for v in logic.lock_sections(lk.widths, len(H))],
             "thick": [float(v) for v in logic.lock_sections(lk.depths, len(H))], "sectioned": bool(lk.sectioned),
+            # t225: a measured lock's last handle sets its tip: its shares of the width / depth before it (the card's own
+            # while not set), None on any other lock
+            "tip": {"width": lk.tip_share("width"), "thick": lk.tip_share("depth"), "set": bool(lk.tipped)}
+            if lk.is_measured else None,
             "shares": [float(v) for v in logic.lock_shares(lk.shares, len(H))], "uneven": bool(lk.shares)}
     return out
 
@@ -6213,6 +6236,7 @@ def set_section(node, values: dict, which: str, mul: bool = False) -> dict:
     unit = _unit(node)
     rows = None
     new_values: dict[int, list[float]] = {}
+    tips: list[str] = []
     for lid, changes in given.items():
         lk = _lock_or_raise(data, lid)
         if lk.drawn:
@@ -6223,7 +6247,13 @@ def set_section(node, values: dict, which: str, mul: bool = False) -> dict:
             if row is None:
                 raise KeyError(f"lock {lid} has no spine (not detected)")
             K = len(_handles_now(lk, row, unit)[0])
-        new_values[lid] = logic.set_sections(getattr(lk, field_name), K, changes, mul=mul)
+        if lk.is_measured and K - 1 in changes:        # t225: its last handle is the tip (`set_tip`)
+            tips.append(lk.name)
+            changes = {k: v for k, v in changes.items() if k != K - 1}
+            if not changes:
+                continue
+        new = logic.set_sections(getattr(lk, field_name), K, changes, mul=mul)
+        new_values[lid] = logic.follow_tip(new) if lk.is_measured else new
     changed: list[int] = []
     for lid, new in new_values.items():
         lk = data.lock(lid)
@@ -6237,7 +6267,42 @@ def set_section(node, values: dict, which: str, mul: bool = False) -> dict:
         write_data(node, data, config.UNDO_SPINE[which])
     names = [data.lock(i).name for i in changed]
     word = "Width" if which == "width" else "Depth"
-    return {"locks": changed, "message": f"{word}: {', '.join(names)}" if names else f"{word}: nothing changed"}
+    said = f"{word}: {', '.join(names)}" if names else f"{word}: nothing changed"
+    if tips:
+        said += "; the tip is set apart (pick the last handle alone)"
+    return {"locks": changed, "message": said}
+
+
+def set_tip(node, values: dict, which: str, add: bool = False) -> dict:
+    """t225: how open the tip of measured locks is (their last handle), ONE undo step config.UNDO_SPINE["width" |
+    "thick"]. `values`: {lock id: share}, the share of the lock's width / depth (`which` "width" / "thick") left at its
+    end: 0 the hair meets in a point, 1 as wide as the lock before its tip, None back to the card's own tip. `add` adds it
+    to what the tip has (a viewport drag). Clamped to config.TIP_RANGE. Raises ValueError (nothing written) for a value
+    that is no number or a lock that is not measured (a drawn lock's tip is its Tip taper). Roots and regions are not
+    touched. Returns {"locks": ids changed, "message"}."""
+    if which not in ("width", "thick"):
+        raise ValueError(f"which {which!r}: 'width' or 'thick'")
+    side = "width" if which == "width" else "depth"
+    given = {}
+    for key, v in dict(values).items():
+        lid = _lock_id(key)
+        if isinstance(v, bool) or (v is None and add):
+            raise ValueError(f"lock {lid}: tip {side}: a number")
+        given[lid] = None if v is None else float(_finite(v, f"lock {lid}: tip {side}").reshape(-1)[0])
+    data = read_data(node)
+    changed = []
+    for lid, v in given.items():
+        lk = _lock_or_raise(data, lid)
+        if not lk.is_measured:
+            raise ValueError(f"{lk.name} is not a measured lock: its last handle has a Width and Depth \u00d7")
+        new = logic.clean_tip(v if v is None or not add else lk.tip_share(side) + v)
+        if new != getattr(lk, "tip_" + side):
+            setattr(lk, "tip_" + side, new)
+            changed.append(lid)
+    if changed:
+        write_data(node, data, config.UNDO_SPINE[which])
+    names = [data.lock(i).name for i in changed]
+    return {"locks": changed, "message": f"Tip {side}: {', '.join(names)}" if names else f"Tip {side}: nothing changed"}
 
 
 def picks(node):
@@ -6482,6 +6547,8 @@ def lock_record(node, lock_id: int) -> dict:
     rec = {"source": lk.name, "group": lk.group, "points": h["points"], "frame": h["frame"], "tilt": list(h["tilt"]),
            "widths": list(h["width"]), "depths": list(h["thick"]), "drawn": bool(lk.drawn),
            "shares": list(lk.shares)}
+    if lk.is_measured:
+        rec["tip"] = [lk.tip_width, lk.tip_depth]          # t225 (Paste shape on a measured lock)
     if lk.drawn:
         rec.update(width_cm=lk.width_cm, depth_cm=lk.depth_cm, taper=lk.taper, width_ramp=list(lk.width_ramp),
                    depth_ramp=list(lk.depth_ramp), card_widths=list(rec["widths"]),
@@ -6492,6 +6559,11 @@ def lock_record(node, lock_id: int) -> dict:
     pr = geo.prim(row["prim"])
     W = np.array([v.point().floatAttribValue("lock_width") for v in pr.vertices()]) * unit
     T = np.array([v.point().floatAttribValue("lock_thick") for v in pr.vertices()]) * unit
+    if lk.tipped and geo.findPrimAttrib(config.ATTR_TIP_QW) is not None:    # t225: a drawn copy keeps the open tip
+        qw, qd = (np.array(pr.attribValue(a)) for a in (config.ATTR_TIP_QW, config.ATTR_TIP_QD))
+        if len(qw) == len(W) and len(qd) == len(T):
+            iw, it = pr.attribValue(config.ATTR_TIP_REF)
+            W, T = np.maximum(W + W[iw] * qw, 0.0), np.maximum(T + T[it] * qd, 0.0)
     S = logic.arc_lengths(row["P"])
     S = S / max(float(S[-1]), 1e-12)
     shares = logic.handle_shares(K) if K > 1 else np.array([0.0])
@@ -6601,6 +6673,8 @@ def paste_shape(node, rec: dict, lock_ids: Iterable[int]) -> dict:
         lk.widths = logic.resample_sections(rec.get("widths") or [], K)
         lk.depths = logic.resample_sections(_rec_get(rec, "depths", "thicks") or [], K)
         lk.shares = _rec_shares(rec, K)
+        if lk.is_measured and rec.get("tip"):
+            lk.tip_width, lk.tip_depth = rec["tip"]
         changed.append(lid)
     if changed:
         write_data(node, data, config.UNDO_SPINE["paste_shape"])
@@ -7010,6 +7084,7 @@ def spines_from_publish(data: model.GroomData, published: model.GroomData) -> tu
                 continue
             lk.spine, lk.handles, lk.tilt = list(p.spine), p.handles, list(p.tilt)
             lk.shares = list(p.shares)          # note 28: uneven handles go with the edit
+            lk.tip_width, lk.tip_depth = p.tip_width, p.tip_depth      # t225
             if p.edited:
                 got["edited"].append(p.name)
     if got["drawn"] or got["edited"]:
@@ -7165,7 +7240,7 @@ __all__ = [
     # v0.2b control points and drawn locks (the viewer state B3 and the panel B4)
     "lock_handles", "lock_spines", "set_points", "reset_points", "rotate_points", "scale_points", "set_handle_count", "insert_handle", "remove_handles",
     "handle_share_at", "redraw_lock",
-    "set_tilt", "picks", "set_picks", "edit_tilt_values", "set_section", "edit_section_values", "lock_shapes",
+    "set_tilt", "picks", "set_picks", "edit_tilt_values", "set_section", "set_tip", "edit_tip_values", "edit_section_values", "lock_shapes",
     "lock_record", "duplicate_lock", "paste_lock", "paste_shape", "remove_locks", "shown_as_mesh",
     "draw_lock", "pen_lock", "set_drawn", "drawn_ramp", "set_drawn_ramp", "delete_drawn_locks", "edited_ids", "drawn_ids", "hair_wired", "scalp_wired", "animated_scalp", "current_frame",
     "import_spines", "spines_from_publish", "spine_record", "NODE_SPINES_MEASURED", "NODE_MESH_CARRIED",

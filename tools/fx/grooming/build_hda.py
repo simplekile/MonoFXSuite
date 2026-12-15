@@ -2465,6 +2465,7 @@ function vector[] tilt_strand(vector P[]; float u0; float ub) {
 # goes back to where it was before the clump levels (input 1), smoothly; any other lock: nothing is written
 VEX_CLUMP_TIP = """
 if (!prim(2, "measured", 0)) return;
+float hold = prim(2, "tip_hold", 0);        // t225: an open tip's clumps hold to the strands' ends (tip_profile)
 int pts[] = primpoints(0, @primnum);
 int pre[] = primpoints(1, @primnum);
 int n = len(pts);
@@ -2473,6 +2474,7 @@ float a = 1.0 - @SHARE@;
 float u0 = f@fit_u0;
 for (int i = 1; i < n; i++) {
     float w = smooth(a, 1.0, lerp(u0, 1.0, float(i) / (n - 1)));
+    if (hold > 0) w *= 1 - hold;
     if (w <= 0) continue;
     vector p0 = point(0, "P", pts[i]), p1 = point(1, "P", pre[i]);
     setpointattrib(0, "P", pts[i], lerp(p0, p1, w));
@@ -2490,6 +2492,153 @@ vector P[]; resize(P, n);
 for (int i = 0; i < n; i++) P[i] = point(0, "P", pts[i]);
 vector Q[] = tilt_strand(P, f@fit_u0, f@fit_blend);
 for (int i = 1; i < n; i++) setpointattrib(0, "P", pts[i], Q[i]);
+"""
+
+# t225: a measured lock's open tip (the user, 2026-12-15: the last handle's width and depth open the tip). tip_profile (after
+# edit_section, `logic.tip_gain`'s rule) writes on a spine whose last handle has a tip (prim edit_tip: width, depth, -1 not
+# set) how much of the section before the tip each station gets back: tip_qw / tip_qd a station, tip_ref the two stations
+# they are shares of. Every reader adds (offset there) x q to the offset here, per axis: the strands (strand_tip, and
+# Section's own target), the made mesh and the rig mesh, so hair and meshes open alike. The arrays are empty on any other
+# lock and every reader then does what it did
+VEX_TIP_LIB = r"""
+// a station array read at u (uniform by station, as primuv reads the spine)
+function float tip_q(float q[]; float u) {
+    int n = len(q);
+    if (n < 2) return 0;
+    float x = clamp(u, 0, 1) * (n - 1);
+    int i = min(int(floor(x)), n - 2);
+    return lerp(q[i], q[i + 1], x - i);
+}
+// what the tip adds at u: x and y the offsets where the section is read (width, depth), A and B tip_profile's axes
+function vector tip_add(float qw[]; float qd[]; vector A[]; vector B[]; float u; float x; float y) {
+    int n = len(qw);
+    float g = clamp(u, 0, 1) * (n - 1);
+    int i = min(int(floor(g)), n - 2);
+    float f = g - i;
+    return normalize(lerp(A[i], A[i + 1], f)) * (x * tip_q(qw, u)) + normalize(lerp(B[i], B[i + 1], f)) * (y * tip_q(qd, u));
+}
+"""
+
+VEX_TIP_PROFILE = r"""// t225 tip_profile: see VEX_TIP_LIB; `logic.tip_gain` is this rule in Python
+function float[] tip_gain(float W[]; float v; export int ip) {
+    int n = len(W);
+    float q[]; resize(q, n);
+    int i0 = int(floor(@FROM@ * (n - 1) + 0.5));
+    ip = i0;
+    for (int i = i0 + 1; i < n; i++) if (W[i] > W[ip]) ip = i;
+    if (v < 0 || n < 3 || W[ip] <= 1e-9) return q;
+    float own = W[n - 1] / W[ip];
+    if (own <= @POINT@ && v <= own) return q;
+    int flat = own > @FLAT@;
+    if (flat) { ip = i0; own = W[ip] > 1e-9 ? W[n - 1] / W[ip] : 1.0; }
+    for (int i = ip + 1; i < n; i++) {
+        float ease = flat ? smooth(0, 1, float(i - ip) / (n - 1 - ip))
+                          : 1 - clamp((W[i] - W[n - 1]) / (W[ip] - W[n - 1]), 0, 1);
+        q[i] = (v - own) * ease;
+    }
+    return q;
+}
+f[]@tip_qw = {};
+f[]@tip_qd = {};
+i[]@tip_ref = {};
+f@tip_hold = 0;
+v[]@tip_a = {};
+v[]@tip_b = {};
+float v[] = prim(0, "edit_tip", @primnum);
+if (len(v) < 2 || !prim(0, "measured", @primnum)) return;
+int pts[] = primpoints(0, @primnum);
+int n = len(pts);
+if (n < 3) return;
+int hw = haspointattrib(0, "edit_wf");
+float tmin = prim(0, "depth_min", @primnum);
+float W[], D[]; resize(W, n); resize(D, n);
+for (int i = 0; i < n; i++) {
+    float fw = hw ? point(0, "edit_wf", pts[i]) : 1.0, ft = hw ? point(0, "edit_tf", pts[i]) : 1.0;
+    float w_ = point(0, "lock_width", pts[i]), d_ = point(0, "lock_thick", pts[i]);
+    W[i] = w_ * fw;
+    D[i] = max(d_ * ft, tmin * W[i]);
+}
+int iw, id;
+float qw[] = tip_gain(W, v[0], iw), qd[] = tip_gain(D, v[1], id);
+float hold = 0;
+int any = 0;
+foreach (float q; qw) if (q != 0) { any = 1; hold = max(hold, v[0]); break; }
+foreach (float q; qd) if (q != 0) { any = 1; hold = max(hold, v[1]); break; }
+if (!any) return;                       // a point asked of a pointed card: the lock as it was
+// Minimum depth holds on the open tip too: never thinner than that share of its width there
+if (D[id] > 1e-9)
+    for (int i = 0; i < n; i++)
+        if (qw[i] > 0) qd[i] = max(qd[i], (tmin * (W[i] + W[iw] * qw[i]) - D[i]) / D[id]);
+f[]@tip_qw = qw;
+f[]@tip_qd = qd;
+i[]@tip_ref = array(iw, id);
+f@tip_hold = smooth(0, @HOLD@, hold);
+// the axes the added part lies on, blurred along the lock ([1 2 1], ends kept): a spine that turns sharply before its tip
+// folded the open side over
+vector A[], B[]; resize(A, n); resize(B, n);
+for (int i = 0; i < n; i++) {
+    vector t = normalize(vector(point(0, "tangentu", pts[i]))), a = point(0, "lock_axis", pts[i]);
+    A[i] = normalize(a - t * dot(a, t));
+    B[i] = cross(t, A[i]);
+}
+for (int it = 0; it < @PASSES@; it++) {
+    vector A0[] = A, B0[] = B;
+    for (int i = 0; i < n; i++) {
+        int p = max(i - 1, 0), q = min(i + 1, n - 1);
+        A[i] = normalize(A0[p] + 2 * A0[i] + A0[q]);
+        B[i] = normalize(B0[p] + 2 * B0[i] + B0[q]);
+    }
+}
+v[]@tip_a = A;
+v[]@tip_b = B;
+""".replace("@FROM@", repr(float(config.TIP_BODY_FROM))).replace("@POINT@", repr(float(config.TIP_POINT))) \
+    .replace("@FLAT@", repr(float(config.TIP_FLAT))).replace("@HOLD@", repr(float(config.TIP_HOLD))) \
+    .replace("@PASSES@", str(int(round(2 * config.TIP_FRAME_SMOOTH ** 2))))
+
+# the strands: each one's own offset from the spine where its section is read (tip_ref), added back by q towards its end.
+# A strand that joins the lock past that place (or whose root fan reaches over it) is read where its fan ends, scaled to
+# the section there. The root does not move
+VEX_STRAND_TIP = VEX_TIP_LIB + r"""// t225 strand_tip (a prim wrangle, input 1 the lock's spine)
+float qw[] = prim(1, "tip_qw", 0);
+if (len(qw) == 0) return;
+float qd[] = prim(1, "tip_qd", 0);
+vector A[] = prim(1, "tip_a", 0), B[] = prim(1, "tip_b", 0);
+int ref[] = prim(1, "tip_ref", 0);
+int pts[] = primpoints(0, @primnum);
+int n = len(pts);
+if (n < 3 || len(ref) < 2) return;
+float u0 = f@fit_u0, ub = f@fit_blend;
+vector P[]; resize(P, n);
+for (int i = 0; i < n; i++) P[i] = point(0, "P", pts[i]);
+int hw = haspointattrib(1, "edit_wf");
+float tmin = prim(1, "depth_min", 0);
+float off[] = array(0.0, 0.0);
+for (int ax = 0; ax < 2; ax++) {
+    float ur = float(ref[ax]) / (len(qw) - 1);
+    float us = clamp(max((ur - u0) / max(1 - u0, 1e-6), ub), 0, 1);
+    float x = us * (n - 1);
+    int k = min(int(floor(x)), n - 2);
+    vector p = lerp(P[k], P[k + 1], x - k);
+    float at = lerp(u0, 1, us);
+    float size[], at2[] = array(ur, at);
+    foreach (float uu; at2) {
+        vector uv = set(uu, 0, 0);
+        float w = primuv(1, "lock_width", 0, uv), th = primuv(1, "lock_thick", 0, uv);
+        if (hw) { w *= primuv(1, "edit_wf", 0, uv); th *= primuv(1, "edit_tf", 0, uv); }
+        append(size, ax ? max(th, tmin * w) : w);
+    }
+    vector uv = set(at, 0, 0);
+    vector c = primuv(1, "P", 0, uv), t = normalize(primuv(1, "tangentu", 0, uv)), a = primuv(1, "lock_axis", 0, uv);
+    a = normalize(a - t * dot(a, t));
+    float o = dot(p - c, ax ? cross(t, a) : a);
+    if (at > ur + 1e-5) o = clamp(o * size[0] / max(size[1], 0.05 * size[0]), -size[0], size[0]);
+    off[ax] = o;
+}
+for (int i = 1; i < n; i++) {
+    float us = float(i) / (n - 1), u = lerp(u0, 1, us);
+    if (tip_q(qw, u) == 0 && tip_q(qd, u) == 0) continue;
+    setpointattrib(0, "P", pts[i], P[i] + tip_add(qw, qd, A, B, u, off[0], off[1]) * smooth(0, ub, us));
+}
 """
 
 VEX_STRAND_SMOOTH = VEX_RAIL_FN + """// a surface lookup can land on a fold of the flattened mesh and throw one point off (Helen: 2-11 %
@@ -2755,6 +2904,10 @@ f@fx_levels = p[%(p0)d];
 f@fx_stray_amount = p[%(p0)d + 2];
 f@fx_stray_rate = p[%(p0)d + 3];
 f@fx_preserve = p[%(p0)d + 4];
+// t225: a measured lock's open tip: Preserve length took the sideways pull off the strands' ends, up to 3.4 cm on Helen
+// hair_base_08 opened to 1 (a shorter lock, each clump's ends ragged). At a point the ends meet whatever it does
+float hold = prim(1, "tip_hold", 0);
+if (hold > 0) f@fx_preserve = 0;
 f@fx_crossover = p[%(p0)d + 5];
 // each clump level's Profile (effects_net._profile: offset, keys and basis of its (u, v) pairs in fx_r) as the
 // %(pk)d keys of Hair Clump's Clump Profile ramp, (u, v, basis) each: a key past the profile's last repeats it, which
@@ -3095,7 +3248,7 @@ for (int i = k + 1; i < n; i++) setpointattrib(0, "P", pts[i], Q[i]);
 """
 
 # Section shape (S4, Q10-Q15): the keys' polar tables on the spine (fx_sec_u, fx_sec_a, fx_sec_R at SECTION_RAYS)
-VEX_FX_SECTION_LIB = r"""
+VEX_FX_SECTION_LIB = VEX_TIP_LIB + r"""
 #define KR @RAYS@
 // the lock's section box about the spine at uu (as made_mesh builds it): x0..x1 across the width, y0..y1 through
 function float[] sec_box(int sp; float uu; int drawn_lk) {
@@ -3178,10 +3331,21 @@ VEX_CLUMP_EDGE = VEX_FX_SECTION_LIB + """// t202 (edge fill): hairclump pulls ea
 int n = nprimitives(0);
 if (n == 0 || nprimitives(1) != n) return;
 int NB = @NB@, NS = @NS@;
+float tqw[] = prim(2, "tip_qw", 0), tqd[] = prim(2, "tip_qd", 0);
+int tref[] = prim(2, "tip_ref", 0);
 float bx[]; resize(bx, NB * 4);            // band * 4: centre x, half width, centre y, half depth (the box, union)
 for (int j = 0; j < NB; j++) {
     float uu = (j + 0.5) / NB;
     float b0[] = sec_box(2, uu, 1), b1[] = sec_box(2, uu, 0);
+    if (len(tqw) > 0) {                     // t225: the open tip's box
+        float kw = tip_q(tqw, uu), kd = tip_q(tqd, uu);
+        for (int s = 0; s < 2; s++) {
+            float rw[] = sec_box(2, float(tref[0]) / (len(tqw) - 1), 1 - s);
+            float rd[] = sec_box(2, float(tref[1]) / (len(tqw) - 1), 1 - s);
+            if (s == 0) { b0[0] += rw[0] * kw; b0[1] += rw[1] * kw; b0[2] += rd[2] * kd; b0[3] += rd[3] * kd; }
+            else { b1[0] += rw[0] * kw; b1[1] += rw[1] * kw; b1[2] += rd[2] * kd; b1[3] += rd[3] * kd; }
+        }
+    }
     float x0 = min(b0[0], b1[0]), x1 = max(b0[1], b1[1]), y0 = min(b0[2], b1[2]), y1 = max(b0[3], b1[3]);
     bx[j * 4] = 0.5 * (x0 + x1); bx[j * 4 + 1] = max(0.5 * (x1 - x0), 1e-6);
     bx[j * 4 + 2] = 0.5 * (y0 + y1); bx[j * 4 + 3] = max(0.5 * (y1 - y0), 1e-6);
@@ -3397,6 +3561,14 @@ float rho1 = prim(0, "sec_rho", pr), rho0 = prim(0, "sec_rho0", pr), th = prim(0
 float ul = lerp(u0, 1, us);
 vector targ[];
 float uus[] = array(u0, ul);
+float qw[] = prim(1, "tip_qw", 0), qd[] = prim(1, "tip_qd", 0);    // t225: an open tip: the shape's own place before it
+float tqw = tip_q(qw, ul), tqd = tip_q(qd, ul), ox[], oy[];
+int opened = tqw != 0 || tqd != 0;
+if (opened) {
+    int ref[] = prim(1, "tip_ref", 0);
+    append(uus, float(ref[0]) / (len(qw) - 1));
+    append(uus, float(ref[1]) / (len(qw) - 1));
+}
 foreach (float uu; uus) {
     float bx[] = sec_box(1, uu, drawn_lk);
     float asp;
@@ -3414,8 +3586,13 @@ foreach (float uu; uus) {
     a = normalize(a - t * dot(a, t));
     vector b = cross(t, a);
     append(targ, c + a * (0.5 * (bx[0] + bx[1]) + q.x * hx) + b * (0.5 * (bx[2] + bx[3]) + q.y * hy));
+    if (opened) { append(ox, 0.5 * (bx[0] + bx[1]) + q.x * hx); append(oy, 0.5 * (bx[2] + bx[3]) + q.y * hy); }
 }
 vector Pt = targ[1] + (root - targ[0]) * (1 - smooth(0, ub, us));
+if (opened) {
+    vector A[] = prim(1, "tip_a", 0), B[] = prim(1, "tip_b", 0);
+    Pt += tip_add(qw, qd, A, B, ul, ox[2], oy[3]) * smooth(0, ub, us);
+}
 @P = lerp(@P, Pt, w);
 """.replace("@TF0@", repr(float(config.EDGE_TIP_FADE[0]))).replace("@TF1@", repr(float(config.EDGE_TIP_FADE[1]))) \
     .replace("@BLUE@", "1" if config.SECTION_BLUE_NOISE else "0").replace("@BRR@", repr(float(config.BLUE_ROOT_RHO))) \
@@ -4035,6 +4212,12 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
     if (sec && len(rays) < 3) { resize(rays, KR); for (int j = 0; j < KR; j++) rays[j] = j; }
     int NL = sec ? len(rays) : N;
     int ring[]; resize(ring, n * NL);
+    float tqw[] = prim(1, "tip_qw", pr), tqd[] = prim(1, "tip_qd", pr);     // t225: an open tip
+    int tref[] = prim(1, "tip_ref", pr);
+    int tip = len(tqw) == n && len(tref) == 2;
+    vector TA[] = prim(1, "tip_a", pr), TB[] = prim(1, "tip_b", pr);
+    float SX[], SY[]; vector SP[];
+    if (tip) { resize(SX, n * NL); resize(SY, n * NL); resize(SP, n * NL); }
     for (int i = 0; i < n; i++) {
         int p = pts[i];
         vector c = point(1, "P", p), t = normalize(point(1, "tangentu", p)), a = point(1, "lock_axis", p);
@@ -4079,6 +4262,10 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
                 int np = addpoint(0, c + a2 * (cx + rr * dir.x) + b2 * (cy + rr * dir.y));
                 setpointattrib(0, "piece", np, pc);
                 ring[i * NL + j] = np;
+                if (tip) {
+                    SX[i * NL + j] = cx + rr * dir.x; SY[i * NL + j] = cy + rr * dir.y;
+                    SP[i * NL + j] = c + a2 * (cx + rr * dir.x) + b2 * (cy + rr * dir.y);
+                }
             }
             continue;
         }
@@ -4090,8 +4277,19 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
             int np = addpoint(0, c + a2 * sx + b2 * sy);
             setpointattrib(0, "piece", np, pc);
             ring[i * N + j] = np;
+            if (tip) { SX[i * N + j] = sx; SY[i * N + j] = sy; SP[i * N + j] = c + a2 * sx + b2 * sy; }
         }
     }
+    // the open tip: each ring point's own offset before the tip added back, as the strands' (strand_tip)
+    if (tip)
+        for (int i = 0; i < n; i++) {
+            if (tqw[i] == 0 && tqd[i] == 0) continue;
+            for (int j = 0; j < NL; j++) {
+                int k = i * NL + j;
+                setpointattrib(0, "P", ring[k], SP[k] + TA[i] * (SX[tref[0] * NL + j] * tqw[i])
+                                                      + TB[i] * (SY[tref[1] * NL + j] * tqd[i]));
+            }
+        }
     for (int i = 0; i < n - 1; i++)
         for (int j = 0; j < (NL == 2 ? 1 : NL); j++) {          // a ribbon (2) is one sheet, not two faces back to back
             int j1 = (j + 1) % NL;
@@ -4187,6 +4385,12 @@ foreach (int oi; order) {
         ray[s] = det_cossin(tha[s]);
     }
     vector rp[]; resize(rp, n * SS);
+    float tqw[] = prim(1, "tip_qw", pr), tqd[] = prim(1, "tip_qd", pr);     // t225: an open tip, as made_mesh's
+    int tref[] = prim(1, "tip_ref", pr);
+    int tip = len(tqw) == n && len(tref) == 2;
+    vector TA[] = prim(1, "tip_a", pr), TB[] = prim(1, "tip_b", pr);
+    float SX[], SY[];
+    if (tip) { resize(SX, n * SS); resize(SY, n * SS); }
     vector cen[]; resize(cen, n);
     for (int i = 0; i < n; i++) {
         int p = pts[i];
@@ -4227,8 +4431,17 @@ foreach (int oi; order) {
                 sx = cx + rr * dir.x; sy = cy + rr * dir.y;
             }
             rp[i * SS + s] = c + a2 * sx + b2 * sy;
+            if (tip) { SX[i * SS + s] = sx; SY[i * SS + s] = sy; }
         }
     }
+    if (tip)
+        for (int i = 0; i < n; i++) {
+            if (tqw[i] == 0 && tqd[i] == 0) continue;
+            for (int s = 0; s < SS; s++) {
+                int k = i * SS + s;
+                rp[k] += TA[i] * (SX[tref[0] * SS + s] * tqw[i]) + TB[i] * (SY[tref[1] * SS + s] * tqd[i]);
+            }
+        }
     // R rings at equal arc length along the spine
     float acc[]; resize(acc, n);
     for (int i = 1; i < n; i++) acc[i] = acc[i - 1] + distance(cen[i], cen[i - 1]);
@@ -5068,7 +5281,8 @@ def build_network(sub) -> None:
                              "grooming_adapter.cook_drawn_locks(hou.pwd())\n")
     # B7': width / thickness per handle as point factors (only on the spines of the locks that have one)
     edit_sections = _wrangle(sub, "edit_section", VEX_EDIT_SECTION, PRIM, [drawn])
-    root_oval = _wrangle(sub, "root_oval", VEX_ROOT_OVAL, PRIM, [edit_sections])   # note 49: the root area
+    tip_prof = _wrangle(sub, "tip_profile", VEX_TIP_PROFILE, PRIM, [edit_sections])   # t225: a measured lock's open tip
+    root_oval = _wrangle(sub, "root_oval", VEX_ROOT_OVAL, PRIM, [tip_prof])   # note 49: the root area
     spines = _node(sub, "null", "SPINES", [root_oval])
     # the lock's mesh on its edited spine (VEX_MESH_CARRY): one geometry every reader of a lock's mesh reads. With
     # no lock edited it is the mesh itself (the switch), so a groom without edits cooks as before v0.2b
@@ -5294,7 +5508,8 @@ def build_network(sub) -> None:
     fit = _wrangle(sub, "fit_to_lock", VEX_FIT, POINT, [fit_root, begin, frame, fit_cloud])
     sm_strand = _wrangle(sub, "strand_smooth", VEX_STRAND_SMOOTH, PRIM, [fit, begin])
     sm_apply = _wrangle(sub, "strand_smooth_apply", VEX_STRAND_SMOOTH_APPLY, POINT, [sm_strand])
-    sm_clean = _node(sub, "attribdelete", "strand_smooth_clean", [sm_apply], primdel="smooth_p")
+    sm_tip = _wrangle(sub, "strand_tip", VEX_STRAND_TIP, PRIM, [sm_apply, begin])   # t225
+    sm_clean = _node(sub, "attribdelete", "strand_smooth_clean", [sm_tip], primdel="smooth_p")
     tags = _wrangle(sub, "strand_tags", VEX_STRAND_TAGS, PRIM, [sm_clean, begin])
     # clump on the lock's own region: hairgen's skinprim / skinprimuv index this region cut, so they
     # are valid on it as they are (one hairclump over the whole scalp needed them looked up again)

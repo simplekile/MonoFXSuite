@@ -575,7 +575,7 @@ def _show_points(ui, strip: dict, narrow: bool) -> None:
         sec = strip.get(which) or {}
         box.setVisible(bool(ids))
         f.setEnabled(bool(sec.get("n")))
-        f.setFixedWidth(z.px(60))
+        f.setFixedWidth(z.px(72 if sec.get("tip_handle") else 60))      # "tip 0.25"
         if not f.hasFocus():
             f.setText(sec.get("text", ""))
         f.setPlaceholderText("mixed" if sec.get("mixed") else "–")

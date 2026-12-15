@@ -18,7 +18,8 @@ from tools.fx.grooming import effects as fx
 from tools.fx.grooming import limits
 from tools.fx.grooming import logic
 
-SCHEMA = 18     # 18 (v0.4, docs/plans/grooming_v0_4.md W1a): a lock's `motion` (`config.MOTIONS`), the hair rig's
+SCHEMA = 19     # 19 (t225): a measured lock's `tip_width` / `tip_depth`; its last handle has no multiplier of its own.
+                # 18 (v0.4, docs/plans/grooming_v0_4.md W1a): a lock's `motion` (`config.MOTIONS`), the hair rig's
                 # frozen record `rig` (`RigRecord`) and `rig_pending` (W3); a 17 file has none (only the number moves).
                 # 17: a shell is one loft (`Shell.sections` / `seed`; schema 16 caps and sheets become seeded lofts,
                 # a 16 lock binding is dropped; docs/plans/grooming_hair_shell_draw.md section 7). 16: hair shells (`shells`, `shell_id_high`, `Lock.shell`; docs/plans/grooming_hair_shell_draw.md);
@@ -827,6 +828,24 @@ class Lock:
     # v0.4 P8: the artist's side for the lock's bones, one of config.RIG_SIDES_NAMES; None = Auto (the rule,
     # `rig.auto_side`). Written to the JSON only when set. A published chain keeps its side until Rename bones
     side: str | None = None
+    # t225: a measured lock's tip, set on its last handle: the share of the lock's width / depth left there (0 a point, 1 as
+    # wide as the lock before it), None = the card's own. Written to the JSON only when set
+    tip_width: float | None = None
+    tip_depth: float | None = None
+
+    @property
+    def tipped(self) -> bool:
+        return self.is_measured and (self.tip_width is not None or self.tip_depth is not None)
+
+    def tip_own(self, which: str) -> float:
+        """The card's own tip share, "width" or "depth" (a measured lock's)"""
+        values = self.measured.values(which) if self.measured is not None else ()
+        return logic.tip_own(values[::-1] if self.root_flip else values)
+
+    def tip_share(self, which: str) -> float:
+        """The tip's share as the last handle shows it: set, else the card's own."""
+        got = self.tip_width if which == "width" else self.tip_depth
+        return self.tip_own(which) if got is None else float(got)
 
     @property
     def is_measured(self) -> bool:
@@ -855,7 +874,7 @@ class Lock:
     def edited(self) -> bool:
         """Its shape was edited: control points stored on a lock of the mesh, a drawn lock whose curve is no
         longer the one drawn (`drawn_curve`), a tilt over config.TILT_STILL, or a handle's width / thickness off 1."""
-        if self.tilted or self.sectioned:
+        if self.tilted or self.sectioned or self.tipped:
             return True
         if self.drawn:
             return len(self.drawn_curve) > 0 and list(self.curve) != list(self.drawn_curve)
@@ -867,8 +886,10 @@ class Lock:
         edit."""
         if not self.edited:
             had = bool(self.shares)          # note 28: uneven handles on the measured spine go even again
+            self.tip_width = self.tip_depth = None
             self.tilt, self.widths, self.depths, self.shares = [], [], [], []
             return had
+        self.tip_width = self.tip_depth = None
         self.tilt, self.widths, self.depths, self.shares = [], [], [], []
         if self.drawn:
             if len(self.drawn_curve) > 0:
@@ -894,6 +915,8 @@ class Orphan:
     widths: list[float] = field(default_factory=list)   # B7': its width / thickness per handle, kept with the edit
     depths: list[float] = field(default_factory=list)
     shares: list[float] = field(default_factory=list)   # note 28: its handles' shares, kept with the edit
+    tip_width: float | None = None                      # t225: its tip (written to the JSON only when set)
+    tip_depth: float | None = None
     # t145: where its root was at detection (scene units), so Give settings offers the nearest lock first; None for
     # a lock that went missing before it was kept (written to the JSON only when known)
     root: tuple[float, float, float] | None = None
@@ -914,6 +937,7 @@ class Orphan:
         return cls(id=lk.id, name=lk.name, group=lk.group, overrides=dict(lk.overrides), root_flip=lk.root_flip,
                    excluded=lk.excluded, spine=list(lk.spine), handles=lk.handles, tilt=list(lk.tilt),
                    widths=list(lk.widths), depths=list(lk.depths), shares=list(lk.shares),
+                   tip_width=lk.tip_width, tip_depth=lk.tip_depth,
                    root=tuple(float(c) for c in lk.root) if not lk.drawn else None)
 
 
@@ -1482,6 +1506,8 @@ class GroomData:
             lk.spine, lk.handles, lk.tilt = list(orphan.spine), orphan.handles, list(orphan.tilt)
             lk.widths, lk.depths = list(orphan.widths), list(orphan.depths)
             lk.shares = list(orphan.shares)
+        if not lk.drawn and (orphan.tip_width is not None or orphan.tip_depth is not None):
+            lk.tip_width, lk.tip_depth = orphan.tip_width, orphan.tip_depth
         lk.match = "ok"
         if keep_name and orphan.name and orphan.name != lk.name and \
                 not any(x.name == orphan.name for x in self.locks if x is not lk):
@@ -1580,9 +1606,21 @@ class GroomData:
                 level["length_mult"] = new
         return moved
 
+    def settle_tips(self) -> None:
+        """t225: the last handle of a measured lock sets its tip (`tip_width` / `tip_depth`), so it has no Width / Depth
+        multiplier of its own: it takes the one of the handle before it, on data stored or pasted before too."""
+        for lk in self.locks:
+            if lk.is_measured:
+                if lk.widths:
+                    lk.widths = logic.follow_tip(lk.widths)
+                if lk.depths:
+                    lk.depths = logic.follow_tip(lk.depths)
+                lk.tip_width, lk.tip_depth = logic.clean_tip(lk.tip_width), logic.clean_tip(lk.tip_depth)
+
     def clamp_numbers(self) -> None:
         """Every stored number inside its hard range (`limits`), in place: what `write_data` runs on data a script
         made, so nothing that would hang the cook reaches the node (a load clamps the same way)."""
+        self.settle_tips()
         mode = self.length_mode()
         for level in [self.defaults] + [g.overrides for g in self.groups] + [lk.overrides for lk in self.locks]:
             for k, v in level.items():
@@ -2205,6 +2243,9 @@ class GroomData:
         for o in out.get("orphans", []):
             if o.get("root") is None:
                 o.pop("root", None)          # t145: an orphan's root only when known (older data stays as it was)
+            for key in ("tip_width", "tip_depth"):
+                if o.get(key) is None:
+                    o.pop(key, None)
         for sh in out.get("shells", []):
             for key in ("seed", "apex"):
                 if sh.get(key) is None:
@@ -2222,6 +2263,9 @@ class GroomData:
                 lk.pop("motion", None)       # schema 18: only when not the default
             if lk.get("side") is None:
                 lk.pop("side", None)         # P8: only on a lock whose side the artist set
+            for key in ("tip_width", "tip_depth"):
+                if lk.get(key) is None:
+                    lk.pop(key, None)        # t225: only on a lock whose tip the artist set
             if lk.get("measured") is None or not measured:
                 lk.pop("measured", None)     # schema 11: only on a measured lock (older data stays as it was)
             else:
@@ -2246,6 +2290,7 @@ class GroomData:
             recs = measured_records(measured)
             for lk in out.locks:
                 lk.measured = recs.get(lk.id) if lk.source == config.SOURCE_MESH else None
+        out.settle_tips()
         if not text or not text.strip():
             return out
         for lk in out.locks:            # a drawn lock saved before `drawn_curve`: as drawn = as it is now
@@ -2300,6 +2345,7 @@ class GroomData:
                     shell=_clean_binding(lk.get("shell")),
                     motion=_motion(lk.get("motion")),
                     side=_lock_side(lk.get("side")),
+                    tip_width=logic.clean_tip(lk.get("tip_width")), tip_depth=logic.clean_tip(lk.get("tip_depth")),
                 )
                 for lk in raw.get("locks", [])
             ],
@@ -2309,7 +2355,9 @@ class GroomData:
                        root_flip=bool(o.get("root_flip", False)), excluded=bool(o.get("excluded", False)),
                        spine=_points(o.get("spine")), handles=_handles(o.get("handles")), tilt=_tilts(o.get("tilt")),
                        widths=_sections(o.get("widths")), depths=_sections(o.get("depths")),
-                       shares=_shares(o.get("shares")), root=_root_or_none(o.get("root")))
+                       shares=_shares(o.get("shares")),
+                       tip_width=logic.clean_tip(o.get("tip_width")), tip_depth=logic.clean_tip(o.get("tip_depth")),
+                       root=_root_or_none(o.get("root")))
                 for o in raw.get("orphans", [])
             ],
             regions_stale=bool(raw.get("regions_stale", False)),
@@ -2360,6 +2408,9 @@ def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
     if version == SCHEMA:
         return raw
     raw = dict(raw)
+    if version == 18:        # 18 -> 19 (t225): no lock has a tip yet (`settle_tips` sees to the last multipliers)
+        raw["schema"] = SCHEMA
+        return raw
     if version == 17:
         # 17 -> 18 (v0.4): a lock's `motion`, the rig record `rig` and `rig_pending` are new; a schema 17 file has none,
         # so every lock moves with the rig mesh and nothing is frozen. Only the number changes

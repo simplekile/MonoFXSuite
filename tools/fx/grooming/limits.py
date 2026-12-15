@@ -113,6 +113,7 @@ LAYER_DENSITY = SETTINGS["density"]
 LAYER_OPACITY = Limit(0.0, 100.0, "%", "none to all of the layer")
 LAYER_VALUE = Limit(0.0, 1.0, why="a mask's grey: 0 black, 1 white")
 TILT = Limit(-720.0, 720.0, "°", "two full turns of a handle's cross-section either way")
+TIP_SHARE = Limit(config.TIP_RANGE[0], config.TIP_RANGE[1], why="config.TIP_RANGE")
 SECTION_X = Limit(config.SECTION_RANGE[0], config.SECTION_RANGE[1], why="config.SECTION_RANGE")
 DRAWN: dict[str, Limit] = {
     "width_cm": Limit(config.DRAWN_WIDTH_RANGE_CM[0], config.DRAWN_WIDTH_RANGE_CM[1], "cm",

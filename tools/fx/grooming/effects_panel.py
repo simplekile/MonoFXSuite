@@ -432,7 +432,8 @@ class EffectsMixin:
             out.append({"type": "toggle", "key": "preserve_length", "label": "Preserve length",
                         "value": bool(p["preserve_length"]),
                         "tip": "Hair Clump › Preserve Length Differences: a clump's strands keep their own lengths;"
-                               " off, every strand is moved toward the clump and their tips meet"})
+                               " off, every strand is moved toward the clump and their tips meet."
+                               " Always off on a lock whose tip you opened (Edit points, last handle)"})
             if e.base:
                 out.append(self._note("Blend per lock: the lock's Clump setting (Locks › Settings)."))
             else:

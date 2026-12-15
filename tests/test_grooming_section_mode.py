@@ -132,7 +132,7 @@ def test_section_drag_is_one_undo_step_with_the_falloff_and_the_pick() -> None:
     # v0.3 note 7: the drag is live (made mesh in a mesh view, hair with Live hair); the release first puts the data
     # from before the drag back, so its write is the one undo step and the live ticks leave nothing behind
     assert rel.index("self._live_back(c)") < rel.index("hou.undos.group(")
-    assert "set_tilt(self.node, by, add=True)" in rel and "set_section(self.node, by, which, mul=True)" in rel
+    assert "set_tilt(self.node, by, add=True)" in rel and "_write_section(by, which, mul=True)" in rel
     press = _method("PointsTool", "_press")
     assert "return self._section_mode()" in press              # Section: empty space is ours (no handle there)
     sync = _method("PointsTool", "_sync_handle_mode")
@@ -169,7 +169,7 @@ def test_a_section_drag_is_live_like_the_handle_note_7() -> None:
     assert "self._live_section(c)" in drag[drag.index('kind == "sdrag"'):drag.index('kind == "section"')]
     live = _method("PointsTool", "_live_section")
     assert "set_tilt(self.node, by, add=True), relative=True" in live
-    assert "set_section(self.node, by, which, mul=True), relative=True" in live
+    assert "_write_section(by, which, mul=True), relative=True" in live
     w = _method("PointsTool", "_live_write")
     assert "hou.undos.disabler()" in w and w.index('parm.set(rec["data0"])') < w.index("                write()")
     assert "pk.STATE.live_hair or" in w and "LIVE_MESH_S" in w

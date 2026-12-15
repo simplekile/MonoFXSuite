@@ -2253,6 +2253,75 @@ def flat_sections(values) -> list[float]:
     return [float(v) for v in values] if sectioned(values) else []
 
 
+def follow_tip(values) -> list[float]:
+    """A measured lock's multipliers: the last handle has none of its own (it sets the tip, t225), it follows the
+    handle before it."""
+    out = [float(v) for v in (values if values is not None else ())]
+    if len(out) > 1:
+        out[-1] = out[-2]
+    return clean_sections(out)
+
+
+def clean_tip(value) -> float | None:
+    """A stored tip share: None (the card's own tip) or a finite number within config.TIP_RANGE (clamped). Anything else
+    is None."""
+    if value is None or isinstance(value, (bool, str, bytes)):
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    lo, hi = config.TIP_RANGE
+    return min(max(v, lo), hi) if math.isfinite(v) else None
+
+
+def tip_station(widths) -> int:
+    """The station the tip's share is measured against: the widest past config.TIP_BODY_FROM of the spine."""
+    W = _np().asarray(widths, dtype=float).reshape(-1)
+    n = len(W)
+    i0 = int(math.floor(config.TIP_BODY_FROM * (n - 1) + 0.5))
+    return i0 + int(W[i0:].argmax()) if n else 0
+
+
+def tip_own(widths) -> float:
+    """The card's own tip as a share of the lock's width (or depth) before it: what the last handle shows while the
+    artist never set it."""
+    W = _np().asarray(widths, dtype=float).reshape(-1)
+    if len(W) < 3:
+        return 1.0
+    ref = float(W[tip_station(W)])
+    return float(W[-1]) / ref if ref > 1e-9 else 0.0
+
+
+def tip_gain(widths, share):
+    """(q, station): what the tip's `share` adds at each station, as a share of the section at `station` (an offset there
+    x q is added to the offset here). The card's own taper is mapped, not bent: with r its width between the tip's (0)
+    and the station's (1), the new width is share x ref at the tip and eases to the card's own by the same r, so it can
+    neither pinch nor bulge. All 0: None, or a point asked of a card that is one. The rule of VEX tip_profile."""
+    np = _np()
+    W = np.asarray(widths, dtype=float).reshape(-1)
+    n = len(W)
+    q = np.zeros(n)
+    ip = tip_station(W)
+    if share is None or share < 0 or n < 3 or W[ip] <= 1e-9:
+        return q, ip
+    own = float(W[-1] / W[ip])
+    if own <= config.TIP_POINT and share <= own:
+        return q, ip
+    flat = own > config.TIP_FLAT
+    if flat:
+        ip = int(math.floor(config.TIP_BODY_FROM * (n - 1) + 0.5))
+        own = float(W[-1] / W[ip]) if W[ip] > 1e-9 else 1.0
+    for i in range(ip + 1, n):
+        if flat:
+            x = (i - ip) / (n - 1 - ip)
+            ease = x * x * (3 - 2 * x)
+        else:
+            ease = 1.0 - min(max((W[i] - W[-1]) / (W[ip] - W[-1]), 0.0), 1.0)
+        q[i] = (float(share) - own) * ease
+    return q, ip
+
+
 def thick_floor(width, thick, share: float, s=0.0):
     """B7' minimum lock thickness (the user 2026-12-03): the thickness a lock's cross-section is brought up to at
     across place `s` (-1 .. 1): `share` x its width, on an ellipse across (full at the middle, 0 at the edges), never
