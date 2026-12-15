@@ -3154,7 +3154,8 @@ user's look in the GUI.
   mesh root median 1.60, max 2.76, 54 of 61 over 1.3. The root handle's guide follows the mesh, so it is narrow too.
   Options: A the mesh (and the guide) opens to the root oval at the root, hair unchanged (the lead's pick); B the root
   area narrows to the card's own root width, hair roots bunch up and cover less skin. The user: A ("ok làm đi").
-  Rig mesh stays as on main until the user is asked. Trạng thái: ◐ PR #170 open, waits for the user's merge.
+  Rig mesh stays as on main until the user is asked. Trạng thái: ✅ PR #170 merged 531b2b1a (the user: "Merge đi"); test Houdini
+  reopened on it with work/helen_user_170.hiplc, waits for the user's look.
   157's report: mesh root / oval median 0.60 -> 0.99 (61 measured locks), hair equal to main in 7 states, pytest 3160 pass; GUI, render
   and Publish not checked. Output 2 and the published mesh USD are the made mesh, so they open too; the rig mesh (output 3)
   has its own section and stays narrow (the user's call).
