@@ -3122,12 +3122,12 @@ under section 4 on its own branch and a handoff line in section 10.
   depth gathers the tip (0 = a point, larger = open). Today the card's own tip is ~0 wide, a handle's width only
   multiplies it, and Clump is dropped over the last 10 % (`MEASURED_TIP_UNCLUMP`), so small clumps cross and look
   tangled (hair_base_08). Wanted: last handle sets the tip directly, Clump holds to the end when open, untouched locks
-  byte-equal. Workaround now: Length x 0.85. Trạng thái: ◐ 157.
+  byte-equal. Workaround then: Length x 0.85. Trạng thái: ✅ 157 (#168).
 - **2026-12-15, PR #168 open tip (157).** Last handle of a measured lock sets the tip's width / depth as a share of the
   lock before the tip (0 = point, 1 = as wide as the body, max 2); open: Clump holds to the end, Preserve length off on
   that lock; its old multiplier is dropped. hair_base_08, between clumps at 100 %: 0.014 -> 0.919 cm (tip 1), length
   28.8 -> 28.9 cm. Untouched tips equal main. pytest 3143 pass, accept_v04 i4-i6 15/15; GUI and moving shots not
-  checked. Trạng thái: ◐ PR #168 chờ merge.
+  checked. Trạng thái: ✅ merged 032a5186.
 
 **15/12, 15:08: #168 merged (032a5186), the user: "Merge + reopen".** Test Houdini reopened on main 032a5186 with the
 user's own edits: `work/helen_user_168.hiplc`, a copy of `work/backup/helen_fresh_bak3.hiplc` (groom and measured data the
