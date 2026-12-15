@@ -3140,6 +3140,7 @@ user's look in the GUI.
   Cause: `_guide_shapes` cuts the made mesh by the plane exactly at its end face, so `section_cut` gets only part of it;
   hidden while tips were closed (#168 shows it). Also: the ellipse is the mesh, its depth about twice the hair's (0.72-0.83
   against 0.32-0.45), and the pink ring with its width / depth grips is a fixed screen size, not the lock's. Trạng thái:
-  ◐ 157 (the user: "Fix both": ellipse right at the last handle, grips on the ellipse's edge).
+  ◐ 157, PR #169 (head 53b76db0) chờ merge: ellipse reads the mesh ring (hair_bang_05 tip 1.09: 1.46 -> 2.81 cm, hair 2.88),
+  grips on the ellipse's axes; pytest 3158 pass; GUI not checked.
 - **2026-12-15, PC restart.** The user's unsaved scene is in `t175_user_check/work/backup/helen_user_168_bak1.hiplc`
   (after the restart: copy it to a new work file, point run.sh at it, reopen, then message 157 to carry on).
