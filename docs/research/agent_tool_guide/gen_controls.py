@@ -123,8 +123,8 @@ def panel_pages() -> dict[str, str]:
     c.select_locks([1])
     ui.set_selection(c.selection)
     app.processEvents()
-    more = next(b for b in ui.findChildren(QAbstractButton) if b.accessibleName() == "More settings")
-    if not any(isinstance(w, QLabel) and w.isVisibleTo(ui) and clean(w.text()) == "Latest join"
+    more = next((b for b in ui.findChildren(QAbstractButton) if b.accessibleName() == "More settings"), None)
+    if more is not None and not any(isinstance(w, QLabel) and w.isVisibleTo(ui) and clean(w.text()) == "Latest join"
                for w in ui.findChildren(QLabel)):
         more.click()
         app.processEvents()
@@ -132,8 +132,19 @@ def panel_pages() -> dict[str, str]:
     seen |= {key(r) for r in lock}
     props = ["# Properties column: one or more locks selected", "Shown only while a lock, a group or All locks is selected "
              "in the LOCKS tree."] + table(lock, "a lock selected")
+    c.select_locks([2])                    # a lock with a value of its own: its row gets a reset button
+    ui.set_selection(c.selection)
+    app.processEvents()
+    own = [r for r in controls(ui) if key(r) not in seen]
+    seen |= {key(r) for r in own}
+    props += table(own, "a setting has its own value")
+    c.select_locks([1])
+    ui.set_selection(c.selection)
+    app.processEvents()
     for tab in ("Effects tab", "Shading tab"):
-        b = next(x for x in ui.findChildren(QAbstractButton) if x.accessibleName() == tab)
+        b = next((x for x in ui.findChildren(QAbstractButton) if x.accessibleName() == tab), None)
+        if b is None:          # an older panel without this tab
+            continue
         b.click()
         app.processEvents()
         more = [r for r in controls(ui) if key(r) not in seen]

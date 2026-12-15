@@ -37,6 +37,12 @@ Shown only while a lock, a group or All locks is selected in the LOCKS tree.
 - **Motion** (menu): How this lock moves in a shot. Rig mesh: it follows its tube of the animated rig mesh (input 2). Modelled mesh: it follows its own modelled card, animated in input 2 beside the tubes, roots on the animated scalp (input 4); without its card in input 2 it stays at rest on the skin. Houdini sim: its guide goes out on output 4 (Sim guides) for a Vellum hair sim, and the simmed guide wired into input 4 carries it, roots on the scalp; with nothing wired it follows the rig mesh.
 - **Side** (menu): The side its bones end in: .l, .r or .x (Auto-Rig Pro's names). Auto: from where the lock lies against the head's centre plane (left = the character's left, +X). The side is frozen with the bone names at the first publish; after that a change reaches the bones through Rename bones (the lock's menu).
 
+### Properties column: tabs (a setting has its own value)
+- **Settings 1 set** (button): The settings of the selection: bold = set here
+
+### Properties column (a setting has its own value)
+- **Reset** (button): take the value from the levels below again
+
 ## After a click on the Effects tab
 
 ### Properties column
