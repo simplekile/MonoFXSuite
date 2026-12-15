@@ -2,7 +2,7 @@
 
 The bars, the SHELLS section and the buttons of the LOCKS tree.
 
-On this page: [Node line](#node-line) · [Top bar](#top-bar) · [SHELLS](#shells) · [LOCKS tree](#locks-tree) · [Bottom bar](#bottom-bar)
+On this page: [Node line](#node-line) · [Top bar](#top-bar) · [SHELLS](#shells) · [LOCKS tree](#locks-tree) · [Bottom bar](#bottom-bar) · [After Detect locks](#after-detect-locks) · [While isolated](#while-isolated) · [Bones strip](#bones-strip) · [Node settings](#node-settings)
 
 ## Node line
 
@@ -50,3 +50,40 @@ On this page: [Node line](#node-line) · [Top bar](#top-bar) · [SHELLS](#shells
 | **Update regions** (button) | Give each lock its growth region on the skin again. Regions stay as they are until you update them, so an edit never moves another lock's hair |
 | **vNNN?** (field) | Publish version (vNNN). Empty: the adapter picks the scene's version |
 | **Publish** (button) | 04_grooming/publish/vNNN/char_<name>_grooming_publish.usd: every lock, hidden or not; never overwrites |
+
+## After Detect locks
+
+A line over the tree, while locks are new or to check.
+
+| Control | What it does |
+|---|---|
+| **Confirm all** (button) | Accept every new and to-check lock as Detect locks matched it (one undo step) |
+
+## While isolated
+
+A line over the tree.
+
+| Control | What it does |
+|---|---|
+| **Show all Esc** (button) | Show every lock again |
+
+## Bones strip
+
+In place of the bottom bar when Publish would change the bone chains.
+
+| Control | What it does |
+|---|---|
+| **Show** (button) | Show these locks alone in the tree, each with what happens to its chain |
+| **Back** (button) | Back to the groom without publishing (Esc) |
+| **Publish** (button) | Publish with these chains: new ones get their names now, frozen ones keep theirs |
+
+## Node settings
+
+File > Node settings and undo cache…
+
+| Control | What it does |
+|---|---|
+| **Back** (icon, no words on screen) | To the selection's Properties |
+| **Fit lookup per lock** (on / off button) | Each lock looks its strands up on its own mesh piece: a third less to cook per lock. Off: the whole hair mesh, as v0.1 did |
+| **Undo cache, GB** (field) | 0.01 to 16 GB; a typed value outside is brought inside |
+| **Deformed undo, GB** (field) | 0.01 to 16 GB; a typed value outside is brought inside |

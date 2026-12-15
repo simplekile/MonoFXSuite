@@ -11,7 +11,9 @@ how-tos are written by hand.**
 > expired login, and the app's permission check refused the run of ten fresh agents. The test is ready:
 > [questions and key](agent_tool_guide/questions.md), [script](agent_tool_guide/run_test.js).
 
-**To decide:** this form or another (table below), and whether to run the test first. The full guide is not written.
+**Decided (the user, 2026-12-15): this form.** The full guide for MONO Grooming is in
+[`tools/fx/grooming/guide/`](../../tools/fx/grooming/guide/index.md): an index, 25 how-tos and 8 control lists. Its steps
+were checked against the code; nobody has followed them in Houdini yet.
 
 ## What it looks like
 
@@ -23,12 +25,12 @@ controls/panel.png  generated   the panel with its areas numbered
 ```
 
 The pages are laid out as Houdini's own help: one sentence on top, "On this page", two-column tables, the viewport's
-tools grouped by what the artist does ([all samples](agent_tool_guide/samples/), [index](agent_tool_guide/samples/index.md)).
+tools grouped by what the artist does ([the index](../../tools/fx/grooming/guide/index.md)).
 
 **The picture on the index page,** drawn without Houdini but with Houdini 22's default theme colours and fonts, on a
 small test scene. The node's icon differs inside Houdini:
 
-![The panel, its areas numbered](agent_tool_guide/samples/controls/panel.png)
+![The panel, its areas numbered](../../tools/fx/grooming/guide/controls/panel.png)
 
 **One how-to.** "Needs" and the last line are ours: an agent leading someone's clicks needs both.
 
@@ -53,9 +55,11 @@ small test scene. The node's icon differs inside Houdini:
 
 ## The forms compared
 
+Measured on the first samples (four how-tos, five control lists), before the full guide.
+
 | Form | Read for one question | Strong at | Weak at |
 |---|---|---|---|
-| Task steps only | 2,700 characters | short; says what is needed first | silent outside its tasks: the four samples name about 14 of the 209 names listed |
+| Task steps only | 2,700 characters | short; says what is needed first | silent outside its tasks: the first four how-tos named about 14 of the 209 names listed |
 | Generated controls only | 26,000 | every button; stays true to the panel | no order of steps, no inheritance rules, repeats wrong tooltips |
 | One page with everything | 31,000 (about 7,700 tokens) | one read, nothing to choose | all of it for every question; grows with each how-to |
 | **Index + small files** | **3,600 to 11,500 (about 900 to 2,900 tokens)** | same text as the page, reads only what it needs | the agent must open the right file |
@@ -71,8 +75,8 @@ same files joined make the one page.
 
 ## Why generate the controls
 
-A prototype ([`gen_controls.py`](agent_tool_guide/gen_controls.py)) opens the panel without Houdini and writes what it
-finds: 261 entries (209 different names) from the panel, its menus, the viewport toolbar, the right-click menus and the
+The generator ([`tests/grooming_guide_gen.py`](../../tests/grooming_guide_gen.py)) opens the panel without Houdini and
+writes what it finds. The first version found 261 entries (209 different names) from the panel, its menus, the viewport toolbar, the right-click menus and the
 keys.
 
 - **It finds most of the help already written.** All 75 entries of the panel itself have a tooltip; 36 of the 64
@@ -81,12 +85,14 @@ keys.
 - **It must live beside the panel with a test.** It could not read the panel of 8 December, whose code lacked names it
   relies on.
 
-What it does not do yet:
+It now opens the density, mask and effect layers, Paint, shells, groups, several locks and missing locks too.
 
-- The tree's rows, eyes and pictures are not listed, nor one button that has no name.
+What it does not do:
+
+- The tree's rows, eyes and pictures are not listed.
 - An icon button has no words on screen. The list says so, but Machimi looks for visible words and needs another way.
-- The Effects tab lists the test scene's effects.
-- Not opened: several locks, a group, density, mask and effect layers, the Shell tool, Paint.
+- The Shell tool's toolbar is not listed.
+- A shell's right-click menu is not listed: it does not open (see "Faults found in the tool").
 
 ## Where the agent gets it
 
@@ -99,18 +105,16 @@ What it does not do yet:
 
 ## How it stays up to date
 
+Both tests are in [`tests/test_grooming_guide.py`](../../tests/test_grooming_guide.py).
+
 1. A test generates the controls again and fails when they differ.
-2. A test looks up every control a hand-written file names ([`check_names.py`](agent_tool_guide/check_names.py), passes
-   on the samples). It catches a renamed or removed control.
+2. A test looks up every control a hand-written file names and follows every link. It catches a renamed or removed control.
 3. A person checks the steps. No test sees a step that became wrong while its names stayed. It happened here: a sample
    said one setting could not be reset alone, and only reading the code showed its `Reset` button.
 
 ## Writing the whole panel
 
-- Finish the generator (the gaps above) and its two tests.
-- About 15 to 20 how-tos, a rough count: detect and regions, groups, density layers, masks, paint, effects, draw lock,
-  shells, root area and overlap, shading, motion and bones, publish, shot.
-- Try each how-to step by step in Houdini. The samples were checked against the code only, and no artist has read them.
+Still to do: try each how-to step by step in Houdini, and let an artist read them.
 
 Template of a how-to:
 
@@ -120,13 +124,16 @@ Template of a how-to:
 Needs: <what must be selected, on or open first>
 1. <place>: `Exact words` ...      one action a step, the place first
 Check: <what shows on screen when it worked>
-<what goes wrong, as the artist says it>: <why, and what to do>
+
+- <what goes wrong, as the artist says it>: <why, and what to do>
 ```
 
-## Wrong texts found in the tool
+## Faults found in the tool
 
-Not changed here. A guide made from these tooltips repeats them, so fix them in the code.
+Not changed here. The control lists repeat the wrong texts, so fix them in the code.
 
+- **A shell's right-click menu does not open.** `tools/fx/grooming/ui_shells.py` line 218 asks for the icon `trash-2`,
+  which is not in the icon table (`trash` is): `KeyError`. Seen with the panel opened offscreen, not in Houdini.
 - **The tilt ring.** Three texts say the ring tilts (`tools/fx/grooming/spine.py` lines 47, 57, 96). The rings show only
   in Section mode (`apps/houdini/grooming_points_state.py` line 1075).
 - **Input numbers.** Anim's tooltip calls the animated hair mesh input 3; Motion's calls the same input 2.

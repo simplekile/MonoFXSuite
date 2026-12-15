@@ -1,8 +1,8 @@
-# Menu bar
+# Menus
 
-Every item of the panel's menus, and the menu it sits in.
+The menu bar, then the right-click menus of the LOCKS tree.
 
-On this page: [File](#file) · [Tools](#tools) · [Display](#display) · [Locks](#locks) · [Effects](#effects)
+On this page: [File](#file) · [Tools](#tools) · [Display](#display) · [Locks](#locks) · [Effects](#effects) · [Help](#help) · [Right click a group](#right-click-a-group) · [Right click a drawn lock](#right-click-a-drawn-lock) · [Right click a missing lock](#right-click-a-missing-lock) · [Right click Missing locks](#right-click-missing-locks)
 
 ## File
 
@@ -60,7 +60,7 @@ On this page: [File](#file) · [Tools](#tools) · [Display](#display) · [Locks]
 
 ## Locks
 
-A lock selected. A right click on its row shows the same.
+With a lock selected. A right click on its row shows the same.
 
 | What | Where, and what it does |
 |---|---|
@@ -94,3 +94,51 @@ A lock selected. A right click on its row shows the same.
 | **Effects tab** | Effects |
 | **New density layer** | Effects |
 | **New mask layer** | Effects |
+
+## Help
+
+| What | Where, and what it does |
+|---|---|
+| **MONO Grooming help** | Help, F1. The node's help page: every parameter and the panel |
+| **Viewport keys** | Help ›. One choice each: the same list as in keys.md |
+
+## Right click a group
+
+| What | Where, and what it does |
+|---|---|
+| **Hide** | Right click |
+| **Isolate** | Right click, I |
+| **Frame** | Right click, F |
+| **Node display (auto)** | Right click › Display |
+| **Mesh** | Right click › Display |
+| **Guides** | Right click › Display |
+| **Hair preview** | Right click › Display |
+| **Hair** | Right click › Display |
+| **Rename** | Right click, F2 |
+| **Paste settings** | Right click. Copy a lock's settings first |
+| **Exclude group from hair** | Right click |
+| **Reset settings** | Right click |
+| **Delete group** | Right click. Deletes its drawn locks; its locks of the mesh go to Deleted locks, without hair (Ctrl+Z brings it all back) |
+
+## Right click a drawn lock
+
+Only what a modelled lock does not have.
+
+| What | Where, and what it does |
+|---|---|
+| **Delete drawn lock** | Right click, Del |
+
+## Right click a missing lock
+
+| What | Where, and what it does |
+|---|---|
+| **Keep the name** | Right click › Give settings of back_old to. The lock that takes the settings takes this name too (Detect still matches it by its piece) |
+| **Other locks...** | Right click › Give settings of back_old to ›. One choice each: every other lock |
+| **Delete missing lock** | Right click, Del |
+
+## Right click Missing locks
+
+| What | Where, and what it does |
+|---|---|
+| **Select all missing** | Right click |
+| **Delete all missing** | Right click |

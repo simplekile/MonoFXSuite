@@ -2,7 +2,7 @@
 
 What can be set on the selected lock, group or All locks. Empty until a row is selected in the LOCKS tree.
 
-On this page: [Properties](#properties) · [Properties › tabs](#properties--tabs) · [Properties › OVERLAP](#properties--overlap) · [Properties › LOOK](#properties--look) · [Properties › SHOT](#properties--shot) · [A row with its own value](#a-row-with-its-own-value) · [Effects tab › Properties](#effects-tab--properties) · [Shading tab › Properties](#shading-tab--properties) · [Shading tab › Properties › HAIR](#shading-tab--properties--hair) · [Shading tab › Properties › MATERIAL](#shading-tab--properties--material)
+On this page: [Properties](#properties) · [Properties › tabs](#properties--tabs) · [Properties › OVERLAP](#properties--overlap) · [Properties › LOOK](#properties--look) · [Properties › SHOT](#properties--shot) · [A row with its own value](#a-row-with-its-own-value) · [Several locks](#several-locks) · [A drawn lock](#a-drawn-lock) · [A group](#a-group) · [A missing lock](#a-missing-lock) · [Effects tab › Properties](#effects-tab--properties) · [Shading tab › Properties](#shading-tab--properties) · [Shading tab › Properties › HAIR](#shading-tab--properties--hair) · [Shading tab › Properties › MATERIAL](#shading-tab--properties--material)
 
 ## Properties
 
@@ -63,7 +63,41 @@ On this page: [Properties](#properties) · [Properties › tabs](#properties--ta
 
 | Control | What it does |
 |---|---|
+| **Clump** (field) | Set here. Each value comes from the lock, else its group, else All locks, else the tool's own default. Right click: Reset |
 | **Reset** (button) | Take the value from the levels below again |
+
+## Several locks
+
+| Control | What it does |
+|---|---|
+| **Hide these locks** (checkbox) | Its eye is off: not drawn, not cooked for display (Publish still writes it) |
+| **Clump** (field) | The picked locks differ. Each value comes from the lock, else its group, else All locks, else the tool's own default. Right click: Reset |
+
+## A drawn lock
+
+| Control | What it does |
+|---|---|
+| **Width** (field) | Width at the root, cm (the footprint follows the width: Update regions) |
+| **Depth** (field) | Depth at the root, cm (the footprint follows the width: Update regions) |
+| **Tip taper** (field) | The share of the width and depth left at the tip; 0 = pointed, 1 = as wide as the root |
+| **Delete lock** (button) | Delete lock (Del): its skin goes back to its neighbours; one undo step |
+| **Delete** (icon, no words on screen) | Delete drawn lock (Del): its skin goes back to its neighbours; Ctrl+Z brings it back |
+
+## A group
+
+| Control | What it does |
+|---|---|
+| **Hide this group** (checkbox) | Its eye is off: not drawn, not cooked for display (Publish still writes it) |
+
+## A missing lock
+
+| Control | What it does |
+|---|---|
+| **Keep the name** (button) | The lock that takes the settings takes this name too (Detect still matches it by its piece) |
+| **the lock to give them to** (menu) |  |
+| **Give settings to** (button) | Give its settings to this lock (usually a new lock that is the same piece renamed or reshaped); the lock keeps its own settings the missing lock does not set |
+| **Delete** (button) | Forget it and its settings (Del; Ctrl+Z brings it back) |
+| **Delete** (icon, no words on screen) | Delete missing lock (Del): its settings go; Ctrl+Z brings it back |
 
 ## Effects tab › Properties
 
@@ -79,7 +113,8 @@ On this page: [Properties](#properties) · [Properties › tabs](#properties--ta
 
 | Control | What it does |
 |---|---|
-| **On** (checkbox) | Every lock drawn as strands at its real width, in one hair color with darker roots and lighter tips, under a hair material with a live highlight (view only, not saved). Properties › Shading sets the look |
+| **Shade** (on / off button) | Every lock drawn as strands at its real width, in one hair color with darker roots and lighter tips, under a hair material with a live highlight (view only, not saved). Properties › Shading sets the look |
+| **Lock color** (field) | The tool's default. |
 
 ## Shading tab › Properties › HAIR
 

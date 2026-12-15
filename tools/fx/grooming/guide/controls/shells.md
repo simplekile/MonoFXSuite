@@ -1,0 +1,18 @@
+# Shells
+
+The SHELLS section, above the LOCKS tree.
+
+## New shell
+
+| Control | What it does |
+|---|---|
+| **Cap** (button) | Click its crown on the scalp, then drag its points and rings where they go (the Shell tool) |
+| **Sheet** (button) | Drag across the scalp for its line, then down to where it ends (the Shell tool) |
+
+## A picked shell
+
+| Control | What it does |
+|---|---|
+| **⇋ Mirror X** (button) | A point's twin across x = 0 moves the mirrored way (relative: an uneven shell stays uneven) |
+| **Make symmetric** (button) | One side wins and the other becomes its mirror (one undo step) |
+| **Part (P)** (button) | The next drag along the scalp is this shell's part |

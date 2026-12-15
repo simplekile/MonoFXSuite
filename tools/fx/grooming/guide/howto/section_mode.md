@@ -12,4 +12,5 @@ Needs: Edit points on and the lock's handles showing. U does nothing before that
 5. T, R or E: back to Houdini's handle on the same lock. Esc leaves the handles instead (back to picking locks).
 
 Check: the HUD reads "Edit points: Section".
-A drag does nothing: no handle is picked.
+
+- A drag does nothing: no handle is picked.

@@ -1,0 +1,166 @@
+# Effects
+
+What shows when an effect is selected under a row's Guide cell. A control is listed under the first effect that has it.
+
+On this page: [Tree buttons on a Guide cell](#tree-buttons-on-a-guide-cell) · [Add effect](#add-effect) · [Section shape (always in the stack)](#section-shape-always-in-the-stack) · [Clump (always in the stack)](#clump-always-in-the-stack) · [Length (always in the stack)](#length-always-in-the-stack) · [Frizz (always in the stack)](#frizz-always-in-the-stack) · [Clump 2 (added)](#clump-2-added) · [Curl (added)](#curl-added) · [Kink (added)](#kink-added) · [Frizz 2 (added)](#frizz-2-added) · [Length 2 (added)](#length-2-added) · [Bend (added)](#bend-added) · [An effect's mask](#an-effects-mask) · [Right click an effect](#right-click-an-effect) · [Right click an effect's mask](#right-click-an-effects-mask)
+
+## Tree buttons on a Guide cell
+
+| Control | What it does |
+|---|---|
+| **Add effect** (icon, no words on screen) | Clump levels, Curl, Kink, Frizz, Length, Bend (goes on top of its stack) |
+| **Add mask to the selected effect** (icon, no words on screen, greyed until it can act) | Paint (painted on the scalp) or fill |
+| **Duplicate the selected effect** (icon, no words on screen, greyed until it can act) | Duplicate the selected effect (its masks are not copied) |
+| **Move up** (icon, no words on screen, greyed until it can act) | Acts later |
+| **Move down** (icon, no words on screen, greyed until it can act) | Acts earlier |
+| **Delete the selected effect or mask** (icon, no words on screen, greyed until it can act) | Delete the selected effect or mask (Del) |
+
+## Add effect
+
+The menu of the tree's Add effect button.
+
+| Control | What it does |
+|---|---|
+| **Clump levels** (Add effect) | Gathers strands into clumps, up to 3 levels (Hair Clump per level, Clump Within Clumps) |
+| **Curl** (Add effect) | Ringlets: a helix around each clump's centre (or a fixed axis) |
+| **Kink** (Add effect) | Irregular kinks: noise across the strand (C4D Kink) |
+| **Frizz** (Add effect) | Random waves along each strand, growing to the tip |
+| **Length** (Add effect) | Cut or extend the strands |
+| **Bend** (Add effect) | Bend the strands, toward world down (gravity at rest), a lock axis or at random |
+| **Section shape: always at the bottom** (Add effect) |  |
+| **Paint mask on the selected effect** (Add effect) |  |
+| **Fill mask on the selected effect** (Add effect) |  |
+
+## Section shape (always in the stack)
+
+| Control | What it does |
+|---|---|
+| **On** (button) | Click to turn it off |
+| **Add a key in the widest gap** (icon, no words on screen) | Add a key in the widest gap (double-click the strip does too) |
+| **Remove the picked key** (icon, no words on screen, greyed until it can act) | Remove the picked key (Del) |
+| **Auto** (button) | Today's section: the card's own for a mesh lock, the box a drawn lock fills (no strand moves) |
+| **Ellipse** (button) | The strands laid out in an oval across the lock |
+| **Box** (button) | A rectangle with rounded corners (Roundness) |
+| **Diamond** (button) | A square turned 45° |
+| **Star** (button) | Points and their inner depth |
+| **Drawn** (button) | An outline you edit below (8 to 64 points, star-shaped from the centre) |
+| **Aspect** (field) | Depth over width at this key; unset: the lock's own |
+| **Override mesh** (button) | Mesh locks: the shape replaces the card's own section; its width and depth stay the card's (Q14). Drawn locks always take the shape |
+| **Opacity** (field) | How much of the effect: 0 none |
+| **Amount** (field) | Share of strands it touches (a random draw per strand and seed) |
+| **Variation** (field) | Random spread of its strength per strand |
+| **Seed** (field) | The random draw of Amount and Variation |
+| **Scope** (menu) | Which locks it acts on: All locks, a group, the selected locks or one lock |
+| **Add mask** (button) | A paint or fill mask under this effect: white = it acts, black = it does not |
+| **Along strand** (menu) | The ramp's position: share of the strand's length, or cm from the root |
+| **Along strand** (on / off button, greyed until it can act) | No ramp: 1 all along the strand |
+
+## Clump (always in the stack)
+
+| Control | What it does |
+|---|---|
+| **1** (button) | 1 clump level |
+| **2** (button) | 2 clump levels |
+| **3** (button) | 3 clump levels |
+| **Size** (field) | Clump radius (Hair Clump › Clump Size) |
+| **Tightness** (field) | How close the strands come to the clump's centre (Hair Clump › Tightness) |
+| **Default** (button, greyed until it can act) | Hair Clump's own Clump Profile (smooth, 1 at the root to 0 at the tip) |
+| **Stray share** (field) | Hair Clump › Stray Rate: the share of strands allowed to stray from their clump |
+| **Stray amount** (field, greyed until it can act) | Hair Clump › Stray Amount: how far a straying strand leaves its clump (higher, the clump pulls it less). No strand strays while Stray share is 0 |
+| **Crossover** (field) | Strands that cross to a neighbouring clump |
+| **Preserve length** (on / off button) | Hair Clump › Preserve Length Differences: a clump's strands keep their own lengths; off, every strand is moved toward the clump and their tips meet. Always off on a lock whose tip you opened (Edit points, last handle) |
+
+## Length (always in the stack)
+
+| Control | What it does |
+|---|---|
+| **Mode** (menu) |  |
+| **Method** (menu) |  |
+| **Random min** (field) |  |
+| **Random max** (field) |  |
+| **Cull below** (field) | Strands shorter than this after the effect are removed |
+
+## Frizz (always in the stack)
+
+| Control | What it does |
+|---|---|
+| **Amplitude** (field) | Size of the waves |
+| **Frequency** (field) | Waves over the whole strand |
+| **Random frequency** (field) |  |
+| **Tip bias** (field) | 1: grows linearly to the tip (today's frizz) |
+
+## Clump 2 (added)
+
+| Control | What it does |
+|---|---|
+| **Blend** (field) | Hair Clump › Blend: 0 no clumping, 1 fully gathered |
+
+## Curl (added)
+
+| Control | What it does |
+|---|---|
+| **Radius** (field) | Radius of the helix |
+| **Turns** (field) | Turns per cm along the strand |
+| **Phase random** (field) | 0: a clump's strands curl in step (ringlets), 1: each strand its own phase |
+| **Around** (menu) | What the helix turns around |
+
+## Kink (added)
+
+| Control | What it does |
+|---|---|
+| **Amplitude** (field) | The p95 offset across the strand |
+| **Frequency X** (field) | Kinks per cm along the strand, across its width |
+| **Frequency Y** (field) | Kinks per cm along the strand, across its thickness |
+| **Limit to the strand's points** (on / off button) | As Guide Process › Frizz › Limit Frequency: today's 0.74 cm segments carry up to ~0.5 kinks per cm. Off: denser kinks need more points |
+
+## Frizz 2 (added)
+
+| Control | What it does |
+|---|---|
+| **Strength** (field) |  |
+
+## Length 2 (added)
+
+| Control | What it does |
+|---|---|
+| **Value** (field) |  |
+
+## Bend (added)
+
+| Control | What it does |
+|---|---|
+| **Toward** (menu) |  |
+| **Angle** (field) |  |
+| **Start** (field) | Share of the strand from the root where the bend starts |
+
+## An effect's mask
+
+| Control | What it does |
+|---|---|
+| **Blend** (menu) | How this row blends with the mask rows under it |
+| **Opacity** (field) |  |
+
+## Right click an effect
+
+| Control | What it does |
+|---|---|
+| **Turn off** (Right click) |  |
+| **Solo it alone** (Right click, Alt+click eye) |  |
+| **Add paint mask** (Right click) |  |
+| **Add fill mask** (Right click) |  |
+| **Move up: acts later** (Right click) |  |
+| **Move down: acts earlier** (Right click) |  |
+| **Rename** (Right click, F2) |  |
+| **Duplicate** (Right click) |  |
+| **Delete** (Right click, Del) |  |
+
+## Right click an effect's mask
+
+| Control | What it does |
+|---|---|
+| **Turn off** (Right click) |  |
+| **Paint** (Right click) |  |
+| **Fill white** (Right click) |  |
+| **Invert** (Right click) |  |
+| **Rename** (Right click, F2) |  |
+| **Delete** (Right click, Del) |  |

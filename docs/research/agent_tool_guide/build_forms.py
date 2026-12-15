@@ -4,10 +4,10 @@ import shutil
 import sys
 from pathlib import Path
 
-src, out = Path(__file__).parent / "samples", Path(sys.argv[1])
+src, out = Path(__file__).resolve().parents[3] / "tools/fx/grooming/guide", Path(sys.argv[1])
 read = lambda p: p.read_text(encoding="utf-8")  # noqa: E731
 howto = "\n".join(read(p) for p in sorted((src / "howto").glob("*.md")))
-controls = "\n".join(read(src / "controls" / f"{n}.md") for n in ("panel", "properties", "menus", "viewport", "keys"))
+controls = "\n".join(read(p) for p in sorted((src / "controls").glob("*.md")))
 overview = read(src / "index.md").split("## Read next")[0]
 rule = "A control that is not on this page does not exist: say so, do not guess a place.\n\n"
 for form, text in (("t", howto), ("c", controls), ("p", overview + rule + howto + "\n" + controls)):

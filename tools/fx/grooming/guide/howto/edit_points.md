@@ -10,6 +10,7 @@ Needs: the lock selected and its eye on.
 4. Esc: back to picking locks. Esc again: the tool ends.
 
 Check: the viewport's HUD reads "Edit points" and names the lock under Editing.
-No handles: the lock is hidden (turn its eye on), or no lock was picked (click its hair, then Enter).
-The hair stopped moving: Edit points switches Anim to Rest. Click Anim (top bar) when done.
-Take the hand shaping back, settings kept: `Reset shape` (Properties, or the toolbar above the viewport).
+
+- No handles: the lock is hidden (turn its eye on), or no lock was picked (click its hair, then Enter).
+- The hair stopped moving: Edit points switches Anim to Rest. Click Anim (top bar) when done.
+- Take the hand shaping back, settings kept: `Reset shape` (Properties, or the toolbar above the viewport).
