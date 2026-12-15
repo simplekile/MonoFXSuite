@@ -3955,3 +3955,33 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     station at u 0.85-0.92 while it narrows 2.9 -> 0.8 cm (the KNOWN "base_08 0 -> 134" of round 1); a light blur of
     the whole strand after Section brought it to 49.5 but broke Section's outline checks (0.95 / 0.78), dropped.
     hair_bang_13 edge reach 0.864 (non-rail fringe; main the same). density_off 13.0 fails before Measure too (11.9).
+- Open tip (t225, 2026-12-15, the user: Helen hair_base_08's clumps tangled at the tip; sandbox `tests/t225_tip_open/`):
+  - A measured lock's LAST handle sets its tip: `Lock.tip_width` / `.tip_depth` (schema 19, None = never set, no JSON
+    key), each apart, a SHARE of the lock's own width / depth before its tip (0 a point, 1 as wide, `config.TIP_RANGE`
+    0-2). Not a multiplier: the card ends ~0 wide, times anything is still a point. Not cm: a share follows Lock width,
+    a copy on another lock and Measure again. "Before its tip" = the widest station past `TIP_BODY_FROM` 0.6.
+  - The rule is `logic.tip_gain`, in VEX `tip_profile` (after `edit_section`): the card's own taper is mapped onto the
+    new end, so the width eases with no pinch or bulge and the stations before are untouched; a share at or under a
+    pointed card's own (0.1 at most) changes nothing, so tip 0 is today's hair; a card that does not narrow eases from
+    0.6. It writes `tip_qw` / `tip_qd` + the station `tip_ref`; EVERY reader adds (offset at that station) x q to the
+    offset here, per axis: `strand_tip`, `fx_section`, the clump's edge box, the made mesh, the rig mesh. A new reader
+    of a measured lock's section must add it too (`VEX_TIP_LIB`). The axes are `tip_a` / `tip_b`, the frame blurred over
+    `TIP_FRAME_SMOOTH` 3 stations: the raw frame turns 53 deg at u 0.88 on hair_base_08 and folded open strands (162).
+  - Clump: `tip_hold` (full from `TIP_HOLD` 0.3) takes off `clump_tip`'s release toward the point, and turns Preserve
+    length OFF on that lock: it dropped the sideways pull at the ends and drew them back up to 3.4 cm. Putting the ends
+    back along the lock instead left 0.17-0.20 cm within a clump at 0.85. So there is a small jump between 0 and just
+    above it in how tight a clump's last part is (0.048 -> 0.032 at 0.85).
+  - The last multiplier of a measured lock (`widths[-1]`, `depths[-1]`) did nothing one could see and follows the handle
+    before it (`GroomData.settle_tips`, on load and on every write, `logic.follow_tip`); it is NOT turned into a share.
+    `set_section` leaves that handle out and says so; `set_tip(node, {id: share | None}, "width" | "thick", add=)`
+    writes. Drawn locks (Tip taper) and mesh locks never measured keep their multipliers.
+  - Kept by Detect, Measure again, a handle count change, orphans, publish import, paste shape (measured -> measured);
+    a duplicate is a drawn lock, whose widths are baked from the opened profile. Reset shape and Reset width and depth
+    clear it.
+  - Edit points: the field reads "tip 0.5" when only tips are picked (a tip picked with other handles is left out, the
+    tooltip says so); a drag ADDS `TIP_PER_X2` 0.5 for a doubling (`points_keys.tip_after`), falloff never reaches it.
+  - Helen hair_base_08, Clump 1 / 0.3 cm / 0.8, between / within clumps in cm at 85, 95, 100 %, median length:
+    never set .697/.048, .231/.095, .014/.011, 28.79; 0.25 .757/.032, .414/.026, .222/.022, 28.95; 0.5 .801/.032,
+    .568/.025, .458/.020, 28.94; 1 .893/.032, .874/.026, .919/.020, 28.91. An edit recooks that lock only (~0.15 s).
+  - Checks: `tests/test_grooming_tip_open.py`; hython in the sandbox's `py/`: `check.py` (numbers against main),
+    `keep.py` (undo, reopen, Measure again, Detect, paste), `shots.py` + `draw.py` (pictures). Not in the GUI yet.

@@ -473,6 +473,25 @@ ATTR_EDIT_WIDTH = "edit_width"
 ATTR_EDIT_THICK = "edit_thick"
 ATTR_EDIT_WF = "edit_wf"
 ATTR_EDIT_TF = "edit_tf"
+# t225, a measured lock's tip (the user, 2026-12-15): its last handle sets how open the lock's end is, `Lock.tip_width` /
+# `tip_depth`: a share of the lock's own width / depth before the tip narrows (0 = the hair meets in a point, 1 = as wide
+# as the lock there), None = never set: the card's own tip. A share, not a multiplier: the card's point is ~0 wide, so a
+# multiplier opened nothing; not cm: a share follows Lock width x, a copy to another lock and Measure again. "Before
+# the tip" = the widest station past TIP_BODY_FROM of the spine. A card whose own tip is under TIP_POINT is a point: a
+# share at or under its own leaves it as it is. Own share over TIP_FLAT: no narrowing to read the ease from, a smoothstep.
+# Clump holds to the strands' ends by smoothstep(0, TIP_HOLD, share) (`MEASURED_TIP_UNCLUMP` takes the rest back)
+TIP_RANGE = (0.0, 2.0)
+TIP_BODY_FROM = 0.6
+TIP_POINT = 0.1
+TIP_FLAT = 0.95
+TIP_HOLD = 0.3
+# The open part is laid on the lock's frame blurred by this many stations (sigma): Helen hair_base_08's spine turns 53 deg
+# in one step at u 0.88, tighter than its opened half width, and 14 of its 157 strands folded back there at share 1
+TIP_FRAME_SMOOTH = 3.0
+TIP_PER_X2 = 0.5                       # a viewport drag that would double a width adds this share at a tip
+ATTR_EDIT_TIP = "edit_tip"             # prim float[2] (width, depth; -1 not set), only while some lock has one
+ATTR_TIP_QW, ATTR_TIP_QD, ATTR_TIP_REF, ATTR_TIP_HOLD = "tip_qw", "tip_qd", "tip_ref", "tip_hold"   # tip_profile's
+ATTR_TIP_A, ATTR_TIP_B = "tip_a", "tip_b"     # ...and its blurred width and depth axes, a vector a station
 # Picks of the Edit points tool (t90 section 3): a change of the picked locks or handles is one undo step, held in
 # one hidden parm of the node (B2' builds it; listed in `_KEY_SKIP_PARMS`, so a pick cooks nothing; JSON from
 # `points_keys.Picks.to_json`). Enter / Esc (Select <-> Edit) are not steps.

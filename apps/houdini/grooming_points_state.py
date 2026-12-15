@@ -38,6 +38,7 @@ Draw lock (`enter_draw`) is the same state with the record's tool "draw": a drag
 
 from __future__ import annotations
 
+import math
 import time
 import traceback
 
@@ -838,7 +839,7 @@ class PointsTool(object):
                                    "root_moved": h["root_moved"], "length_cm": h["length_cm"],
                                    "tilt": list(h.get("tilt") or []), "width": list(h.get("width") or []),
                                    "thick": list(h.get("thick") or []), "name": self.names.get(lid, str(lid)),
-                                   "shares": list(h.get("shares") or []) if h.get("uneven") else []}
+                                   "shares": list(h.get("shares") or []) if h.get("uneven") else [], "tip": h.get("tip")}
             self.order = [i for i in want if i in self.locks]
             counts = {i: self.locks[i]["count"] for i in self.order}
             fitted = self.picks.fit({i: counts.get(i, 0) for i in self.picks.locks})
@@ -933,6 +934,38 @@ class PointsTool(object):
             r = float(size) * radius_px
             out[(i, k)] = (pv.ring_points(c, t, a, r, tilt), pv.tick_points(c, t, a, r, tilt))
         return out
+
+    def _tips_only(self, pairs) -> bool:
+        """t225: every picked handle sets a tip (the last one of a measured lock): Width and Depth are its share."""
+        pairs = list(pairs)
+        return bool(pairs) and all(self.locks[i].get("tip") and k == self.locks[i]["count"] - 1 for i, k in pairs)
+
+    def _tip_now(self, which: str, factor: float, pairs=None) -> float | None:
+        """The first picked tip's share after a drag by `factor`; None unless only tips are picked."""
+        if pairs is None:
+            pairs = [(i, k) for i, k in self.picks.handle_list() if i in self.locks]
+        return pk.tip_after(self.locks[pairs[0][0]]["tip"][which], factor) if self._tips_only(pairs) else None
+
+    def _guide_factor(self, which: str, f: float) -> float:
+        """What a drag's factor does to the section shown at the picked handles: itself, a tip's new share over its
+        own."""
+        tip = self._tip_now(which, f)
+        if tip is None:
+            return f
+        i = next(i for i, _k in self.picks.handle_list() if i in self.locks)
+        return tip / max(self.locks[i]["tip"][which], 0.02)
+
+    def _write_section(self, by: dict, which: str, mul: bool = False) -> dict:
+        """{lock: {handle: multiplier}} written: with only tips in it their share (a drag adds, the field sets), else
+        the multipliers with the tips left out."""
+        pairs = [(i, k) for i, ks in by.items() for k in ks]
+        if self._tips_only(pairs):
+            if mul:
+                return _ga().set_tip(self.node, {i: config.TIP_PER_X2 * math.log2(max(f, 1e-6))
+                                                 for i, ks in by.items() for f in ks.values()}, which, add=True)
+            return _ga().set_tip(self.node, {i: f for i, ks in by.items() for f in ks.values()}, which)
+        body = {i: {k: f for k, f in ks.items() if not self._tips_only([(i, k)])} for i, ks in by.items()}
+        return _ga().set_section(self.node, {i: ks for i, ks in body.items() if ks}, which, mul=mul)
 
     def _grips(self, M) -> dict:
         """B7': {(lock, k, which, sign): node-space point} of the width / thickness grips on the picked handles' rings
@@ -1337,6 +1370,7 @@ class PointsTool(object):
             wx = tx = 1.0
             if self.section_preview is not None:
                 which, f = self.section_preview
+                f = self._guide_factor(which, f)
                 wx, tx = (f, 1.0) if which == "width" else (1.0, f)
             W = self.worlds() if pairs else {}
             key = (repr(pairs), tuple(tuple(map(float, W[i][k])) for i, k in pairs), wx, tx, self.tilt_preview,
@@ -1415,10 +1449,13 @@ class PointsTool(object):
                                layer=_sds().hud_layer(self) if rec.tool == pk.TOOL_DRAW else "")
         if rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT and self.section_preview is not None:
             which, f = self.section_preview
-            values["width" if which == "width" else "thick"] = f"x{f:.2f}"
+            tip = self._tip_now(which, f)
+            values["width" if which == "width" else "thick"] = f"x{f:.2f}" if tip is None else f"tip {tip:.2f}"
         if rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT and self.cur is not None and \
                 self.cur.get("kind") == "sdrag" and self.cur.get("which") in ("width", "thick"):
-            values[self.cur["which"]] = f"x{float(self.cur.get('value', 1.0)):.2f}"
+            f = float(self.cur.get("value", 1.0))
+            tip = self._tip_now(self.cur["which"], f, self.cur.get("pairs") or None)
+            values[self.cur["which"]] = f"x{f:.2f}" if tip is None else f"tip {tip:.2f}"
         if rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT and self.cur is not None and \
                 self.cur.get("kind") in ("tilt", "sdrag") and self.cur.get("which", "tilt") == "tilt":
             # the turn the first picked handle gets (a Section drag's sign follows the view, note 8)
@@ -2190,6 +2227,10 @@ class PointsTool(object):
             return pk.handle_tooltip(lk["name"], k, len(W), self._tilt(lid, k), moved)
         if kind == "grip":
             lid, k, which, _sign = key
+            if self._tips_only([(lid, k)]):
+                return (f"{self.locks[lid]['name']}, tip {'width' if which == 'width' else 'depth'} "
+                        f"{self.locks[lid]['tip'][which]:.2f}\nDrag out to open the tip, in to gather it: 0 a point, 1 as "
+                        f"{'wide' if which == 'width' else 'deep'} as the lock before it")
             got = self.locks[lid].get(which) or []
             x = float(got[k]) if k < len(got) else 1.0
             word = "Width" if which == "width" else "Depth"
@@ -2589,7 +2630,9 @@ class PointsTool(object):
                 self.section_preview = (which, value)
             self.ring_key = None
             shown = value * next(iter(self.tilt_signs.values())) if which == "tilt" and self.tilt_signs else value
-            self._show_tip_now(pk.section_tag(which, shown, len(c["pairs"]), pk.STATE.falloff))
+            self._show_tip_now(pk.section_tag(
+                which, shown, len(c["pairs"]), pk.STATE.falloff,
+                tip=None if which == "tilt" else self._tip_now(which, value, c["pairs"])))
             self._live_section(c)
             self._redraw_viewport()
             self.queue_show()
@@ -2947,7 +2990,8 @@ class PointsTool(object):
         which = c["which"]
         if "weights_raw" not in c:
             c["weights_raw"] = pk.falloff_weights(c.get("pairs") or [], {i: len(self.worlds()[i]) for i in self.order},
-                                                  pk.STATE.falloff)
+                                                  0 if which != "tilt" and self._tips_only(c.get("pairs") or [])
+                                                  else pk.STATE.falloff)
         weights = c["weights_raw"]
         by: dict = {}
         for (i, k), w in weights.items():
@@ -2971,7 +3015,7 @@ class PointsTool(object):
         if which == "tilt":
             self._live_write(c, ids, lambda: ga.set_tilt(self.node, by, add=True), relative=True)
         else:
-            self._live_write(c, ids, lambda: ga.set_section(self.node, by, which, mul=True), relative=True)
+            self._live_write(c, ids, lambda: self._write_section(by, which, mul=True), relative=True)
 
     def _section_release(self, c) -> None:
         """A section drag's ONE undo step: the tilt added (or width / thickness multiplied) on the picked handles, x the
@@ -2996,7 +3040,7 @@ class PointsTool(object):
                     return {"locks": [], "message": ""}
                 if which == "tilt":
                     return _ga().set_tilt(self.node, by, add=True)
-                return _ga().set_section(self.node, by, which, mul=True)
+                return self._write_section(by, which, mul=True)
         c["result"] = self._write("tilt" if which == "tilt" else which, go, c)
         STATS["tilts"] = (STATS["tilts"] + [{"deg": value, "which": which, "pairs": pairs,
                                               "falloff": pk.STATE.falloff}])[-30:]
@@ -3045,10 +3089,14 @@ class PointsTool(object):
         else:
             def go():
                 with hou.undos.group("MONO Grooming: Reset width and depth"):
-                    a = _ga().set_section(self.node, by, "width")
-                    b = _ga().set_section(self.node, by, "thick")
-                return {"locks": sorted(set(a["locks"]) | set(b["locks"])),
-                        "message": "Width and depth back to x1" if a["locks"] or b["locks"]
+                    tips = {i: None for i, k in pairs if self._tips_only([(i, k)])}     # t225: the card's own tip
+                    body = {i: {k: 1.0 for k in ks if not self._tips_only([(i, k)])} for i, ks in by.items()}
+                    body = {i: ks for i, ks in body.items() if ks}
+                    got = [f(self.node, v, w) for w in ("width", "thick")
+                           for f, v in ((_ga().set_section, body), (_ga().set_tip, tips)) if v]
+                    locks = sorted({i for g in got for i in g["locks"]})
+                return {"locks": locks,
+                        "message": ("Tip back to the card's own" if not body else "Width and depth back to x1") if locks
                         else "Width and depth: nothing changed"}
             res = self._write("width", go, c)
         c["result"] = res
@@ -3066,7 +3114,7 @@ class PointsTool(object):
         for i, k in pairs:
             by.setdefault(i, {})[k] = float(value)
         c = {"kind": "section_" + which, "pairs": pairs, "value": value, "mul": mul}
-        c["result"] = self._write(which, lambda: _ga().set_section(self.node, by, which, mul=mul), c)
+        c["result"] = self._write(which, lambda: self._write_section(by, which, mul=mul), c)
         STATS["drags"].append(c)
         return c["result"]
 

@@ -1131,8 +1131,20 @@ def section_drag(dx_px: float, shift: bool = False, ctrl: bool = False, ui_scale
     return "tilt", snap_tilt_deg(dx / SECTION_PX_PER_DEG, ctrl)
 
 
-def section_tag(which: str, value: float, n_picked: int = 0, falloff: int = 0) -> str:
-    """The value shown at the cursor during a section drag: "Tilt +35 deg", "Width x1.3"; then what else it reaches."""
+def tip_after(share: float, factor: float) -> float:
+    """t225: a measured lock's tip share after a viewport drag that would multiply a width by `factor`: added, not
+    multiplied (a point times anything is a point), config.TIP_PER_X2 for a doubling, kept within config.TIP_RANGE."""
+    lo, hi = config.TIP_RANGE
+    f = max(_finite(factor, 1.0), 1e-6)
+    return round(min(max(float(share) + config.TIP_PER_X2 * math.log2(f), lo), hi), 4)
+
+
+def section_tag(which: str, value: float, n_picked: int = 0, falloff: int = 0, tip: float | None = None) -> str:
+    """The value shown at the cursor during a section drag: "Tilt +35 deg", "Width x1.3"; then what else it reaches.
+    `tip` (t225): only tips of measured locks are picked: the first one's share now, "Tip width 0.5"."""
+    if tip is not None and which != "tilt":
+        head = f"Tip {'width' if which == 'width' else 'depth'} {_finite(tip, 0.0):.2f}"
+        return head + (f"  ({int(n_picked)} tips)" if n_picked > 1 else "")
     if which == "tilt":
         v = round(_finite(value, 0.0), 1)
         head = f"Tilt {'+' if v > 0 else ''}{v:g} deg"
@@ -1275,9 +1287,11 @@ TOOLBAR = (
      " the same", {"points/edit"}),
     ("reset_tilt", "button", "Reset tilt", "The picked handles back to no tilt, one undo step", {"points/edit"}),
     ("width_x", "text", "Width \u00d7",
-     "The picked handles' width, times the measured one (1 = as measured)", {"points/edit"}),
+     "The picked handles' width, times the measured one (1 = as measured). On a measured lock's last handle the tip:"
+     " 0 gathered to a point, 1 as wide as the lock before it", {"points/edit"}),
     ("thick_x", "text", "Depth \u00d7",
-     "The picked handles' depth, times the measured one (1 = as measured)", {"points/edit"}),
+     "The picked handles' depth, times the measured one (1 = as measured). On a measured lock's last handle the tip:"
+     " 0 gathered to a point, 1 as deep as the lock before it", {"points/edit"}),
     ("reset_shape", "button", "Reset shape",
      "The edited locks back to their measured spine (a drawn lock: the curve as drawn), one undo step",
      {"points/edit"}),
@@ -1894,7 +1908,7 @@ __all__ = ["TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOLS", "MO
            "menu_layout", "menu_node_ids", "menu_ids", "menu_own_items", "strip_choice", "GESTURE_CANCELLED", "MODE_KEYS", "escape_action", "gesture_over", "mode_key",
            "ALL_KEYS", "ALL_HOTKEY", "ORIENTS", "ORIENT_LABELS", "LOCK_OPS", "solo",
            "SECTION_MODE", "SECTION_HOTKEY", "FALLOFF_LESS_HOTKEY", "FALLOFF_MORE_HOTKEY", "FALLOFF_MAX", "MODE_ROW",
-           "section_drag", "section_tag", "falloff_weights", "falloff_text", "HANDLES_IN_PLACE", "TOOL_KEYS", "PEN_KEY", "pen_key", "pen_viewport_key", "shell_viewport_key",
+           "section_drag", "section_tag", "tip_after", "falloff_weights", "falloff_text", "HANDLES_IN_PLACE", "TOOL_KEYS", "PEN_KEY", "pen_key", "pen_viewport_key", "shell_viewport_key",
            "HUD_MODES", "TOOL_ITEMS", "TOOLBAR", "TOOLBAR_PARMS", "toolbar_key", "toolbar_visible", "toolbar_values",
            "toolbar_enabled", "toolbar_text", "toolbar_change",
            "HOUDINI_TOOL_KEYS", "ISOLATE_KEY", "VIEWPORT_TAKE", "VIEWPORT_ISOLATE", "viewport_key",

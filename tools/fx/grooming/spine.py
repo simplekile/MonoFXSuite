@@ -63,6 +63,14 @@ WIDTH_TIP = ("Width × at the picked handles: the lock's width there, times this
              " between handles it blends as the tilt does. One undo step")
 THICK_TIP = ("Depth × at the picked handles: the lock's depth there, times this (1 = as measured, after Lock"
              " depth ×). One undo step")
+# t225: the last handle of a measured lock sets its tip, a share and not a multiplier (the card ends in a point)
+TIP_WIDTH_TIP = ("Tip width: how open the lock's end is across. 0 = gathered to a point, 1 = as wide as the lock before its"
+                 " tip, up to 2. Until you set it, it shows the card's own tip. Open, the lock keeps its length and Clump"
+                 " holds to the strands' ends, so its small clumps stay apart. Reset width and depth: the card's own tip")
+TIP_DEPTH_TIP = ("Tip depth: how open the lock's end is through its thickness. 0 = gathered to a point, 1 = as deep as the"
+                 " lock before its tip, up to 2 (Minimum depth still holds on an open tip). Until you set it, it shows the"
+                 " card's own tip. Reset width and depth: the card's own tip")
+TIP_APART = " (the picked tip is left as it is: pick it alone to set it)"
 SECTION_NONE_TIP = "Width / depth ×: pick a handle in the viewport first (Edit points, then Enter)"
 ORIENT_TIP = ("Handle orientation (Houdini's xform handle): World, Local to the lock at the handle (along, across, "
               "through), Scalp normal at the lock's root, View")
@@ -241,21 +249,40 @@ def parse_x(text: Any) -> float | None:
     return v if v is not None and lo <= v <= hi else None
 
 
+def is_tip(lk: model.Lock, k: int, n: int) -> bool:
+    """t225: handle k of n sets the lock's tip: the last one of a measured lock (a drawn lock has its Tip taper)."""
+    return lk.is_measured and int(k) == int(n) - 1
+
+
+def tip_text(share: float) -> str:
+    """A tip share as the field shows it: "tip 0.5"."""
+    return f"tip {round(float(share), 2):g}"
+
+
 def picked_section(data: model.GroomData, handles: list[tuple[int, int]], counts: dict[int, int], which: str) -> dict:
     """B7': what the strip's Width x / Thickness x field shows for the picked handles: {"n", "text" ("×1.3", "" when
-    they differ), "mixed", "x"}."""
-    vals = []
+    they differ), "mixed", "x"}. t225: with only tips of measured locks picked (`is_tip`), their shares instead ("tip
+    0.5") and "tip": True; a tip picked with other handles is left out, "tips" of them."""
+    vals, tips = [], []
     for lid, k in handles:
         lk = data.lock(lid)
         n = counts.get(lid, 0)
         if lk is None or not 0 <= k < n:
             continue
+        if is_tip(lk, k, n):
+            tips.append(round(lk.tip_share("width" if which == "width" else "depth"), 2))
+            continue
         got = logic.lock_sections(lk.widths if which == "width" else lk.depths, n)
         vals.append(round(float(got[k]), 2))
+    if tips and not vals:
+        mixed = max(tips) - min(tips) > 0.005
+        return {"n": len(tips), "text": "" if mixed else tip_text(tips[0]), "mixed": mixed, "x": None if mixed else tips[0],
+                "tip_handle": True}
     if not vals:
         return {"n": 0, "text": "", "mixed": False, "x": None}
     mixed = max(vals) - min(vals) > 0.005
-    return {"n": len(vals), "text": "" if mixed else x_text(vals[0]), "mixed": mixed, "x": None if mixed else vals[0]}
+    return {"n": len(vals), "text": "" if mixed else x_text(vals[0]), "mixed": mixed, "x": None if mixed else vals[0],
+            **({"tips": len(tips)} if tips else {})}
 
 
 def clean_value(key: str, value: Any) -> float | None:
@@ -574,8 +601,10 @@ class SpineMixin:
         cmap = {lk.id: c for lk, c in zip(locks, counts)}
         width = picked_section(data, picked, cmap, "width")
         thick = picked_section(data, picked, cmap, "thick")
-        width["tip"] = WIDTH_TIP if width["n"] else SECTION_NONE_TIP
-        thick["tip"] = THICK_TIP if thick["n"] else SECTION_NONE_TIP
+        for got, words, tip_words in ((width, WIDTH_TIP, TIP_WIDTH_TIP), (thick, THICK_TIP, TIP_DEPTH_TIP)):
+            got["tip"] = (tip_words if got.get("tip_handle") else words) if got["n"] else SECTION_NONE_TIP
+            if got.get("tips"):
+                got["tip"] += TIP_APART
         rec = getattr(points_keys(), "STATE", None)
         return {"tool": now, "who": who_text(locks, picked), "lock_ids": ids,
                 "held": "redraw" if self.redraw else "", "redraw_tip": REDRAW_TIP, "tilt": tilt,
@@ -1024,13 +1053,7 @@ class SpineMixin:
         (`adapter.set_section`)."""
         if self.node is None:
             return False
-        x = numfield.parse(value, numfield.TIMES)
         word = "Width" if which == "width" else "Depth"
-        if x is None:
-            self.view.set_message(numfield.refusal(value, f"{word} ×"), error=True)
-            self.show_tools()
-            return False
-        x, note = limits.clamped(limits.SECTION_X, f"{word} ×", x)
         data = self.data()
         ids = self.edit_targets(data)[0]
         picked = self._picked_handles(ids)
@@ -1040,11 +1063,33 @@ class SpineMixin:
         self._adapter_counts(ids)
         counts = {i: self.handle_count(data.lock(i)) for i in ids}
         now = picked_section(data, picked, counts, which)
-        if not now["mixed"] and now["x"] is not None and abs(now["x"] - round(x, 2)) < 0.005:
+        tip = bool(now.get("tip_handle"))             # t225: only tips of measured locks: their share
+        field = f"Tip {word.lower()}" if tip else f"{word} ×"
+        x = numfield.parse(value, (numfield.TIP,) if tip else numfield.TIMES)
+        if x is None:
+            self.view.set_message(numfield.refusal(value, field), error=True)
+            self.show_tools()
+            return False
+        x, note = limits.clamped(limits.TIP_SHARE if tip else limits.SECTION_X, field, x)
+        unset = tip and any(getattr(data.lock(i), "tip_width" if which == "width" else "tip_depth") is None
+                            for i, _k in picked)
+        if not now["mixed"] and now["x"] is not None and abs(now["x"] - round(x, 2)) < 0.005 and not unset:
             self.show_tools()
             if note:
                 self._warn(note)
             return False
+        if tip:
+            res = self._spine_call("set_tip", f"Tip {word.lower()}", {lid: x for lid, _k in picked}, which)
+            if res is None:
+                return False
+            what = data.lock(picked[0][0]).name if len(picked) == 1 else f"{len(picked)} locks"
+            said = f"Tip {word.lower()} {round(x, 2):g} on {what} (Ctrl+Z takes it back)"
+            if note:
+                self._warn(f"{note}; {said}")
+            else:
+                self.view.set_message(said)
+            return bool(res.get("locks", True))
+        picked = [(lid, k) for lid, k in picked if not is_tip(data.lock(lid), k, counts.get(lid, 0))]
         changes: dict[int, dict[int, float]] = {}
         for lid, k in picked:
             changes.setdefault(lid, {})[k] = x
@@ -1448,4 +1493,4 @@ WARN_COLOR = "#f5b14c"   # STATUS_COLORS[STATUS_PINNED]: Qt-free copy for the In
 __all__ = ["SECTION_TIP", "SpineMixin", "TOOLS", "MODES", "TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOL_WORDS",
            "REDRAW_TIP", "TILT_TIP", "SHORTCUTS", "handles_summary", "stepped_counts", "shape_text", "shapes_text",
            "who_text", "handle_name", "deg_text", "parse_degrees", "lock_tilt_degrees", "tilt_detail", "tilts_detail",
-           "picked_tilt", "clean_value", "no_lock_layers", "points_keys", "x_text", "parse_x", "picked_section"]
+           "picked_tilt", "clean_value", "no_lock_layers", "points_keys", "x_text", "parse_x", "is_tip", "tip_text", "picked_section"]
