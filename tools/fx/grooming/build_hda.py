@@ -4123,7 +4123,42 @@ for (int i = 0; i < len(pts); i++) {
 """
 
 CARD_SIDES = 8      # B7' item 11: the drawn lock's proxy card is a closed tube of this many sides (its oval section)
-VEX_ROOT_OVAL = r"""// note 49 (the user, 2026-12-04): the root area IS the lock's section at its root handle: Width x Depth there (the
+# t227: the section a lock has at its root, one rule for the root oval (where its roots grow) and the made mesh
+VEX_ROOT_WIDE_FN = r"""// the stations a lock's root section is read over: 0 .. the first tenth of the spine
+int root_reach(int n) { return min(max(1, n / 10), n - 1); }
+// point attribute `at` along the spine, each station of the root stretch raised to the widest from it to the stretch's
+// end: a card tapers to almost nothing at its root, its hair does not. [0] is the root oval's size before the root
+// handle's factor; from the stretch's end on the values are the spine's own, so there is no step, and no pinch in it
+function float[] root_wide(int g; int pts[]; string at) {
+    float v[];
+    foreach (int p; pts) { float x = point(g, at, p); append(v, x); }
+    for (int i = root_reach(len(pts)) - 1; i >= 0; i--) v[i] = max(v[i], v[i + 1]);
+    return v;
+}
+"""
+
+# t227: the made mesh only: no waist between the wider root and the lock's own sections
+VEX_ROOT_FILL_FN = r"""// what `v` would be with no valley in it: at each station the lower of the highest before it and after it, to J
+function float[] no_valley(float v[]; int J) {
+    float hi[], o[];
+    resize(hi, J + 1); resize(o, J + 1);
+    for (int i = J; i >= 0; i--) hi[i] = i == J ? v[i] : max(v[i], hi[i + 1]);
+    float lo = v[0];
+    for (int i = 0; i <= J; i++) { lo = max(lo, v[i]); o[i] = min(lo, hi[i]); }
+    return o;
+}
+// a size along the lock, raised at its root (v) over its own stations (own): a root handle wider than the rest falls off
+// down the lock while the card widens, so the raised root left a waist past the root stretch (5-12 % at x 1.3-2, the
+// hair has none). Filled over three root stretches; a valley the lock has of its own (a handle pinched) keeps its depth
+void root_fill(float v[]; float own[]; int reach) {
+    int J = min(3 * reach, len(v) - 1);
+    float a[] = no_valley(v, J), b[] = no_valley(own, J);
+    for (int i = 0; i < J; i++)
+        if (a[i] > b[i] && b[i] > 0) v[i] = max(v[i], a[i] * own[i] / b[i]);
+}
+"""
+
+VEX_ROOT_OVAL = VEX_ROOT_WIDE_FN + r"""// note 49 (the user, 2026-12-04): the root area IS the lock's section at its root handle: Width x Depth there (the
 // spine's lock_width / lock_thick near its root, times the root handle's factors edit_wf / edit_tf), its width axis
 // turned by the tilt at the root (right-handed about the tangent: lock_axis -> lock_minor). region_frame lays it on
 // the skin, grooming_adapter._split reads the same values (logic.root_oval)
@@ -4147,19 +4182,16 @@ float tl[] = f[]@edit_tilt;
 float tilt = len(tl) > 0 ? tl[0] : 0.0;
 vector m = cross(t, a);
 // the root band of a measured lock is often tapered to almost nothing, so its section at the root is read as the
-// widest band of its first tenth (the footprint's rule before note 49), times the root handle's factors
-float w0 = 0, d0 = 0;
-for (int i = 0; i <= max(1, len(pts) / 10) && i < len(pts); i++) {
-    w0 = max(w0, point(0, "lock_width", pts[i]));
-    d0 = max(d0, point(0, "lock_thick", pts[i]));
-}
-f@fp_w = w0 * wf;
-f@fp_d = d0 * tf;
+// widest band of its first tenth (the footprint's rule before note 49; root_wide, the made mesh's too), times the
+// root handle's factors
+float w0[] = root_wide(0, pts, "lock_width"), d0[] = root_wide(0, pts, "lock_thick");
+f@fp_w = w0[0] * wf;
+f@fp_d = d0[0] * tf;
 v@fp_axis = cos(tilt) * a + sin(tilt) * m;
 v@fp_tan = t;
 """
 
-VEX_DRAWN_CARDS = VEX_TILT_FN + VEX_FX_SECTION_LIB + r"""// B7' items 11 / 14 (the user, 2026-12-03): the MADE MESH: every lock (a drawn one's proxy card, a mesh lock's
+VEX_DRAWN_CARDS = VEX_TILT_FN + VEX_FX_SECTION_LIB + VEX_ROOT_WIDE_FN + VEX_ROOT_FILL_FN + r"""// B7' items 11 / 14 (the user, 2026-12-03): the MADE MESH: every lock (a drawn one's proxy card, a mesh lock's
 // mesh as its hair is grown) built from its spine and section, for the mesh display and output 2 "Mesh" (so it can go
 // back to modelling). Input 1 SPINES (the edited spine): a tube round each spine, its section the oval the strands
 // fill (lock_width x edit_wf across, with Lock width x; lock_thick x edit_tf through, with Lock thickness x, raised to
@@ -4172,6 +4204,9 @@ VEX_DRAWN_CARDS = VEX_TILT_FN + VEX_FX_SECTION_LIB + r"""// B7' items 11 / 14 (t
 // v0.3 (S4, Q13 D): a lock the Section shape effect reshapes (input 2, fx_stack: fx_sec on its spine) gets a ring
 // of KR rays instead: the shape itself where every strand takes it whole, else per ray the larger of today's box and
 // the shape (the OUTER ENVELOPE, so the mesh always holds the hair)
+// t227: at its root the section is the ROOT OVAL (root_oval's fp_w x fp_d, centred on the spine: where the hair's
+// roots are) and what the rest of the lock adds (Minimum depth, the mesh's own extents, the card's centre, a shape's own
+// depth) comes in over the root stretch (rk). The rig mesh (rig_mesh) keeps the spine's own stations at the root
 addprimattrib(0, "card_lock", -1);
 addvertexattrib(0, "uv", {0, 0, 0});
 addprimattrib(0, "card_drawn", 0);
@@ -4218,6 +4253,18 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
     vector TA[] = prim(1, "tip_a", pr), TB[] = prim(1, "tip_b", pr);
     float SX[], SY[]; vector SP[];
     if (tip) { resize(SX, n * NL); resize(SY, n * NL); resize(SP, n * NL); }
+    float WW[] = root_wide(1, pts, "lock_width"), DD[] = root_wide(1, pts, "lock_thick");
+    int reach = root_reach(n);
+    float FW[], FT[], W0[], D0[];                               // the handles' factors, the spine's own sizes x them
+    resize(FW, n); resize(FT, n); resize(W0, n); resize(D0, n);
+    for (int i = 0; i < n; i++) {
+        int p = pts[i];
+        float fw = hw ? point(1, "edit_wf", p) : 1.0, ft = hw ? point(1, "edit_tf", p) : 1.0;
+        FW[i] = fw; FT[i] = ft;
+        W0[i] = point(1, "lock_width", p) * fw; D0[i] = point(1, "lock_thick", p) * ft;
+        WW[i] *= fw; DD[i] *= ft;
+    }
+    root_fill(WW, W0, reach); root_fill(DD, D0, reach);
     for (int i = 0; i < n; i++) {
         int p = pts[i];
         vector c = point(1, "P", p), t = normalize(point(1, "tangentu", p)), a = point(1, "lock_axis", p);
@@ -4225,8 +4272,10 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
         vector b = cross(t, a);
         float ang = len(tl) > 0 ? tilt_at_s(tl, sh_, S[i]) : 0.0;
         vector a2 = cos(ang) * a + sin(ang) * b, b2 = cross(t, a2);
-        float fw = hw ? point(1, "edit_wf", p) : 1.0, ft = hw ? point(1, "edit_tf", p) : 1.0;
-        float w = point(1, "lock_width", p) * fw, th = max(point(1, "lock_thick", p) * ft, tmin * w);
+        float fw = FW[i], ft = FT[i];
+        float rk = i < reach ? smooth(0, reach, i) : 1.0;       // 0 at the root, 1 from the root stretch's end on
+        float tm_at = tmin * rk;
+        float w = WW[i], th = max(DD[i], tm_at * w);
         // the section's extents about the spine: a mesh lock's own mesh by place (mesh_alo ... x Lock width x /
         // thickness x and the handle's factors), as the hair is placed on it; a drawn lock's oval, centred
         float x0 = -0.5 * w, x1 = 0.5 * w, y0 = -0.5 * th, y1 = 0.5 * th;
@@ -4235,19 +4284,22 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
             float wmul = wm_ * fw, tmul = tm_ * ft;
             // the wider of the two on each side: the mesh's own extents (wide curved locks lie off the smoothed spine)
             // and the measured section about the spine (caps, whose samples by place miss part of their edge)
-            x0 = min(x0, point(1, "mesh_alo", p) * wmul); x1 = max(x1, point(1, "mesh_ahi", p) * wmul);
-            y0 = min(y0, point(1, "mesh_mlo", p) * tmul); y1 = max(y1, point(1, "mesh_mhi", p) * tmul);
-            float want = tmin * (x1 - x0);
+            float ex0 = min(x0, point(1, "mesh_alo", p) * wmul), ex1 = max(x1, point(1, "mesh_ahi", p) * wmul);
+            float ey0 = min(y0, point(1, "mesh_mlo", p) * tmul), ey1 = max(y1, point(1, "mesh_mhi", p) * tmul);
+            if (rk < 1) { ex0 = lerp(x0, ex0, rk); ex1 = lerp(x1, ex1, rk); ey0 = lerp(y0, ey0, rk); ey1 = lerp(y1, ey1, rk); }
+            x0 = ex0; x1 = ex1; y0 = ey0; y1 = ey1;
+            float want = tm_at * (x1 - x0);
             if (y1 - y0 < want) { float mid = 0.5 * (y0 + y1); y0 = mid - 0.5 * want; y1 = mid + 0.5 * want; }
         }
         if (has_mc) {                           // v0.4 W1: a measured lock's section about its card's centre
-            float mx = point(1, "meas_cx", p) * 0.5 * (x1 - x0), my = point(1, "meas_cy", p) * 0.5 * (y1 - y0);
+            float mx = point(1, "meas_cx", p) * 0.5 * (x1 - x0) * rk, my = point(1, "meas_cy", p) * 0.5 * (y1 - y0) * rk;
             x0 += mx; x1 += mx; y0 += my; y1 += my;
         }
         if (sec) {
             float asp;
             float R[] = keys_at(2, fp, pre, float(i) / (n - 1), asp);
             float hx = 0.5 * (x1 - x0), hy0 = 0.5 * (y1 - y0), hy = asp > 0 ? asp * hx : hy0;
+            if (rk < 1) hy = lerp(hy0, hy, rk);
             float cx = 0.5 * (x0 + x1), cy = 0.5 * (y0 + y1);
             for (int j = 0; j < NL; j++) {
                 // the ray is the SHAPE's (the table's angle, where its outline points are; rays were picked there):

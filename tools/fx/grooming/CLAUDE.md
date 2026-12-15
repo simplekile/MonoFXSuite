@@ -4009,3 +4009,27 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - A drag tick, hython, 1 / 5 handles: guide 0.6 / 2.8 ms, grips 0.2 / 0.4 ms (main the same): `_section_guides` is
     kept until its key changes, a tick asks for it three times. Checks: `tests/test_grooming_section_guide.py`; sandbox
     `py/guide.py` (every handle against mesh and hair), `live.py` (live against written, grips, cost). Not in the GUI.
+- Made mesh opens to the hair's root (t227, 2026-12-15, the user: the mesh follows the hair, the hair unchanged; sandbox
+  `tests/t227_mesh_root/`):
+  - The root oval (where roots grow) takes the widest station of the spine's first tenth x the root handle's factors, the
+    made mesh took its first station, where a card tapers to almost nothing: mesh root / oval 0.60 median over Helen's 61
+    measured locks (0.36-0.97), now 0.99 (0.88-1.01; a card whose own outline stops short of its box stays short of it).
+    Cards not measured 0.80 -> 1.00. A drawn copy already agreed and is the same to the bit.
+  - One rule, `build_hda.VEX_ROOT_WIDE_FN` (`root_wide`), read by `root_oval` and by the made mesh: over the first tenth a
+    station is raised to the widest from it to the stretch's end. So [0] is the oval and the last one is the spine's own:
+    no step. Minimum depth, a card's own extents and centre and a shape's own depth come in over that stretch (`rk`):
+    the oval has none of them. Do not copy "the first tenth" anywhere else.
+  - `root_fill` (made mesh only): with a root handle at x 1.3-3 the factor falls off while the card widens, which left a
+    5-16 % waist the hair has not. Filled over three stretches; a valley of the lock's own (a pinched handle) keeps its
+    depth. Past them the mesh is main's to the bit.
+  - hair_bang_01, width in cm at 0 / 0.8 / 1.7 / 2.5 / 4.2 cm down: hair 1.25 / 1.28 / 1.32 / 1.40 / 1.59; mesh before .79 /
+    1.01 / 1.19 / 1.33 / 1.53, now 1.30 / 1.32 / 1.32 / 1.33 / 1.53. Root x 5: hair 3.53, mesh 2.31 -> 3.81 (oval 3.93).
+  - Edit points: the root handle's ellipse and grips read that ring, so they are the oval; a drag shows no Minimum depth
+    there (`_live_shape`, k 0), as the oval has none.
+  - Reads the made mesh: Mesh display, outlines / Ghost, picking, the drag preview, output 2 "Mesh" and the mesh USD
+    Publish writes beside the groom (both open at the root too). NOT the rig mesh (output 3, `VEX_RIG_MESH`, its own copy
+    of the section): it keeps the narrow root, left as it was until the user decides. Nothing that makes hair reads it.
+  - The hair equals main's to the bit. Comparing by hash: this Helen gives one of three hashes from run to run on main as
+    well (up to 1,700 of 6.5 M points, 2.4e-5 cm), so compare sets of runs or points, never one hash of each build.
+  - An edit's made mesh cook is main's (70 ms). Checks: `tests/test_grooming_mesh_root.py`; hython
+    `tests/houdini/grooming/accept_mesh_root.py <suite> <scene> <out>` (6 of 7 fail on main). Not in the GUI.
