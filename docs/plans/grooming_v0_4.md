@@ -3091,3 +3091,7 @@ under section 4 on its own branch and a handoff line in section 10.
   being re-timed alone. grooming-check, repros, pytest and the report section still to come. Trạng thái: W8 kiểm lại ◐ 146.
 - **2026-12-15, Length clamp fix to 155 (the user: "Fix it now").** Set / Add / Subtract get a centimetre range,
   Multiply keeps its multiplier range; field, stored-data clamp and cook agree. Trạng thái: ◐ 155.
+- **2026-12-15, PR #166 Length range (155).** Multiply 0-5x, Set / Add / Subtract 0-500 cm (past floor length, ~5x
+  Helen's longest lock 89.6 cm); the lock's "Length ×" follows the base mode; going back to Multiply brings values
+  over 5 down with a message. New pytest 12 (11 failed on main), full pytest 3126 pass, hython Set 10 -> 10.00 cm.
+  Left: the lock's label still reads "Length ×" in cm modes. Trạng thái: ◐ PR #166 chờ merge.
