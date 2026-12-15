@@ -3260,5 +3260,8 @@ user's look in the GUI.
   going: ◐ no merge before it. PR 2 is draft #176 (979cd582): Strand root / Strand tip in mm beside Density, right in the drawn
   strands, the publish and the shot cache on Helen. ✅ The lead's GUI check of both
   (2026-12-16, the user's "Cho mở test", a copy of Helen, t232_stack_gui): menus per cell, search, shelf, drop, replace, Add on
-  top, copy, move, undo / redo and Strand root / tip are right, only the locks asked for change. ◐ 157 fixes: a Clump warns about
-  the one it replaced (`clump_size_warnings`), the Move tag's words, a cut note. Not checked: a real mouse drag, a Karma render.
+  top, copy, move, undo / redo and Strand root / tip are right, only the locks asked for change. ✅ 157 fixed the three findings
+  (1ca49ef9 on #175, f56ffbbb on #176), seen again in Houdini by the lead. #175's `check`: 62 pass, 1 fails (uncovered 0.1007
+  against 0.10, 0.1009 on the old build); the 12 new failures were the test's Clump at Blend 1.0. Not checked: a real mouse
+  drag, a Karma render. ○ The user picks: a new Clump starts at Blend 0.2 (157's and the lead's pick) or 1.0. ○ Merge #175,
+  then #176: the user's word.
