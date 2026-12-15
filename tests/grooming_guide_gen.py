@@ -26,7 +26,8 @@ from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPen, QPixmap  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLabel, QLineEdit, QWidget)  # noqa: E402
 
-PLACES = (("ShellStrip", "SHELLS › picked shell"), ("BonesStrip", "Bones strip"), ("PaintStrip", "Paint strip"),
+PLACES = (("PageBar", "Page bar"), ("ShotBar", "Bottom bar of the Shot page"), ("ShotPage", "Picked character"),
+          ("ShellStrip", "SHELLS › picked shell"), ("BonesStrip", "Bones strip"), ("PaintStrip", "Paint strip"),
           ("RowBar", "Bar under the tree"), ("NodeRow", "Node line"), ("RestAnim", "Top bar"), ("TopBar", "Top bar"),
           ("ActionBar", "Bottom bar"), ("ShellsSection", "SHELLS"), ("FolderTabs", "Properties › tabs"),
           ("PropsPane", "Properties"), ("TreePane", "LOCKS tree"))   # the inner ones first
@@ -107,6 +108,11 @@ def controls(ui) -> list[tuple[str, str, str, str]]:
             kind, name = KINDS.get(type(w).__name__, "button"), clean(w.text())
             if spoken == "Node":           # reads the node's own name
                 name = "the node's name"
+            elif spoken == "Shot":         # the same for the shot, its tooltip has the project's path
+                name = "the shot's name"
+                w.setToolTip("The shot the list is read from. Click: another shot of the project")
+            elif place == "Bottom bar of the Shot page":      # "Build and cache 2": the count is the selection's
+                name = re.sub(r" \d+$", "", name)
             elif not name:
                 kind, name = ICON, re.sub(r" \(\w\)$", "", spoken)
             if place.endswith("tabs"):     # "Effects  5", "Settings 1 set": the count is the scene's
@@ -424,6 +430,48 @@ def panel_pages(folder: Path) -> dict[str, str]:
                           where=True)}
 
 
+def shot_page() -> str:
+    """The Shot page over a made-up shot of two characters, by what the picked one needs."""
+    import test_grooming_shot_page as S
+    root = Path(tempfile.mkdtemp())
+    for asset in ("char_Helen", "char_Robot"):
+        S._groom(root, asset, "v001")
+    names = ("char_Helen", "char_Robot")
+    S._anim(root, "v001", names)
+    P = Panel()
+    P.new()                                                  # the Groom page's own are listed apart
+    work = P.adapter.shot_work = S.Work(root)
+    P.ui.background = lambda run, done: done(run(), None)
+    P.ui._page_cells["shot"].click()
+    P.c.shot_select(["char_Helen"])
+    out = [states("Always there", P.new())]
+    P.c.shot_run(only_build=True)
+    P.c.shot_select(["char_Helen"])
+    out.append(states("A character with a node", P.new()))
+    P.ui.shot_running(True)
+    out.append(states("While it runs", P.new()))
+    P.ui.shot_running(False)
+    S._anim(root, "v002", names)
+    P.c.shot_refresh(fresh=True)
+    P.c.shot_select(["char_Helen"])
+    out.append(states("A newer anim or groom is out", P.new()))
+    work.rest = {"char_Robot": ["hair_01"]}
+    P.c.shot_select(["char_Robot"])
+    P.c.shot_run()
+    out.append(states("A character that waits for a second click", P.new()))
+    work.rest = {}
+    P.c.shot_run()
+    P.c.shot_select(["char_Robot"])
+    out.append(states("Nothing left to do", P.new()))
+    P.ui.set_page("groom")
+    P.new()
+    P.ui.set_shot_node("char_Helen", "sh010")
+    out.append(states("On the Groom page, with a shot's node", P.new(), "In the place of Publish and its version."))
+    P.ui.close()
+    return page("Shot page", "The grooms of a shot: each character's published groom on its anim, then cached. A button is "
+                "listed the first time it shows; the number on it is how many characters it takes.", out)
+
+
 def shell_menu(ui) -> list:
     """The items a right click on a shell shows (its menu is built and run in one go: read when it opens)."""
     from PySide6.QtGui import QContextMenuEvent
@@ -501,7 +549,7 @@ def keys_page() -> str:
 
 def write(folder: Path) -> list[str]:
     folder.mkdir(parents=True, exist_ok=True)
-    pages = {**panel_pages(folder), "viewport": viewport_page(), "keys": keys_page()}
+    pages = {**panel_pages(folder), "shot": shot_page(), "viewport": viewport_page(), "keys": keys_page()}
     for name, text in pages.items():
         (folder / f"{name}.md").write_text(text, encoding="utf-8", newline="\n")
     return [f"{name}.md: {text.count('| **')} entries" for name, text in pages.items()]

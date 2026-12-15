@@ -2,7 +2,14 @@
 
 The bars, the SHELLS section and the buttons of the LOCKS tree.
 
-On this page: [Node line](#node-line) · [Top bar](#top-bar) · [SHELLS](#shells) · [LOCKS tree](#locks-tree) · [Bottom bar](#bottom-bar) · [After Detect locks](#after-detect-locks) · [While isolated](#while-isolated) · [Bones strip](#bones-strip) · [Node settings](#node-settings)
+On this page: [Page bar](#page-bar) · [Node line](#node-line) · [Top bar](#top-bar) · [SHELLS](#shells) · [LOCKS tree](#locks-tree) · [Bottom bar](#bottom-bar) · [After Detect locks](#after-detect-locks) · [While isolated](#while-isolated) · [Bones strip](#bones-strip) · [Node settings](#node-settings)
+
+## Page bar
+
+| Control | What it does |
+|---|---|
+| **Groom** (button) | The groom of one node: its locks, skin, effects and Publish |
+| **Shot** (button) | The grooms of a shot: bring each character's published groom onto its anim and cache it |
 
 ## Node line
 

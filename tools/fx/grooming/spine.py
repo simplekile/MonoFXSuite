@@ -812,8 +812,7 @@ class SpineMixin:
             return False
         if self._run("Rest", lambda: call(self.node, False) or True) is None:
             return False
-        if hasattr(self.view, "set_deform_state"):
-            self.view.set_deform_state(*read())
+        self.show_deform()
         return True
 
     def toggle_tool(self, tool: str) -> bool:

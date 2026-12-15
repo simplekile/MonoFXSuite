@@ -5849,6 +5849,8 @@ def build_network(sub) -> None:
     section("Shot deform")
     _build_groom(sub, keys, loop, to_cook, store, anim_hair, pub_clean, in_scalp, anim_scalp, pieces)
     section("Groom (output 1): every lock, full hair, whatever the view")
+    _cache_net(sub)
+    section("Cache shot (output 1 a frame, written by the panel)")
     _rig_mesh_net(sub)
     section("Rig mesh (output 3): frozen topology per lock, for rig / anim")
     _rig_bones_net(sub)
@@ -6556,6 +6558,22 @@ CAPTURE_POINT_ATTRIBS = "dfu pCaptPts pCaptWeights"
 CAPTURE_PRIM_ATTRIBS = "rnb rnw rc0 rc1 rok rdfu_shift"
 
 
+def _cache_net(sub) -> None:
+    """Output 1 as one frame's USD, its values a time sample at that frame: the files the MonoFX Loader reads as value
+    clips (grooming_shot_work.cache_shot). The same attributes and prims as the publish, so lookdev's bindings hold."""
+    pub, clean0, paths0 = (sub.node(n) for n in ("PUBLISH_USD", "publish_clean", "publish_paths"))
+    clean = _node(sub, "attribdelete", "cache_clean", [sub.node("GROOM")],
+                  **{p: clean0.evalParm(p) for p in ("ptdel", "vtxdel", "primdel", "dtldel")})
+    paths = _node(sub, "python", "cache_paths", [clean])
+    paths.parm("python").set(paths0.evalParm("python"))
+    out = _node(sub, "usdexport", "CACHE_USD", [paths])
+    for name in ("pathprefix", "enable_pathattr", "pathattr", "enable_topologyhandling", "topologyhandling", "trange"):
+        out.parm(name).set(pub.parm(name).eval())
+    out.parm("authortimesamples").set("always")
+    out.parm("lopoutput").setExpression('chs("../cache_path")', language=hou.exprLanguage.Hscript)
+    _usdexport_save_path(out)
+
+
 def _layout_sections(sub, sections) -> None:
     """One column per section, left to right in build order, each in a titled network box: one
     layoutChildren over everything put the loop and the regions in a knot of crossing wires."""
@@ -6701,6 +6719,7 @@ PARM_HELP: dict[str, str] = {
                        "update, undo off).",
     config.MASK_PARM: INTERNAL + "what is painted on the mask layers, per scalp point.",
     "publish_path": INTERNAL + "the groom's last publish file.",
+    "cache_path": INTERNAL + "the frame file Cache shot is writing.",
     "publish_mesh_path": INTERNAL + "the hair mesh's last publish file (output 2).",
     "publish_rig_fbx_path": INTERNAL + "the hair rig FBX's file while Publish writes it (v0.4).",
     "isolate_ids": INTERNAL + "the isolated locks (view state, undo off).",
@@ -6985,6 +7004,9 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     fpath = hou.StringParmTemplate("publish_rig_fbx_path", "Publish rig FBX path", 1)   # v0.4 W4: PUBLISH_RIG_FBX
     fpath.hide(True)
     ptg.append(fpath)
+    cpath = hou.StringParmTemplate("cache_path", "Cache path", 1)   # v0.4 F5: CACHE_USD, one frame's file
+    cpath.hide(True)
+    ptg.append(cpath)
     # display state the adapter sets with undo off (set_isolate) or while publishing: never a groom edit
     iso = hou.StringParmTemplate("isolate_ids", "Isolated locks", 1)
     iso.hide(True)

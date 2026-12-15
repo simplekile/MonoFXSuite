@@ -16,5 +16,6 @@ Check: the bottom line says "Published", the version and the path.
   locks, in the asset and in shots.
 - "... renamed" or "... gone ... materials bound there need binding again": lookdev binds the new prim. Names back as
   they were, the note goes.
+- No `Publish`, but `Open in Shot`: the panel is on a shot's node. Pick the asset's node in the node line.
 - "Not published: ... not detected": `Detect locks` first.
 - "Not published" with another reason: nothing was written. The line says what to fix.

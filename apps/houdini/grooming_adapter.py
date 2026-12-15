@@ -51,7 +51,7 @@ from apps.houdini.grooming_shells import (  # noqa: F401  (hair shells: the pane
     set_mirror, set_part_stroke, set_sheet_length, shell_lock_ids, shell_mesh, shells_of,
 )
 from apps.houdini.grooming_shot import shot_status  # noqa: F401  (v0.4 W5: the shot from the animated rig mesh)
-from tools.fx.grooming import config, limits, logic, model, shade_ramp, usd_paths
+from tools.fx.grooming import config, limits, logic, model, shade_ramp, shot_files, usd_paths
 from tools.fx.grooming.logic import DetectReport, LockInfo, MeshPiece, PublishResult
 
 # Color by Root area ("root_area" in the code) is drawn by this adapter (`set_display(node, mode, "root_area")`): the
@@ -108,7 +108,7 @@ PARM_PLAYING = "playing"             # hidden: 1 while the timeline plays (playb
 # Parms whose value never reaches the per-lock hair cook (display, publish, deform, what the geometry
 # already carries): left out of the cache key, so changing them recooks no lock.
 _KEY_SKIP_PARMS = {"mesh_sides", "mesh_modelled", config.DATA_PARM, config.MEASURED_PARM, PARM_REGIONS, config.MASK_PARM, config.UNDO_CACHE_PARM, config.UNDO_DEFORM_PARM, PARM_DISPLAY, PARM_COLOR_BY, PARM_PREVIEW, "preview_max",
-                   PARM_PUBLISH_PATH, PARM_PUBLISH_MESH_PATH, "publish_rig_fbx_path", PARM_PUBLISH_VERSION, PARM_ISOLATE, PARM_DRAG_PREVIEW, PARM_STRANDS,
+                   PARM_PUBLISH_PATH, PARM_PUBLISH_MESH_PATH, "publish_rig_fbx_path", "cache_path", PARM_PUBLISH_VERSION, PARM_ISOLATE, PARM_DRAG_PREVIEW, PARM_STRANDS,
                    PARM_FOCUS, PARM_DRAG_FACTOR, PARM_COOK_ALL, PARM_XRAY, config.OTHERS_PARM, config.EDIT_XRAY_PARM,
                    "shot_deform", "deform_active", "anim_wired",   # per lock: do_capture; deform_radius stays
                    PARM_DISPLAY_EFF, PARM_PLAYING, "play_display", config.SPLIT_PENDING_PARM,
@@ -1696,21 +1696,44 @@ def detect(node) -> DetectReport:
     return report
 
 
+def _head_move(node):
+    """(rotation, rest centre, centre now) of the animated scalp against the rest scalp while the node shows the shot
+    (row vectors: (p - rest centre) @ rotation + centre now), None at rest."""
+    import numpy as np
+    p = node.parm("shot_deform")
+    if p is None or not p.eval() or not animated_scalp(node)["ok"]:
+        return None
+    a, b = (np.frombuffer(_cooked(node, n).pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3).astype(float)
+            for n in ("IN_SCALP", NODE_ANIM_SCALP))
+    ca, cb = a.mean(0), b.mean(0)
+    u, _s, vt = np.linalg.svd((a - ca).T @ (b - cb))
+    return u @ np.diag([1.0, 1.0, np.sign(np.linalg.det(u @ vt))]) @ vt, ca, cb
+
+
+def locks_box(node, lock_ids: Sequence[int] | None):
+    """The box of these locks' spines in the node's space (None: every lock), where the shot puts the head while the
+    node shows the shot; None without a lock."""
+    import numpy as np
+    geo = _cooked(node, NODE_SPINES)
+    want = None if lock_ids is None else {int(i) for i in lock_ids}
+    pts = [v.point().position() for prim, lid in zip(geo.iterPrims(), geo.primIntAttribValues(config.ATTR_LOCK_ID))
+           if want is None or lid in want for v in prim.vertices()]
+    if not pts:
+        return None
+    P = np.array(pts, float).reshape(-1, 3)
+    move = _head_move(node)
+    if move is not None:
+        turn, rest, now = move
+        P = (P - rest) @ turn + now
+    return hou.BoundingBox(*P.min(0), *P.max(0))
+
+
 def frame_locks(node, lock_ids: Sequence[int] | None) -> None:
     """Frame these locks (their spines, in world space) in the Scene Viewer, None: every lock. No undo."""
     viewer = _scene_viewer()
     if viewer is None:
         return
-    geo = _cooked(node, NODE_SPINES)
-    want = None if lock_ids is None else {int(i) for i in lock_ids}
-    box = None   # an empty hou.BoundingBox() already holds the origin: start from the first lock's
-    lids = geo.primIntAttribValues(config.ATTR_LOCK_ID)
-    for prim, lid in zip(geo.iterPrims(), lids):
-        if want is None or lid in want:
-            if box is None:
-                box = hou.BoundingBox(prim.boundingBox())
-            else:
-                box.enlargeToContain(prim.boundingBox())
+    box = locks_box(node, lock_ids)
     if box is None:
         return
     xf = node.parent().worldTransform() if hasattr(node.parent(), "worldTransform") else None
@@ -2692,6 +2715,28 @@ def _prim_changes(data: model.GroomData, hip_dir: str, asset: str) -> str:
     return usd_paths.changes_text(version, old, usd_paths.prims_of(data))
 
 
+SHOT_USER_DATA = "monofx_groom_shot"     # on a node `grooming_shot_work.bring_in` made: the shot and the character
+
+
+def shot_of(node) -> dict:
+    """{"root", "shot", "instance", ...} of a node the Shot page built, {} for any other."""
+    try:
+        info = json.loads(node.userData(SHOT_USER_DATA) or "{}")
+    except (ValueError, hou.Error):
+        return {}
+    return info if isinstance(info, dict) else {}
+
+
+def publish_refusal(node) -> str:
+    """Why this node never publishes: it holds a shot's groom (changed there, wired to its anim), and Publish writes the
+    asset's next version. "" for any other node."""
+    info = shot_of(node)
+    if not info:
+        return ""
+    return (f"this node is {info.get('instance', 'a character')} in shot {info.get('shot', '?')}: Publish writes the asset's"
+            " groom, the Shot page caches this one")
+
+
 def publish(node, version: str | None = None) -> PublishResult:
     """Write the asset groom USD and `vNNN/_grooming/` (grooming_data.json, publish.json); never overwrite.
 
@@ -2699,6 +2744,9 @@ def publish(node, version: str | None = None) -> PublishResult:
     (`logic.StagedFiles`, the USD last); a failure removes this publish's own temp files and the
     folders it made, so nothing half written is left and an earlier publish stays as it was.
     """
+    refusal = publish_refusal(node)
+    if refusal:
+        return PublishResult(False, "", version or "", refusal)
     ensure_split(node)        # t169f: the published groom grows from the split as it stands now
     data = read_data(node)
     scene = hou.hipFile.basename()
@@ -2791,6 +2839,8 @@ def publish(node, version: str | None = None) -> PublishResult:
         record = publish_record(asset, version, usd, hou.hipFile.path(), data, strands, node.path(),
                                 hou.applicationVersionString(), masks=mask_record)
         record[usd_paths.RECORD_KEY] = usd_paths.prims_of(data).record()   # the next publish tells what changed
+        from apps.houdini import grooming_shot_work
+        record[shot_files.KIT_KEY] = grooming_shot_work.stage_kit(node, staged, tool_dir)   # F6: a shot is built from it
         record["mesh_usd"] = mesh_written       # B7': output 2 "Mesh", "" from a node built before it
         if with_rig:
             record["rig_usd"], record["rig_fbx"] = rig_usd_path, rig_fbx_path

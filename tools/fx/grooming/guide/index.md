@@ -10,7 +10,8 @@ On this page: [Where things are](#where-things-are) · [How it behaves](#how-it-
 ## Where things are
 ![The panel, its areas numbered](controls/panel.png)
 
-The panel is a window or a Houdini pane tab.
+The panel is a window or a Houdini pane tab. At its top, `Groom` is this page, the groom of one node; `Shot` lists the
+characters of a shot.
 
 | | Area | What is there |
 |---|---|---|
@@ -79,6 +80,8 @@ How to:
 
 | Shot and publish | |
 |---|---|
+| [howto/shot.md](howto/shot.md) | bring the published grooms into a shot and cache them; a newer anim or groom |
+| [howto/shot_states.md](howto/shot_states.md) | what a character's State means and what to do: at rest, hair off head, publish again |
 | [howto/anim.md](howto/anim.md) | see the hair follow the character; hair stays at rest |
 | [howto/motion.md](howto/motion.md) | rig mesh, modelled mesh or sim, per lock; the bones |
 | [howto/publish.md](howto/publish.md) | a new version; what it writes, where lookdev binds materials; warnings; the bones strip |
@@ -86,6 +89,7 @@ How to:
 
 Every control, by place (made from the panel itself, never by hand):
 - [controls/panel.md](controls/panel.md): top line, top bar, SHELLS, tree buttons, bottom bar
+- [controls/shot.md](controls/shot.md): the Shot page
 - [controls/properties.md](controls/properties.md): what a selected lock shows: settings, OVERLAP, LOOK, SHOT, the Effects and Shading tabs
 - [controls/layers.md](controls/layers.md): density layers and their masks
 - [controls/effects.md](controls/effects.md): the numbers of each effect

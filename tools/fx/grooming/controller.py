@@ -34,6 +34,7 @@ from tools.fx.grooming.shells_panel import ShellsMixin
 from tools.fx.grooming.motion import MOTION_CHOICES, MOTION_KEY, MotionMixin
 from tools.fx.grooming.side import SIDE_CHOICES, SIDE_KEY, SideMixin
 from tools.fx.grooming.node_pick import NodePickMixin
+from tools.fx.grooming.shot_page import ShotPageMixin
 
 # How often the panel reads the viewport selection and the node's data (ms)
 SELECTION_POLL_MS = 400
@@ -253,7 +254,7 @@ def _names(names: list[str], most: int = 3) -> str:
 
 
 class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMixin,
-                      MotionMixin, SideMixin, NodePickMixin):
+                      MotionMixin, SideMixin, NodePickMixin, ShotPageMixin):
     """The panel's actions on one node. *view* gets what to show (see the module docstring)."""
 
     def __init__(self, adapter: Any, view: Any, node: Any = None) -> None:
@@ -329,9 +330,9 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             self.view.set_overlays(dict(self.overlays))
         if node is not None and (self.overlays["scalp"] or self.overlays["source"] != "off"):
             self._draw_overlays()
-        if hasattr(self.view, "set_deform_state"):
-            self.view.set_deform_state(*self.deform_state())
+        self.show_deform()
         self.refresh_publish_version()
+        self.show_primary()
         self.bones_reset()   # v0.4 W3: the Bones toggle says what is drawn for this node
         self.load_notes()
         self.spine_notes()
@@ -1567,6 +1568,20 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         except Exception:
             return False, False
 
+    def show_deform(self) -> None:
+        """Rest | Anim as the node has it."""
+        if hasattr(self.view, "set_deform_state"):
+            self._deform_shown = (self.node, self.deform_state())
+            self.view.set_deform_state(*self._deform_shown[1])
+
+    def poll_deform(self) -> None:
+        """The Shot page, an undo or the node's own parm turned Shot deform, or an input was wired: the switch follows."""
+        now = self.deform_state()
+        if self.__dict__.get("_deform_shown") == (self.node, now):
+            return
+        self.show_deform()
+        self._say_in_viewport("anim", self.anim_words() if now == (True, True) else "")
+
     def set_shot_deform(self, on: bool) -> bool:
         """Follow the animation or stay at rest. Off while grooming: an edit then costs no deform."""
         call = getattr(self.adapter, "set_shot_deform", None)
@@ -1574,7 +1589,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             return False
         if self._run("Shot deform", lambda: call(self.node, bool(on)) or True) is None:
             return False
-        self.view.set_deform_state(*self.deform_state())
+        self.show_deform()
         problem = self._deform_problem() if on else ""
         if problem:   # the anim cannot drive this groom: say so, the hair stays at rest
             why = "" if "not finite" in problem else \
@@ -1815,6 +1830,10 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         only says so next to the button (no dialog: it would block Houdini); a second click with the same
         locks hidden publishes."""
         if self.node is None:
+            return None
+        refusal = getattr(self.adapter, "publish_refusal", lambda _n: "")(self.node)
+        if refusal:     # a shot's node: said before the review strip can change anything
+            self.view.set_message(f"Not published: {refusal}", error=True)
             return None
         data = self.data()
         # t199 OL20: the loading line is armed at the click: the checks before the export take 0.3-0.6 s
@@ -2393,6 +2412,8 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         alive = getattr(self.view, "is_alive", None)
         if alive is not None and not alive():   # a poll queued (hdefereval) before the panel was closed
             return
+        if self.poll_shot():            # v0.4 F5 / F6: the Shot page is shown, or a run of it cooks
+            return
         if self.poll_follow():          # t212: Follows selection switched the panel to another node
             return
         if self.node is None:
@@ -2420,6 +2441,9 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             self.view.set_node_error("")
         self._node_lost = False
         self._say_split_error()
+        self.poll_deform()
+        if self.shot_of_node() != self.__dict__.get("_primary_shown"):     # the Shot page built this node, or an undo
+            self.show_primary()
         if (data.to_json() != self._last_json or self._read_isolate() != self.isolated
                 or self._split_behind() != getattr(self, "split_pending", False)):   # t169f: caught up
             self.refresh(data)
@@ -2559,6 +2583,12 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("node_menu", controller.node_menu)
     ui.on("pick_node", controller.pick_node)
     ui.on("show_in_network", controller.show_in_network)
+    # v0.4 F5 / F6: the Shot page
+    for name in ("shot_page", "shot_refresh", "shot_reread", "shot_select", "shot_pick", "shot_open", "shot_check", "shot_run",
+                 "open_in_shot"):
+        ui.on(name, getattr(controller, name))
+    ui.on("shot_build", lambda: controller.shot_run(only_build=True))
+    ui.on("shot_frames", controller.shot_set_frames)
     ui.on("set_follow", controller.set_follow)
     # density layers (v0.2a)
     ui.on("add_density_layer", controller.add_density_layer)

@@ -648,6 +648,9 @@
   node's with USD files and none to take is said on the node's Status and in the inspector (`logic.groom_unpicked`;
   it read "up to date"). Karma's curve values on a
   group in the lookdev are inherited by its curves in `curve_plan`; type / basis are not (USD's rule).
+- "the lookdev gives no hair a material" on the node's Status (`logic.hair_unbound`, `adapter.lookdev_bound_prims`): no
+  curves prim of the groom lies at or under a prim the lookdev file binds (an old lookdev on `/Groom`, hair at `/groom`).
+  A lookdev binding by collection says nothing: what it covers is not read.
 - The hair rig's tubes in an anim publish only drive the groom and would render over it: every mesh with
   `primvars:groom_id` (`adapter.rig_tubes`, by the primvar, never by name; not the modelled cards) is hidden by
   `author_show` before the shot's rules, on the group when it holds only tubes (`logic.rig_hides`), so one click on

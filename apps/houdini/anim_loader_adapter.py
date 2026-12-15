@@ -215,6 +215,11 @@ def refresh(node) -> Resolved:
     layers = [x for x in layers if x] + [""] * len(config.P_LAYERS)
     for name, value in zip(config.P_LAYERS, layers):
         _set(node, name, value)
+    if r.groom and r.lookdev:
+        first = r.groom if asset_source else _frame_file(r.groom, r.frames["groom"][0])
+        hair = [dst for _src, dst in logic.groom_targets(groom_curves(first))]
+        if logic.hair_unbound(hair, lookdev_bound_prims(r.lookdev)):
+            notes.append("the lookdev gives no hair a material")
     unpicked = logic.groom_unpicked(state)
     if unpicked:
         notes.append(unpicked[1])
@@ -2233,6 +2238,35 @@ def lookdev_curve_opinions(path: str) -> dict[str, dict]:
         _LOOK_CURVES_CACHE.clear() if len(_LOOK_CURVES_CACHE) > 32 else None
         _LOOK_CURVES_CACHE[key] = out
     return _LOOK_CURVES_CACHE[key]
+
+
+_LOOK_BOUND_CACHE: dict = {}
+
+
+def lookdev_bound_prims(path: str) -> list[str] | None:
+    """Prims the lookdev binds a material on; None when it binds by collection (which prims is not read). Cached by
+    modification time."""
+    import os
+
+    from pxr import Usd
+
+    if not path or not os.path.isfile(path):
+        return None
+    key = (path, os.path.getmtime(path))
+    if key not in _LOOK_BOUND_CACHE:
+        out: list[str] | None = []
+        stage = Usd.Stage.Open(path, Usd.Stage.LoadNone)        # held: the prims expire with it
+        for prim in stage.TraverseAll():
+            names = [r.GetName() for r in prim.GetRelationships() if r.GetName().startswith("material:binding")
+                     and r.HasAuthoredTargets()]
+            if any(":collection" in n for n in names):
+                out = None
+                break
+            if names:
+                out.append(prim.GetPath().pathString)
+        _LOOK_BOUND_CACHE.clear() if len(_LOOK_BOUND_CACHE) > 32 else None
+        _LOOK_BOUND_CACHE[key] = out
+    return _LOOK_BOUND_CACHE[key]
 
 
 def curve_plan_for(groom: str, lookdev: str, rules_text: str) -> dict:

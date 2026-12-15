@@ -365,6 +365,15 @@ def test_publish_refusal_message_is_shown(env) -> None:
     assert adapter.published_version is None  # empty field: the adapter's default
 
 
+def test_a_shots_node_never_publishes_the_asset(env) -> None:
+    adapter, view, c = env
+    adapter.publish_refusal = lambda node: "this node is char_Helen in shot sh025"
+    assert c.publish("v007") is None and c.publish("v007") is None        # a second click does not go on either
+    assert not hasattr(adapter, "published_version") or adapter.published_version != "v007"
+    text, error = view.messages[-1]
+    assert error and "sh025" in text
+
+
 def test_failed_publish_proposes_the_next_free_version(env) -> None:
     adapter, view, c = env
     c.confirm_all()
