@@ -10,6 +10,12 @@
 - **MONO Grooming, Publish**: each lock is now at `/groom/<group>/<lock>` in the groom USD, so a lookdev material on a group reaches all its locks, in the asset and in shots. Before writing, Publish says which groups and locks of the last publish were renamed or are gone.
 - **MonoFX Loader, groom of an asset**: loads MONO Grooming's publish (`<asset>_grooming_publish`); a groom version with files but none to load is now said on the node and in the manager instead of "up to date".
 - **MonoFX Loader, hair rig tubes**: the hair rig's tubes that come in with an anim are hidden (they would render over the hair) and do not count as heavy polygons; the eye in the manager shows them.
+- **MonoFX Loader**: reads publishes with the geometry at `/geo` as well as `/Geo`; the hair driver is hidden in both. Saved scenes are unchanged.
+
+### Blender
+- **Geometry root `/geo`**: a new asset hierarchy and a crowd publish now write `/geo` in lower case. Assets that already have `Geo` keep it, nothing is renamed.
+- **One spelling per asset**: publishing a model, a rig or an anim stops with a message when its root is `geo` and the asset's UV publish says `Geo` (or the other way round), since the lookdev would not bind.
+- **Prepare hierarchy**: the character preset found no hierarchy after making one (it made `geo` and looked for `Geo`); fixed.
 
 ## [0.1.55] - 2026-12-11
 

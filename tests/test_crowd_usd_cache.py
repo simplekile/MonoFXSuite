@@ -134,7 +134,7 @@ def test_compose_writes_a_point_instancer_per_school(tmp_path):
     assert warnings == []
 
     stage = Usd.Stage.Open(str(out))
-    assert stage.GetDefaultPrim().GetName() == "Geo"
+    assert stage.GetDefaultPrim().GetName() == "geo"
     assert UsdGeom.GetStageUpAxis(stage) == "Y"
     assert stage.GetTimeCodesPerSecond() == 30.0
     assert (stage.GetStartTimeCode(), stage.GetEndTimeCode()) == (0.0, 1.0)
@@ -148,9 +148,9 @@ def test_compose_writes_a_point_instancer_per_school(tmp_path):
     assert stage.GetPrimAtPath("/_materials/M_fish")
 
     # one PointInstancer per school, names made valid
-    pi = UsdGeom.PointInstancer(stage.GetPrimAtPath("/Geo/School_A"))
+    pi = UsdGeom.PointInstancer(stage.GetPrimAtPath("/geo/School_A"))
     assert pi
-    assert UsdGeom.PointInstancer(stage.GetPrimAtPath("/Geo/School_B"))
+    assert UsdGeom.PointInstancer(stage.GetPrimAtPath("/geo/School_B"))
     assert [p.name for p in pi.GetPrototypesRel().GetTargets()] == ["p001", "p002"]
 
     # frame 0: instances sorted by id (3, 7), proto indices follow the used list, Y-up positions
@@ -172,7 +172,7 @@ def test_compose_prototype_prims_reference_the_class_prims(tmp_path):
     _fake_proto_export(src, ["p001"])
     cc.compose({"S": {0: [(0, "p001", _at(0, 0, 0))]}}, ["p001"], str(src), str(out), 0, 0, 24.0)
     stage = Usd.Stage.Open(str(out))
-    proto = stage.GetPrimAtPath("/Geo/S/Prototypes/p001")
+    proto = stage.GetPrimAtPath("/geo/S/Prototypes/p001")
     assert proto.HasAuthoredReferences()
     assert proto.GetTypeName() == "Mesh" and UsdGeom.Mesh(proto)
 

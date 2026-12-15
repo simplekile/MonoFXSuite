@@ -24,6 +24,9 @@ def validate_assets_same_direct_parent(
 
 
 def is_expected_name(actual: str, expected: str) -> bool:
+    """``expected``, or Blender's ``expected.001``. The geometry root is ``geo`` or, in older files, ``Geo``."""
+    if expected.casefold() == config.INNER_GEO_NAME:
+        actual, expected = actual.casefold(), expected.casefold()
     if actual == expected:
         return True
     if actual.startswith(expected + "."):

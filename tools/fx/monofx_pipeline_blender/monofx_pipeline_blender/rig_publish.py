@@ -20,7 +20,7 @@ from typing import List, Optional
 import bpy
 from bpy.types import Context, Operator
 
-from . import publish_paths, ui_style
+from . import publish_paths, publish_root_case, ui_style
 
 _PARTIAL_SUFFIX = ".partial"
 _RESULT_TAG = "MONOFX_RIG_PUBLISH_RESULT "
@@ -104,6 +104,18 @@ def plan_rig_publish(context: Context) -> RigPublishPlan:
     arms = [o.name for o in coll.all_objects if o.type == "ARMATURE"]
     if not arms:
         return RigPublishPlan(False, f"No armature in {coll.name}.")
+    asset = publish_root_case.asset_dir(scene_path)
+    if asset is not None:
+        # anims are cached under the rig's names, and the lookdev binds to the UV publish's
+        tops = set()
+        for obj in coll.all_objects:
+            if obj.type == "MESH":
+                while obj.parent is not None:
+                    obj = obj.parent
+                tops.add(obj.name)
+        why = publish_root_case.conflict(sorted(tops), [publish_root_case.uv_publish_root(asset)])
+        if why:
+            return RigPublishPlan(False, f"{why} Rename that object as published.")
     version = publish_paths.next_version_name(root)
     out = root / version / f"{publish_paths.rig_publish_basename(scene_path)}.blend"
     warnings: List[str] = []
