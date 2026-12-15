@@ -92,7 +92,6 @@ What it does not do:
 - The tree's rows, eyes and pictures are not listed.
 - An icon button has no words on screen. The list says so, but Machimi looks for visible words and needs another way.
 - The Shell tool's toolbar is not listed.
-- A shell's right-click menu is not listed: it does not open (see "Faults found in the tool").
 
 ## Where the agent gets it
 
@@ -130,10 +129,10 @@ Check: <what shows on screen when it worked>
 
 ## Faults found in the tool
 
-Not changed here. The control lists repeat the wrong texts, so fix them in the code.
+The control lists repeat the wrong texts, so fix those in the code (not changed yet).
 
-- **A shell's right-click menu does not open.** `tools/fx/grooming/ui_shells.py` line 218 asks for the icon `trash-2`,
-  which is not in the icon table (`trash` is): `KeyError`. Seen with the panel opened offscreen, not in Houdini.
+- **A shell's right-click menu did not open** (fixed 2026-12-15, the user's yes): its Delete asked for an icon missing
+  from the icon table. Making the control lists found it.
 - **The tilt ring.** Three texts say the ring tilts (`tools/fx/grooming/spine.py` lines 47, 57, 96). The rings show only
   in Section mode (`apps/houdini/grooming_points_state.py` line 1075).
 - **Input numbers.** Anim's tooltip calls the animated hair mesh input 3; Motion's calls the same input 2.

@@ -441,9 +441,6 @@ def shell_menu(ui) -> list:
         box = next(w for w in ui.findChildren(S._ShellList) if w.isVisibleTo(ui))
         at = QPoint(40, box._row_h() // 2)
         box.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Mouse, at, box.mapToGlobal(at)))
-    except KeyError as e:   # 2026-12-15: its Delete icon "trash-2" is not in LUCIDE, so the menu never opens: not listed
-        print(f"note: the right-click menu of a shell does not open (no icon {e}): left out of the list")
-        return []
     finally:
         S.QMenu = real
     return got

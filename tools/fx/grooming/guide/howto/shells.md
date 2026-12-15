@@ -15,3 +15,4 @@ Check: the viewport's HUD reads "Draw a lock on" and the shell's name.
 
 - A parting: `Part (P)`, then drag along the scalp where the hair parts.
 - Rename a shell: double-click its row. Delete it: pick its row, press Del twice. Its locks stay.
+- Duplicate it, mirror it or select its locks: right click its row.
