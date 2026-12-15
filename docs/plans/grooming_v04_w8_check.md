@@ -196,6 +196,10 @@ moved to v0.3.x. `accept_v03.py`: 4 FAIL, 3 KNOWN. The gaps left are items 9 and
 
 ### R1 (new, High): the Length effect clamps centimetre values to 5 cm
 
+**Since this run: fixed by #166** (main ec4dc27e, merged into this branch). Checked here: `accept_v03.py --only opts`
+29 checks, 0 FAIL (`i3_option_length_set_10cm_cut` gives 10.0 cm, `option_cases_vs_eq_base` equals the base), a stored
+Set 30 cm reloads as 30, pytest 2489 passed, 6 skipped. The other steps and `accept_v04.py` were not run on ec4dc27e.
+
 - `tools/fx/grooming/limits.py` gives `("length", "value")` the range 0-5, the range of the Length x multiplier
   (#160). In modes Set, Add and Subtract the value is in **cm** (`effects_net.py:128`).
 - `effects.clean_params`: set 10 -> 5, add 8 -> 5, subtract 12 -> 5.
