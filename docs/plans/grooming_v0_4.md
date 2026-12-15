@@ -3089,3 +3089,5 @@ under section 4 on its own branch and a handoff line in section 10.
   New regression: Length in Set / Add / Subtract mode is clamped to 5 cm ("set 10 cm" gives 5 cm), likely #160
   applying the 0-5 multiplier range to centimetre values. Modelled mesh frames 1.13-1.20 s against the 1.1 s limit,
   being re-timed alone. grooming-check, repros, pytest and the report section still to come. Trạng thái: W8 kiểm lại ◐ 146.
+- **2026-12-15, Length clamp fix to 155 (the user: "Fix it now").** Set / Add / Subtract get a centimetre range,
+  Multiply keeps its multiplier range; field, stored-data clamp and cook agree. Trạng thái: ◐ 155.
