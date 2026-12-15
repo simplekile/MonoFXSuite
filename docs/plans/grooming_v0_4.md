@@ -3255,4 +3255,7 @@ user's look in the GUI.
   in the test scene, 1 the expected strand count in `lock_infos` (counts the lock's skin, the node grows on the root oval: ○ to
   fix), 2 hair_base_08's tight curl near its tip (known, open), 1 hair_bang_12 short of its mesh edge with Clump 0.2.
   PR 1 is draft #175 (86b7671f): pytest 3380 passed, old scenes keep their hair within the old build's own recook spread; part of
-  the acceptance still runs. ○ The lead's GUI check waits for the user's yes.
+  the acceptance still runs. In the acceptance's `check` 14
+  hair measures fail against 2 on the old build; 157 suspects the test (it adds Clump at Blend 1.0, an old groom had 0.2), rerun
+  going: ◐ no merge before it. PR 2 is draft #176 (979cd582): Strand root / Strand tip in mm beside Density, right in the drawn
+  strands, the publish and the shot cache on Helen. ○ The lead's GUI check of both waits for the user's yes.
