@@ -3146,3 +3146,11 @@ user's look in the GUI.
   (after the restart: copy it to a new work file, point run.sh at it, reopen, then message 157 to carry on).
   Restarted; test Houdini open again on main 032a5186 with `work/helen_user_169.hiplc` (a copy of that backup).
   Then reopened on f5794776 (#169), same file. Trạng thái: ✅; ellipse and grips wait for the user's look.
+
+- **2026-12-15, made mesh narrower than the hair at the root (the user, hair_bang_01, root Width x 5).** Hair roots 3.51 cm
+  wide, made mesh 2.31-2.39; they meet about 2.8 cm down the lock. Cause: `VEX_ROOT_OVAL` reads the WIDEST station of the
+  spine's first tenth (0.79 cm at 1.48 cm in) x the root handle's factor = 3.93 cm oval, since cards taper to almost
+  nothing at the root; the made mesh uses the first station itself (0.48 x 5). Every measured Helen lock has it: oval /
+  mesh root median 1.60, max 2.76, 54 of 61 over 1.3. The root handle's guide follows the mesh, so it is narrow too.
+  Options: A the mesh (and the guide) opens to the root oval at the root, hair unchanged (the lead's pick); B the root
+  area narrows to the card's own root width, hair roots bunch up and cover less skin. Trạng thái: ○ chờ anh chọn.
