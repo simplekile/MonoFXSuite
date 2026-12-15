@@ -3243,6 +3243,10 @@ user's look in the GUI.
   on the row it acts on and only there; a shelf of the six effects over the tree (click or drag) and a + on the row; drag moves,
   Ctrl + drag copies; a copy of the same kind replaces the one above on those locks. The lead's change to D: an effect added with
   + or the shelf over one of the same kind from above replaces it too (one rule), "Add on top instead" runs both.
+  The user (2026-12-16): a right click on a row's cell adds what that cell holds, density on the Skin cell, an effect on the Guide
+  cell. The + and the shelf follow the picked cell the same way; a right click on the name keeps the lock's own menu. For many
+  effects (the user: "sau có 30 effect thì sao"): the add menu has a search field and groups by purpose (gather, length, strand
+  shape, roughen), the shelf holds the pinned ones only, pinning built when there are more than about 8.
   `qc_metrics.py`'s crash is found and fixed (0e37188b, branch `claude/groom-empty-stack`): a slow loop cut by the timeout, and an
   exit that crashed after a whole report. It now shows a new Helen failing 8 checks with Clump 0.2 too (e.g. hair_base_06 112 strands,
   8 expected): hair or check at fault, not known yet.
