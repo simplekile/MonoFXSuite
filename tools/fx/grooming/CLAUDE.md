@@ -7,6 +7,10 @@ runs by the roles and gates in that plan ("How the work runs": manager, executor
 the acceptance script per part, the GUI lock). Claude Code loads this file when it works on files in `tools/fx/grooming/`; when
 working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill, read it first.
 
+- User guide (the user's pick, 2026-12-15): `guide/` beside this file, for the artist and for an agent leading them: `index.md`
+  and `howto/*.md` by hand, `controls/` made from the panel by `python tests/grooming_guide_gen.py` (no Houdini; never edit it).
+  Changed a control, a tooltip or a menu: run it again, then check the how-tos that name it (`tests/test_grooming_guide.py`
+  fails until then; no test sees a step that became wrong). Why this form: `docs/research/agent_tool_guide.md`.
 - Contract for v0.1: `docs/plans/grooming_v0_1.md` (scope, data model, geometry attributes, processing
   order, adapter API). One SOP HDA `mono::grooming::0.1` built from code by `tools/fx/grooming/build_hda.py`
   into `otls/` (the suite root is the package `hpath`).

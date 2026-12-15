@@ -215,7 +215,7 @@ class _ShellList(QWidget):
         sel = add("pointer", f"Select its locks ({r.get('locks', 0)})", "shell_select_locks", sid)
         sel.setEnabled(bool(r.get("locks")))
         m.addSeparator()
-        add("trash-2", "Delete", "shell_delete", sid, shortcut="Del")
+        add("trash", "Delete", "shell_delete", sid, shortcut="Del")
         m.exec(e.globalPos())
 
     def rename(self, i: int) -> None:
