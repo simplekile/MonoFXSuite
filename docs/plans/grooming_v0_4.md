@@ -3144,3 +3144,5 @@ user's look in the GUI.
   grips on the ellipse's axes; pytest 3158 pass; GUI not checked.
 - **2026-12-15, PC restart.** The user's unsaved scene is in `t175_user_check/work/backup/helen_user_168_bak1.hiplc`
   (after the restart: copy it to a new work file, point run.sh at it, reopen, then message 157 to carry on).
+  Restarted; test Houdini open again on main 032a5186 with `work/helen_user_169.hiplc` (a copy of that backup).
+  Trạng thái: ✅; #169 still waits for the user's merge word.
