@@ -3226,3 +3226,12 @@ user's look in the GUI.
   Both, the guide and the changelog are in #173
   (7deda050, out of draft; pytest 3243 passed); the lead's last GUI look passes. ✅ merged a9c9ce56 (the user: "Merge đi").
   F1-F6 are all in main. Left to prove: a Karma render and a real shot. Not checked: a Karma render, a real shot, a long range.
+- **2026-12-16, no effect is made in advance (the user: "tôi ko muốn nó tạo sẵn effect, như vậy artist ko rõ đc quá trình và
+  dễ miss là effect này làm cái gì").** It replaces v0.3's Q3 (Clump, Length, Frizz always in the stack, linked to the lock's
+  settings). Why: the stack opened from a group showed the five base rows, shared by every lock, without saying so: a Random min
+  set from hair_bang changed the whole head (the user and the lead both took it for the group's).
+  The lead's proposal, not yet picked: a new groom's stack is empty; the artist adds each effect on All locks, a group or a lock
+  and its values live in it; a group's or lock's stack names what reaches it from above; Section shape and Lock tilt are the
+  lock's shape, so they leave the stack for its Properties; an old scene keeps its hair (a base effect that does something
+  becomes an ordinary one, the others go). Note 50 (strand width at root and tip, per lock) goes in the same round as an
+  effect or a lock value. Trạng thái: ◐ 157 draws the mockups, then the user picks.
