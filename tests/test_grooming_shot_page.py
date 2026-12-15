@@ -644,3 +644,66 @@ def test_rest_anim_says_what_a_run_or_an_undo_left_on_the_node(panel, app):     
     wired[1] = False                                        # undone while the page is shown
     c.poll()
     assert ui._rest_anim["rest"].isChecked() and ui._deform == (True, False)
+
+
+def test_on_a_shots_node_the_primary_goes_to_the_shot_page(panel, app, project):      # noqa: F811
+    adapter, ui, c = panel()
+    asset, other = adapter.node, Node("/obj/char_D_groom/mono_grooming")
+    holds = {id(other): {"root": project.as_posix(), "shot": "sh010", "instance": "char_D"}}
+    adapter.shot_of = lambda node: holds.get(id(node), {})
+    ui._page_cells["groom"].click()
+
+    def shown():
+        return [b.text().strip().split()[0] for b in (ui._publish_btn, ui._in_shot_btn) if b.isVisible()]
+    c.set_node(asset)
+    assert shown() == ["Publish"] and ui._version_edit.isVisible()
+    c.set_node(other)
+    assert shown() == ["Open"] and not ui._version_edit.isVisible() and not ui._last_pub.isVisible()
+    ui.resize(760, 700)
+    app.processEvents()
+    ui.set_last_published("v003")
+    assert shown() == ["Open"] and not ui._last_pub.isVisible()
+    c.set_node(asset)                                       # at once, both ways
+    assert shown() == ["Publish"] and ui._version_edit.isVisible()
+    c.set_node(other)
+    ui._in_shot_btn.click()
+    assert ui._shot_page.isVisible() and c._shot_names == ("char_D",) and c._shot_current == "char_D"
+    assert [i.row() for i in ui._shot_page.list.selectedIndexes()] == [
+        next(k for k, r in enumerate(ui._shot_page.rows) if r["name"] == "char_D")]
+    # its anim is gone from the newest publish: said, the list as usual
+    ui._page_cells["groom"].click()
+    holds[id(other)]["instance"] = "char_Z"
+    ui._in_shot_btn.click()
+    assert "char_Z is not in sh010" in ui._shot_page.message.toolTip() + ui._shot_page.message.text()
+    # the node became a shot's while it was open
+    ui._page_cells["groom"].click()
+    c.set_node(asset)
+    holds[id(asset)] = {"root": project.as_posix(), "shot": "sh010", "instance": "char_A"}
+    c.poll()
+    assert shown() == ["Open"]
+
+
+def test_the_bones_question_of_the_node_before_goes_with_it(panel, app):      # noqa: F811
+    _a, ui, _c = panel()
+    ui._page_cells["groom"].click()
+    ui.show_bones_review({"title": "Bones"})
+    ui.set_shot_node("char_A", "sh010")
+    ui.show_bones_review(None)
+    assert not ui._publish_btn.isVisible() and not ui._version_edit.isVisible() and ui._in_shot_btn.isVisible()
+
+
+def test_a_selected_row_is_the_tools_blue_on_dark_and_light_panes(panel, app, monkeypatch):      # noqa: F811
+    from tools.fx.grooming import ui as U, ui_shot
+    panel()
+    for pane, text in (("#2f2f2f", "#dddddd"), ("#17171b", "#ededf0"), ("#e6e8ee", "#131a31")):
+        monkeypatch.setattr(U, "PANE", pane)
+        monkeypatch.setattr(U, "TEXT_PRIMARY", text)
+        for hover in (False, True):
+            back = ui_shot.selected_back(hover)
+            r, g, b = (int(back[i:i + 2], 16) for i in (1, 3, 5))
+            assert b > r and back != pane
+            for key in ("ok", "new", "warn", "error"):
+                a, z = sorted((ui_shot._light(ui_shot.readable(ui_shot.tone(key), back)), ui_shot._light(back)))
+                assert (z + 0.05) / (a + 0.05) >= 4.5, (pane, key)
+                if pane == "#2f2f2f":       # each state keeps its colour
+                    assert ui_shot.readable(ui_shot.tone(key), back) == ui_shot.tone(key)

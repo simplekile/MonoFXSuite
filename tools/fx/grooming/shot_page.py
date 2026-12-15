@@ -483,10 +483,15 @@ class ShotPageMixin:
         kept = [n for n in self._shot_names if n in names]
         if moved or fresh or not kept:
             kept = [r.name for r in got.rows if needs(r)] or names[:1]
+        want, self._shot_want = self.__dict__.get("_shot_want", ""), ""
+        if want in names:
+            kept, self._shot_current = [want], want
         self._shot_names = tuple(kept)
         if self._shot_current not in kept:
             self._shot_current = kept[0] if kept else ""
         self.shot_show()
+        if want and want not in names:
+            self._shot_tell(f"{want} is not in {got.shot or 'this shot'}'s newest anim publish", "warn")
 
     def shot_rows(self) -> list[Row]:
         return list(self._shot.rows) if self._shot else []
@@ -575,6 +580,34 @@ class ShotPageMixin:
                 changed = False
             if changed:
                 self.shot_refresh()
+        return True
+
+    # -- the Groom page's primary on a shot's node -----------------------------
+    def shot_of_node(self) -> dict:
+        """{"root", "shot", "instance"} when the panel's node holds a shot's character, else {}."""
+        read = getattr(self.adapter, "shot_of", None)
+        if read is None or self.node is None:
+            return {}
+        try:
+            return dict(read(self.node) or {})
+        except Exception:           # the node is gone: the poll says so
+            return {}
+
+    def show_primary(self) -> None:
+        """Publish on an asset's node, "Open in Shot" on a shot's (the user's pick, 2026-12-16): Publish writes the
+        asset's next version, which a shot's hair must never be."""
+        self._primary_shown = info = self.shot_of_node()
+        if hasattr(self.view, "set_shot_node"):
+            self.view.set_shot_node(info.get("instance", ""), info.get("shot", ""))
+
+    def open_in_shot(self) -> bool:
+        """The Shot page with this node's character selected, in its own shot."""
+        info = self.shot_of_node()
+        if not info.get("instance") or self.shot_busy:
+            return False
+        self._shot_picked = (info["root"], info["shot"])
+        self._shot_want = info["instance"]
+        self.view.set_page("shot")
         return True
 
     # -- one row's node -----------------------------------------------------

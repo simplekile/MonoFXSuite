@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QBoxLayout, QHBo
 
 from tools.fx.auto_material.logic import STATUS_NEW, STATUS_OK
 from tools.fx.auto_material.ui import LUCIDE, STATUS_COLORS, _lucide_pixmap
-from tools.fx.grooming import ui_look as K
+from tools.fx.grooming import theme_tokens as TT, ui_look as K
 
 LUCIDE.setdefault("scan-eye", '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/>'
                               '<path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>'
@@ -74,9 +74,21 @@ def _light(color: str) -> float:
     return 0.2126 * part(c.redF()) + 0.7152 * part(c.greenF()) + 0.0722 * part(c.blueF())
 
 
+BLUE, BLUE_HOVER = "#222c47", "#273352"     # a selected row on a dark theme (the user's pick A, 2026-12-16)
+
+
+def selected_back(hover: bool) -> str:
+    """A selected row's colour: the tool's blue, not Houdini's highlight, which is amber as "have a look" is and hid
+    every state's colour. On a light theme the same blue over its pane."""
+    pane = _ui().PANE
+    if _light(pane) < 0.18:
+        return BLUE_HOVER if hover else BLUE
+    return TT.mix(pane, "#5b8cff", 0.32 if hover else 0.24)
+
+
 def readable(color: str, back: str) -> str:
-    """`color`, or the plain text colour where it does not stand out on `back` (Houdini's selection is amber: a violet
-    or amber word on it read at 2:1). The word itself says the state."""
+    """`color`, or the plain text colour where it does not stand out on `back` (a light theme). The word itself says
+    the state."""
     a, b = sorted((_light(color), _light(back)))
     return color if (b + 0.05) / (a + 0.05) >= 4.5 else _ui().TEXT_PRIMARY
 
@@ -151,9 +163,8 @@ class _RowPainter(QStyledItemDelegate):
         return QSize(0, self.page.ui.z.px(52 if self.page.narrow else 34))
 
     def back(self, selected: bool, hover: bool) -> str:
-        """A row's colour: Houdini's selection, as on the Groom page."""
         U = _ui()
-        return (K.SELECTED_HOVER if hover else U.SELECTED) if selected else (U.BG_HOVER if hover else U.PANE)
+        return selected_back(hover) if selected else (U.BG_HOVER if hover else U.PANE)
 
     def paint(self, p, option, index) -> None:
         U, page, z = _ui(), self.page, self.page.ui.z

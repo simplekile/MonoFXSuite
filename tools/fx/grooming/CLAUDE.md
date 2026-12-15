@@ -4078,7 +4078,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     outside the anim do not count. Why: a fixture with world-space tubes under a moved /Geo put the hair 655 m away and
     the page said "Scalp found".
   - A shot's node never publishes (`grooming_adapter.publish_refusal`, by the user data `SHOT_USER_DATA`): its scene may
-    lie in `04_grooming`, where Publish would write the shot's hair as the asset's next version.
+    lie in `04_grooming`, where Publish would write the shot's hair as the asset's next version. The panel shows "Open in
+    Shot" in the place of Publish and its version (the user's pick, 2026-12-16; `show_primary`, from `adapter.shot_of`
+    on `set_node` and on every poll); the refusal stays for the parameter pane's button and scripts.
+  - A selected row is the tool's blue (the user's pick, 2026-12-16; `ui_shot.selected_back`), not Houdini's highlight as
+    on the Groom page: that one is amber, as "have a look" is, and no state kept its colour on it.
   - `locks_box` (F, Show them in Groom) follows the animated scalp's best rigid move while Shot deform is on; the rest
     spines alone framed the origin, 340 m from the character. `bring_in` puts the playhead inside the anim's range.
   - Rest | Anim follows the node on every poll (`controller.poll_deform`): the Shot page, an undo and the node's own parm

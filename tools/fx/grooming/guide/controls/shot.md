@@ -2,7 +2,7 @@
 
 The grooms of a shot: each character's published groom on its anim, then cached. A button is listed the first time it shows; the number on it is how many characters it takes.
 
-On this page: [Always there](#always-there) · [A character with a node](#a-character-with-a-node) · [While it runs](#while-it-runs) · [A newer anim or groom is out](#a-newer-anim-or-groom-is-out) · [A character that waits for a second click](#a-character-that-waits-for-a-second-click)
+On this page: [Always there](#always-there) · [A character with a node](#a-character-with-a-node) · [While it runs](#while-it-runs) · [A newer anim or groom is out](#a-newer-anim-or-groom-is-out) · [A character that waits for a second click](#a-character-that-waits-for-a-second-click) · [On the Groom page, with a shot's node](#on-the-groom-page-with-a-shots-node)
 
 ## Always there
 
@@ -42,3 +42,11 @@ On this page: [Always there](#always-there) · [A character with a node](#a-char
 |---|---|
 | **Show them in Groom** (button) | This character's node on the Groom page; its locks at rest selected |
 | **Cache anyway** (button) | Writes 02_fx/groom/publish/vNNN/<character>, what the MonoFX Loader reads: a new version each, never over another |
+
+## On the Groom page, with a shot's node
+
+In the place of Publish and its version.
+
+| Control | What it does |
+|---|---|
+| **Open in Shot** (button) | This node is char_Helen in shot sh010: its hair is cached on the Shot page. The asset's groom is published from the asset's own node |

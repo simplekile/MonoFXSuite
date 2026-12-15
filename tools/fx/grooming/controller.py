@@ -332,6 +332,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             self._draw_overlays()
         self.show_deform()
         self.refresh_publish_version()
+        self.show_primary()
         self.bones_reset()   # v0.4 W3: the Bones toggle says what is drawn for this node
         self.load_notes()
         self.spine_notes()
@@ -2441,6 +2442,8 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         self._node_lost = False
         self._say_split_error()
         self.poll_deform()
+        if self.shot_of_node() != self.__dict__.get("_primary_shown"):     # the Shot page built this node, or an undo
+            self.show_primary()
         if (data.to_json() != self._last_json or self._read_isolate() != self.isolated
                 or self._split_behind() != getattr(self, "split_pending", False)):   # t169f: caught up
             self.refresh(data)
@@ -2581,7 +2584,8 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("pick_node", controller.pick_node)
     ui.on("show_in_network", controller.show_in_network)
     # v0.4 F5 / F6: the Shot page
-    for name in ("shot_page", "shot_refresh", "shot_reread", "shot_select", "shot_pick", "shot_open", "shot_check", "shot_run"):
+    for name in ("shot_page", "shot_refresh", "shot_reread", "shot_select", "shot_pick", "shot_open", "shot_check", "shot_run",
+                 "open_in_shot"):
         ui.on(name, getattr(controller, name))
     ui.on("shot_build", lambda: controller.shot_run(only_build=True))
     ui.on("shot_frames", controller.shot_set_frames)

@@ -15,5 +15,5 @@ Check: the State says "up to date", and the cache is in 02_fx/groom/publish/vNNN
 - Every cache is a new version. The loader does not move to it by itself: update it there.
 - `Cancel` or Esc: the character it was at leaves nothing, the ones finished before it stay.
 - Frames: the anim's own range unless you type another.
-- `Publish` on the Groom page refuses a shot's node: publish from the asset's own scene.
+- On the Groom page a shot's node has `Open in Shot` where `Publish` was: publish the asset from its own node.
 - A character is not in the list: it has no anim in this shot, or no published groom (named under the list).

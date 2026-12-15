@@ -463,6 +463,10 @@ def shot_page() -> str:
     P.c.shot_run()
     P.c.shot_select(["char_Robot"])
     out.append(states("Nothing left to do", P.new()))
+    P.ui.set_page("groom")
+    P.new()
+    P.ui.set_shot_node("char_Helen", "sh010")
+    out.append(states("On the Groom page, with a shot's node", P.new(), "In the place of Publish and its version."))
     P.ui.close()
     return page("Shot page", "The grooms of a shot: each character's published groom on its anim, then cached. A button is "
                 "listed the first time it shows; the number on it is how many characters it takes.", out)

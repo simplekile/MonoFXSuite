@@ -114,8 +114,11 @@ def _fill_file(ui, m: QMenu) -> None:
     _act(m, "Fit to the new scalp", fn=lambda: ui._fire("fit_new_scalp"), enabled=bool(note),
          tip=note or "The scalp is the one Update regions saw: nothing to fit")
     m.addSeparator()
-    _act(m, "Publish", fn=lambda: ui._fire("publish", ui._version_edit.text()),
-         tip="04_grooming/publish/vNNN: every lock, hidden or not; never overwrites")
+    if ui._in_shot_btn.isVisibleTo(ui):         # a shot's node: what the bottom bar shows there
+        _act(m, "Open in Shot", fn=lambda: ui._fire("open_in_shot"), tip=ui._in_shot_btn.toolTip())
+    else:
+        _act(m, "Publish", fn=lambda: ui._fire("publish", ui._version_edit.text()),
+             tip="04_grooming/publish/vNNN: every lock, hidden or not; never overwrites")
     m.addSeparator()
     m.addMenu(ui._settings_menus["font"])
     m.addMenu(ui._settings_menus["xray"])

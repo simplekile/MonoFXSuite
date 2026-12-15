@@ -77,6 +77,9 @@ def main(out: Path) -> int:
 
             work, page = adapter.shot_work, ui._shot_page
             shot("groom")
+            ui.set_shot_node("char_Helen", "sh025")
+            shot("0_groom_of_a_shot")
+            ui.set_shot_node("", "")
             ui._page_cells["shot"].click()
             shot("1_first")
             # the mockup's mix: Helen's anim is newer, her clone waits, Robot done

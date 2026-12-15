@@ -2957,8 +2957,15 @@ class GroomingUI(QWidget):
         self._publish_btn.setToolTip("04_grooming/publish/vNNN/char_<name>_grooming_publish.usd: every lock,"
                                      " hidden or not; never overwrites")
         self._publish_btn.clicked.connect(lambda: self._fire("publish", self._version_edit.text()))
+        self._in_shot_btn = QPushButton("  Open in Shot")      # in Publish's place on a shot's node
+        self._in_shot_btn.setObjectName("Publish")
+        self._icon(self._in_shot_btn, "film", "#ffffff")
+        self._in_shot_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._in_shot_btn.clicked.connect(lambda: self._fire("open_in_shot"))
+        self._in_shot_btn.setVisible(False)
         self._version_edit.textChanged.connect(lambda _t: self._publish_words())
         publish.addWidget(self._publish_btn)
+        publish.addWidget(self._in_shot_btn)
         self._action_lay.addLayout(groom, stretch=1)
         self._action_lay.addLayout(publish)
         outer.addLayout(self._action_lay)
@@ -4569,7 +4576,8 @@ class GroomingUI(QWidget):
             else:
                 b.setFixedSize(side, side)
         self._stale_text.setVisible(self._stale.isVisibleTo(self) and w >= z.px(self.FOOT_STALE_PX))
-        self._last_pub.setVisible(bool(self._last_pub.text()) and w >= z.px(self.FOOT_LAST_PX))
+        self._last_pub.setVisible(bool(self._last_pub.text()) and w >= z.px(self.FOOT_LAST_PX)
+                                  and not self._in_shot_btn.isVisibleTo(self))
 
     def _publish_words(self) -> None:
         """v14: the button names the version it writes ("Publish v004"); "Publish anyway" while armed."""
@@ -4638,6 +4646,20 @@ class GroomingUI(QWidget):
     def set_overlays(self, overlays: dict) -> None:
         """Display > Scalp and Source mesh as the controller has them (W1, note 56)."""
         self._overlays = {"scalp": bool(overlays.get("scalp")), "source": overlays.get("source", "off")}
+
+    def set_shot_node(self, name: str, shot: str) -> None:
+        """A shot's node (`name` its character): the primary goes to the Shot page, the version field goes with
+        Publish. "": an asset's node, Publish again."""
+        here = bool(name)
+        if here:
+            self.show_bones_review(None)        # what Publish was asking, for the node before
+            self.set_publish_warning("")
+        self._in_shot_btn.setToolTip(f"This node is {name} in shot {shot}: its hair is cached on the Shot page. The asset's groom is "
+                                     "published from the asset's own node" if here else "")
+        self._in_shot_btn.setVisible(here)
+        self._publish_btn.setVisible(not here)
+        self._version_edit.setVisible(not here)
+        self._footer_words()
 
     def set_publish_version(self, version: str, note: str) -> None:
         """The proposed version; when there is none the field says to type one and why (tooltip)."""

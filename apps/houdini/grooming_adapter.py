@@ -2718,13 +2718,19 @@ def _prim_changes(data: model.GroomData, hip_dir: str, asset: str) -> str:
 SHOT_USER_DATA = "monofx_groom_shot"     # on a node `grooming_shot_work.bring_in` made: the shot and the character
 
 
+def shot_of(node) -> dict:
+    """{"root", "shot", "instance", ...} of a node the Shot page built, {} for any other."""
+    try:
+        info = json.loads(node.userData(SHOT_USER_DATA) or "{}")
+    except (ValueError, hou.Error):
+        return {}
+    return info if isinstance(info, dict) else {}
+
+
 def publish_refusal(node) -> str:
     """Why this node never publishes: it holds a shot's groom (changed there, wired to its anim), and Publish writes the
     asset's next version. "" for any other node."""
-    try:
-        info = json.loads(node.userData(SHOT_USER_DATA) or "{}")
-    except ValueError:
-        info = {}
+    info = shot_of(node)
     if not info:
         return ""
     return (f"this node is {info.get('instance', 'a character')} in shot {info.get('shot', '?')}: Publish writes the asset's"
