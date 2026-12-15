@@ -47,6 +47,7 @@ PAGES = (("groom", "Groom", "The groom of one node: its locks, skin, effects and
          ("shot", "Shot", "The grooms of a shot: bring each character's published groom onto its anim and cache it"))
 VERSIONS = (("groom", "Groom"), ("anim", "Anim"), ("cache", "Cache"))
 READ_POLL_MS = 30
+RESULT_LINES = 3            # characters a run's result names one by one; the list marks them all
 FOCUS_READ_S = 3.0          # coming back to the window reads the project again, at most this often
 # The Groom page's events the Shot page lets through: its keys (L, B, X, Del ...) must not work on a groom not shown
 PASS_EVENTS = {"poll", "refresh", "shown", "hidden", "undo", "redo", "help", "dock", "set_follow"}
@@ -149,13 +150,18 @@ class _RowPainter(QStyledItemDelegate):
     def sizeHint(self, _option, _index) -> QSize:  # noqa: N802
         return QSize(0, self.page.ui.z.px(52 if self.page.narrow else 34))
 
+    def back(self, selected: bool, hover: bool) -> str:
+        """A row's colour: Houdini's selection, as on the Groom page."""
+        U = _ui()
+        return (K.SELECTED_HOVER if hover else U.SELECTED) if selected else (U.BG_HOVER if hover else U.PANE)
+
     def paint(self, p, option, index) -> None:
         U, page, z = _ui(), self.page, self.page.ui.z
         row = index.data(ROLE) or {}
         r = option.rect
         selected = page.list.selectionModel().isSelected(index)
         hover = page.list.hovered == index.row()
-        back = (K.SELECTED_HOVER if hover else U.SELECTED) if selected else (U.BG_HOVER if hover else U.PANE)
+        back = self.back(selected, hover)
         p.fillRect(r, QColor(back))
         p.fillRect(QRect(r.left(), r.bottom(), r.width(), 1), QColor(U.ROW_LINE))
         if page.list.hasFocus() and page.list.currentRow() == index.row() and len(page.rows) > 1:
@@ -169,7 +175,7 @@ class _RowPainter(QStyledItemDelegate):
             p.drawText(box, left, QFontMetrics(font).elidedText(words, Qt.TextElideMode.ElideMiddle, box.width()))
 
         pad, word, color = z.px(12), row["state"][0], tone(row["state"][1])
-        mark = z.px(14) + z.px(5) if row["notes"] or row["state"][1] == "error" else 0
+        mark = z.px(14) + z.px(5) if row["mark"] else 0
 
         def state(box: QRect) -> None:
             if mark:
@@ -361,6 +367,12 @@ class ShotPage(QWidget):
         self.message.on_width = self._fit_message
         self.message.setVisible(False)
         outer.addWidget(self.message)
+        self.results = QWidget()        # a run's result: a line a character that needs something, one for the rest
+        self.results_lay = QVBoxLayout(self.results)
+        self.results_lay.setContentsMargins(0, 0, 0, 0)
+        self.results_lay.setSpacing(z.px(6))
+        self.results.setVisible(False)
+        outer.addWidget(self.results)
 
         self.bar_lay = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         self.bar_lay.setSpacing(8)
@@ -502,7 +514,42 @@ class ShotPage(QWidget):
         self._said = (text, kind)
         self.message.setStyleSheet(f"color: {tone(kind) if kind else _ui().TEXT_LABEL};")
         self.message.setVisible(bool(text))
+        self.results.setVisible(False)
         self._fit_message()
+
+    def show_results(self, lines: list[dict]) -> None:
+        """What a run did, each outcome in its own colour with what to do about it: red only for what failed."""
+        U, z = _ui(), self.ui.z
+        self.say("")
+        while self.results_lay.count():
+            w = self.results_lay.takeAt(0).widget()
+            w.hide()
+            w.setParent(None)
+            w.deleteLater()
+        rest = [line for line in lines if line["tone"] == "plain"]
+        asks = [line for line in lines if line["tone"] != "plain"]
+        for line in asks[:RESULT_LINES] + rest:
+            row = QWidget(self.results)
+            lay = QHBoxLayout(row)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(z.px(8))
+            shade = tone(line["tone"])
+            icon = QLabel()
+            icon.setPixmap(_lucide_pixmap(line["icon"], z.px(15), shade))
+            lay.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
+            words = QVBoxLayout()
+            words.setSpacing(0)
+            for text, color in ((line["text"], shade), (line["next"], U.TEXT_PRIMARY)):
+                if text:
+                    label = U._label(U._breakable(text), "small", color)
+                    label.setWordWrap(True)
+                    words.addWidget(label)
+            lay.addLayout(words, 1)
+            self.results_lay.addWidget(row)
+        if len(asks) > RESULT_LINES:
+            more = U._label(f"{len(asks) - RESULT_LINES} more need a look: see the list", "small", U.TEXT_LABEL)
+            self.results_lay.addWidget(more)
+        self.results.setVisible(bool(lines))
 
     def _fit_message(self) -> None:
         """Three lines at most (a run names every character), the whole of it in the tooltip."""

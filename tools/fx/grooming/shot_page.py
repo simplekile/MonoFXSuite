@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -54,7 +55,10 @@ class Row:
         return self.anim.instance
 
     def notes(self) -> list[str]:
-        return list(self.held) or (self.check.lines() if self.check else [])
+        """What there is to look at: what it waits for, what its check found, else what its cache was made with."""
+        if self.held or self.check:
+            return list(self.held) or self.check.lines()
+        return [str(n) for n in self.cache_meta.get("notes") or []] if cache_state(self) == "" else []
 
 
 @dataclass
@@ -176,8 +180,16 @@ _CACHE_WORDS = {"": ("up to date", OK), "none": ("not cached", NEW), "hand": ("c
                 "older": ("cache is older", WARN), "changed": ("hair changed", WARN), "frames": ("some frames", WARN)}
 
 
+def found_word(lines: Sequence[str]) -> str:
+    """What a check found, short enough for the State column: its first line's (the inspector has them all)."""
+    rest = re.match(r"(\d+) locks? at rest", lines[0])
+    if rest:
+        return f"{rest.group(1)} at rest"
+    return "scalp at rest" if "scalp" in lines[0].lower() else "see the notes"
+
+
 def state(row: Row) -> tuple[str, str]:
-    """(word, colour) of a row."""
+    """(word, colour) of a row. "up to date" and "not cached" give way to what its check found: "2 at rest"."""
     if row.error:
         return "failed", ERROR
     if row.refused:
@@ -189,20 +201,27 @@ def state(row: Row) -> tuple[str, str]:
         return (f"{late[0]} is newer" if len(late) == 1 else "both are newer"), WARN
     if needs(row)[:1] == ("build",):
         return "not built", NEW
-    return _CACHE_WORDS[cache_state(row)]
+    cache, lines = cache_state(row), row.notes()
+    return (found_word(lines), WARN) if lines and cache in ("", "none") else _CACHE_WORDS[cache]
 
 
-def state_help(row: Row) -> str:
-    """The state in a sentence, for the tooltip and the inspector."""
+def _found(row: Row) -> str | None:
+    lines = row.notes()
+    return found_word(lines) if lines else None
+
+
+def state_help(row: Row, notes: bool = True) -> str:
+    """The state in a sentence, for the tooltip; without `notes` for the inspector, which lists them apart."""
     if row.error or row.refused:
         return row.error or row.refused
     if row.held:
-        return "; ".join(row.held)
+        return "; ".join(row.held) if notes else "it waits for your go-ahead"
     if behind(row):
         return "; ".join(f"{w} {new} is out, this scene has {here or 'none'}" for w, here, new in
                          (("groom", row.node_groom, row.groom), ("anim", row.node_anim, row.anim.version))
                          if here != new)
     cache, m = cache_state(row), row.cache_meta
+    lines = row.notes() if notes and cache in ("", "none") else []
     a, b = (m.get("playback_range") or ["?", "?"])[:2]
     told = {"": f"cache {row.cache} is groom {row.groom} on anim {row.anim.version}",
             "none": "nothing is cached for it yet",
@@ -210,7 +229,7 @@ def state_help(row: Row) -> str:
             "older": f"cache {row.cache} is groom {m.get('groom_version')} on anim {m.get('anim_version')}",
             "changed": f"the hair was changed in this scene since cache {row.cache}",
             "frames": f"cache {row.cache} holds only frames {a}-{b}"}[cache]
-    return f"no node in this scene; {told}" if needs(row)[:1] == ("build",) else told
+    return "; ".join(["no node in this scene"] * (needs(row)[:1] == ("build",)) + [told] + lines)
 
 
 # ---- what the selection needs -------------------------------------------------
@@ -318,24 +337,39 @@ def inspector(row: Row) -> dict:
     rows.append(("Cache", row.cache or "none", PLAIN))
     if not row.refused:
         rows.append(("Writes", f"{row.next_cache}/{row.name}", PLAIN))
-    return {"title": row.name, "state": state(row), "help": state_help(row), "rows": rows,
+    return {"title": row.name, "state": state(row), "help": state_help(row, notes=False), "rows": rows,
             "notes": [] if row.error else row.notes(), "error": row.error, "node": row.node,
             "at_rest": list(check.at_rest) if row.node and check else [],
             "can_check": bool(row.node and not row.checked_all), "folder": row.cache_folder}
 
 
-def run_words(what: str, said: dict, left_out: str) -> tuple[str, str]:
-    """(the result line, its tone) of a run: what was done, then who failed and why, then who waits."""
+def outcomes(what: str, said: dict, left_out: str) -> list[dict]:
+    """A run's result, a line each with its own tone: who failed and why, who waits and for what, what was done."""
     verb = {"cache": "Cached", "build": "Built", "check": "Checked"}[what]
-    out = []
+    out = [{"tone": ERROR, "icon": "triangle-alert", "name": n, "text": f"{n} failed: {t}"} for n, t in said["failed"]]
+    out += [{"tone": WARN, "icon": "triangle-alert", "name": n, "text": f"{n} waits: {t}"} for n, t in said["held"]]
     if said["done"]:
-        out.append(f"{verb} " + ", ".join(f"{n}: {t}" if what == "check" else f"{n} {t}" for n, t in said["done"]))
-    out += [f"{n} failed: {t}" for n, t in said["failed"]]
-    out += [f"{n} waits: {t}. Click again to go on anyway" for n, t in said["held"]]
+        out.append({"tone": PLAIN, "icon": "check", "name": "", "text": f"{verb} " + ", ".join(
+            f"{n}: {t}" if what == "check" else f"{n} {t}" for n, t in said["done"])})
     if left_out:
-        out.append(f"Cancelled, not done: {left_out}")
-    tone = "error" if said["failed"] else "warn" if said["held"] or left_out else ""
-    return ". ".join(out), tone
+        out.append({"tone": PLAIN, "icon": "x", "name": "", "text": f"Cancelled, not done: {left_out}"})
+    return out
+
+
+def what_next(line: dict, rows: Sequence[Row], p: Plan) -> str:
+    """What to do about a line's character, naming the button as it reads now and who else it would take along."""
+    row = next((r for r in rows if r.name == line["name"]), None)
+    if row is None or not (row.held if line["tone"] == WARN else row.error):
+        return ""                                   # it was settled since
+    if row not in p.cache:
+        return f"Select {row.name} to go on with it" if row.held else f"Select {row.name} to try it again"
+    others = [r.name for r in p.cache if r is not row]
+    also = f", along with {others[0] if len(others) == 1 else f'{len(others)} others'}" if others else ""
+    if row.held:
+        does = f"updates {row.name} anyway" if replaces(row) else f"caches {row.name} as it is"
+    else:
+        does = f"tries {row.name} again"
+    return f'"{p.text}" {does}{also}'
 
 
 # ---- the controller's part ------------------------------------------------------
@@ -355,6 +389,7 @@ class ShotPageMixin:
     _shot_current = ""
     _shot_frames: tuple | None = None   # None: the anim's own
     _shot_seen: Any = None              # the scene as last read (`scene_mark`)
+    _shot_said: Sequence = ()           # the last run's lines (`outcomes`), shown until the next action
     _shot_read = 0                      # the newest read: an older one's answer is dropped
 
     def _shot_memory(self) -> dict:
@@ -394,7 +429,7 @@ class ShotPageMixin:
             self._shot_seen = work.scene_mark()
             scene, nodes = work.scene_file(), work.scene_nodes()
         except Exception as e:
-            self.view.shot_message(f"The scene could not be read: {e}", "error")
+            self._shot_tell(f"The scene could not be read: {e}", "error")
             return
         root, shot = find_shot(scene, self._shot_picked, [n["root"] for n in nodes.values()])
         self._shot_read += 1
@@ -404,7 +439,7 @@ class ShotPageMixin:
             if turn != self._shot_read or self.shot_busy:
                 return
             if error is not None:
-                self.view.shot_message(f"The shot could not be read: {error}", "error")
+                self._shot_tell(f"The shot could not be read: {error}", "error")
                 return
             self._shot_take(got, nodes, fresh)
 
@@ -414,7 +449,7 @@ class ShotPageMixin:
         """Read again, by hand: what failed before is forgotten too."""
         if not self.shot_busy:
             self._shot_memory()["error"] = {}
-            self.view.shot_message("")
+            self._shot_tell("")
             self.shot_refresh()
 
     def _shot_take(self, got: Shot, nodes: dict, fresh: bool) -> None:
@@ -424,6 +459,8 @@ class ShotPageMixin:
         if moved:
             self._shot_frames = None
             mem["error"], mem["held"], mem["held_at"] = {}, {}, {}
+            if self._shot_said:
+                self._shot_tell("")
         for row in got.rows:
             here = nodes.get((got.root.lower(), got.shot.lower(), row.name))
             if here:
@@ -464,7 +501,7 @@ class ShotPageMixin:
             "without": s.without, "selected": list(self._shot_names), "current": self._shot_current,
             "rows": [{"name": r.name, "groom": r.node_groom or r.groom or "none",
                       "anim": r.node_anim or r.anim.version, "cache": r.cache or "none", "state": state(r),
-                      "help": state_help(r), "late": behind(r), "notes": bool(r.notes()) and not r.error}
+                      "help": state_help(r), "late": behind(r), "mark": bool(r.error or r.held) or state(r)[0] == _found(r)}
                      for r in s.rows]})
         self._shot_selection()
 
@@ -478,6 +515,19 @@ class ShotPageMixin:
             "summary": summary(p, estimate(p.cache, self._shot_frames, self._shot_memory()["pace"])) if rows else "",
             "primary": p.text, "can_run": bool(p.cache), "armed": any(r.held for r in p.cache),
             "only": p.only_text, "frames": self._shot_frames or (tuple(times[1:]) if times else None)})
+        self._shot_results()
+
+    def _shot_tell(self, text: str, kind: str = "") -> None:
+        """One line of its own; the last run's go."""
+        self._shot_said = ()
+        self.view.shot_message(text, kind)
+
+    def _shot_results(self) -> None:
+        """The last run's lines; what each says to do follows the selection and the button's words."""
+        if self._shot_said:
+            rows, p = self.shot_rows(), plan(self._picked_rows())
+            self.view.shot_results([{**line, "next": what_next(line, rows, p)}
+                                    for line in self._shot_said])
 
     def shot_select(self, names: Sequence[str], current: str = "") -> None:
         self._shot_names = tuple(names)
@@ -489,7 +539,7 @@ class ShotPageMixin:
         if self._shot is None or not self._shot.root:
             return
         self._shot_picked = (self._shot.root, shot)
-        self.view.shot_message("")
+        self._shot_tell("")
         self.shot_refresh(fresh=True)
 
     def shot_set_frames(self, first: str, last: str) -> bool:
@@ -506,7 +556,7 @@ class ShotPageMixin:
             if not wrong:
                 times = next((r.times for r in self._picked_rows() if r.times), None)
                 self._shot_frames = None if times and (a, b) == tuple(times[1:]) else (a, b)
-        self.view.shot_message(wrong, "error" if wrong else "")
+        self._shot_tell(wrong, "error" if wrong else "")
         self._shot_selection()
         return not wrong
 
@@ -530,7 +580,7 @@ class ShotPageMixin:
         row = next((r for r in self.shot_rows() if r.name == self._shot_current), None)
         node = self._node_at(row.node) if row and row.node else None
         if node is None:
-            self.view.shot_message("It has no node in this scene: build it first", "error")
+            self._shot_tell("It has no node in this scene: build it first", "error")
             return False
         self.view.set_page("groom")
         if self._current_path() != row.node:
@@ -566,7 +616,7 @@ class ShotPageMixin:
         self.shot_busy = True
         mem, said = self._shot_memory(), {"done": [], "failed": [], "held": []}
         left_out = ""
-        self.view.shot_message("")
+        self._shot_tell("")
         self.view.shot_running(True)
         undo = getattr(work, "undo_step", None)
         try:
@@ -590,7 +640,8 @@ class ShotPageMixin:
             self.shot_busy = False
             self.view.shot_running(False)
             self.shot_refresh()
-        self.view.shot_message(*run_words(what, said, left_out))
+        self._shot_said = outcomes(what, said, left_out)
+        self._shot_results()
 
     def _teller(self, rows: list[Row], i: int, what: str) -> Callable[..., None]:
         """tell(part 0..1 of this row, words, seconds a frame of it takes, its frames left) shows it; Stop on Cancel."""
@@ -675,5 +726,5 @@ class ShotPageMixin:
 
 
 __all__ = ["Plan", "Row", "Shot", "ShotPageMixin", "behind", "cache_state", "count", "estimate", "find_shot",
-           "inspector", "needs", "plan", "read_shot", "replaces", "run_words", "state", "state_help", "summary",
-           "time_words"]
+           "found_word", "inspector", "needs", "outcomes", "plan", "read_shot", "replaces", "state", "state_help", "summary",
+           "time_words", "what_next"]

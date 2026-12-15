@@ -3329,6 +3329,9 @@ class GroomingUI(QWidget):
     def shot_message(self, text: str, kind: str = "") -> None:
         self._shot_page.say(text, kind)
 
+    def shot_results(self, lines: list[dict]) -> None:
+        self._shot_page.show_results(lines)
+
     def shot_running(self, on: bool) -> None:
         self._shot_page.running(on)
 

@@ -150,6 +150,13 @@ class View:
     def shot_message(self, text, kind=""):
         self.said = (text, kind)
 
+    def shot_results(self, lines):
+        self.results = lines
+        self.said = (" | ".join(x["text"] for x in lines), " ".join(x["tone"] for x in lines))
+
+    def next(self, name):
+        return next(x["next"] for x in self.results if x["name"] == name)
+
     def shot_running(self, on):
         self.running.append(on)
 
@@ -204,7 +211,7 @@ def test_a_run_builds_and_caches_then_everything_is_up_to_date(page, project):
     assert caches(project) == ["v001/char_A", "v002/char_A_inst02", "v003/char_D"]
     assert page.view.states() == {"char_A": "up to date", "char_A_inst02": "up to date", "char_B": "publish again",
                                   "char_D": "up to date"}
-    assert page.view.said == ("Cached char_A v001, char_A_inst02 v002, char_D v003", "")
+    assert page.view.said == ("Cached char_A v001, char_A_inst02 v002, char_D v003", "plain")
     assert page.view.running == [True, False] and not page.shot_busy
     shares = [s for s, _t, _side in page.view.lines]
     assert shares == sorted(shares)
@@ -242,7 +249,14 @@ def test_one_fails_the_others_finish_and_it_is_named(page, project, where, why):
     page.shot_run()
     assert caches(project) == ["v001/char_A", "v002/char_D"]
     text, tone = page.view.said
-    assert text.startswith("Cached char_A v001, char_D v002. char_A_inst02 failed: ") and why in text and tone == "error"
+    failed, done = text.split(" | ")        # two lines: only the failure is in the failure's colour
+    assert failed.startswith("char_A_inst02 failed: ") and why in failed and tone == "error plain"
+    assert done == "Cached char_A v001, char_D v002"
+    button = page.view.sel["primary"]
+    assert page.view.next("char_A_inst02") == f'"{button}" tries char_A_inst02 again'
+    page.shot_select(["char_D"], "char_D")          # the button no longer holds it
+    assert page.view.next("char_A_inst02") == "Select char_A_inst02 to try it again"
+    page.shot_select(["char_A_inst02", "char_D"], "char_D")
     assert page.view.states()["char_A_inst02"] == "failed" and page.view.states()["char_D"] == "up to date"
     page.work.fail.clear()
     page.shot_run()                                         # only that one is left, and it can be done again
@@ -270,7 +284,7 @@ def test_cancel_in_the_second_keeps_the_first_and_leaves_nothing_of_the_second(p
     assert caches(project) == ["v001/char_A"]
     left = project / "02_shots/sh010/02_fx/groom/publish"
     assert sorted(p.name for p in left.iterdir()) == ["v001"]
-    assert page.view.said == ("Cached char_A v001. Cancelled, not done: char_A_inst02, char_D", "warn")
+    assert page.view.said == ("Cached char_A v001 | Cancelled, not done: char_A_inst02, char_D", "plain plain")
     assert page.view.states()["char_A"] == "up to date" and not page.shot_busy
 
 
@@ -283,8 +297,54 @@ def test_locks_at_rest_wait_for_a_second_click(page, project):
     page.shot_select(["char_A"], "char_A")
     assert page.view.sel["primary"] == "Cache anyway" and page.view.sel["armed"]
     assert page.view.sel["inspector"]["at_rest"] == ["hair_01"]
+    assert page.view.next("char_A") == '"Cache anyway" caches char_A as it is'
     page.shot_run()
-    assert "v003/char_A" in caches(project) and page.view.states()["char_A"] == "up to date"
+    assert "v003/char_A" in caches(project) and page.view.states()["char_A"] == "1 at rest"
+    assert [r["mark"] for r in page.view.shown["rows"]] == [True, False, False, False]
+
+
+def test_one_failed_one_waits_one_done_each_on_its_own_line(page, project):
+    page.work.fail["char_A"], page.work.rest["char_D"] = "cache", ["hair_01", "hair_02"]
+    page.shot_run()
+    assert [x["tone"] for x in page.view.results] == ["error", "warn", "plain"]
+    assert page.view.sel["primary"] == "Cache 2"        # it holds both, and each line says so
+    assert page.view.next("char_A") == '"Cache 2" tries char_A again, along with char_D'
+    assert page.view.next("char_D") == '"Cache 2" caches char_D as it is, along with char_A'
+    page.shot_select(["char_D"], "char_D")
+    assert page.view.next("char_D") == '"Cache anyway" caches char_D as it is'
+    assert page.view.next("char_A") == "Select char_A to try it again"
+    page.shot_reread()
+    assert page.view.said == ("", "")
+
+
+def test_up_to_date_is_said_only_with_nothing_to_look_at(page, project):
+    page.work.rest["char_A"] = ["hair_01", "hair_02"]
+    page.shot_select(["char_A"], "char_A")
+    page.shot_run(only_build=True)
+    row = page.view.shown["rows"][0]
+    info = page.view.sel["inspector"]
+    assert info["notes"] == ["2 locks at rest: hair_01, hair_02"] and "at rest" not in info["help"]     # said once
+    assert row["state"] == ("2 at rest", "warn") and row["mark"] and "nothing is cached" in row["help"]
+    page.shot_run()
+    page.shot_run()
+    for row in page.view.shown["rows"]:
+        assert not (row["mark"] and row["state"][0] == "up to date")
+
+
+def test_what_a_cache_was_made_with_is_still_said_in_another_session(page, project):
+    real = page.work.cache_shot
+
+    def noted(node, *a):
+        out = real(node, *a)
+        meta = Path(out.folder) / sf.META_NAME
+        meta.write_text(json.dumps({**json.loads(meta.read_text()), "notes": ["2 locks at rest: a, b"]}))
+        return out
+    page.work.cache_shot = noted
+    page.shot_select(["char_A"], "char_A")
+    page.shot_run()
+    page._shot_mem["check"].clear()
+    page.shot_refresh()
+    assert page.view.states()["char_A"] == "2 at rest"
 
 
 def test_locks_at_rest_seen_at_build_are_not_asked_again(page, project):
@@ -410,6 +470,22 @@ def panel(app, prefs, project):     # noqa: F811
     return make
 
 
+def _told(page):
+    """The result's lines as the artist reads them."""
+    from PySide6.QtWidgets import QLabel
+    return [w.text().replace("\u200b", "") for w in page.results.findChildren(QLabel) if w.text()]
+
+
+def test_many_failures_do_not_push_the_page_away(panel, app):     # noqa: F811
+    _a, ui, _c = panel(400)
+    lines = [{"tone": "error", "icon": "triangle-alert", "name": f"c{i}", "text": f"c{i} failed: x", "next": ""}
+             for i in range(9)]
+    ui.shot_results(lines)
+    assert _told(ui._shot_page) == ["c0 failed: x", "c1 failed: x", "c2 failed: x", "6 more need a look: see the list"]
+    ui.shot_message("Frames are whole numbers", "error")
+    assert not ui._shot_page.results.isVisible()
+
+
 def test_the_pages_switch_and_the_groom_is_as_it_was(panel, app):      # noqa: F811
     _a, ui, c = panel()
     assert ui._shot_page.isVisible() and not ui._groom_page.isVisible() and c.shot_on
@@ -452,7 +528,7 @@ def test_cancel_works_while_it_runs_and_nothing_else_does(panel, app):     # noq
     page._pump = pump
     page.primary.click()
     assert tried == ["shot"]
-    assert page.message.text() == "Cached char_A v001. Cancelled, not done: char_A_inst02, char_D"
+    assert _told(page) == ["Cached char_A v001", "Cancelled, not done: char_A_inst02, char_D"]
     assert page.primary.isVisible() and not page.cancel.isVisible() and page._guard is None
     QTest.mouseClick(ui._page_cells["groom"], Qt.MouseButton.LeftButton)     # the guard is gone
     assert ui._page == "groom"
@@ -471,7 +547,7 @@ def test_esc_cancels(panel, app):      # noqa: F811
 
     page._pump = pump
     page.primary.click()
-    assert page.message.text().startswith("Cancelled, not done: char_A")
+    assert _told(page)[0].startswith("Cancelled, not done: char_A")
 
 
 def test_show_them_in_groom_selects_the_locks_at_rest(panel, app):     # noqa: F811

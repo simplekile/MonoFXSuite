@@ -75,6 +75,10 @@ class View:
     def shot_message(self, text, kind="") -> None:
         self.said = (text, kind)
 
+    def shot_results(self, lines) -> None:
+        self.said = (". ".join(x["text"] for x in lines), " ".join(x["tone"] for x in lines),
+                     " / ".join(x["next"] for x in lines if x["next"]))
+
     def shot_running(self, on) -> None:
         pass
 
@@ -123,7 +127,7 @@ C.add("the list: two to build, the old publish refused", v.states() == {
 page.shot_select(["char_Helen"], "char_Helen")
 t = time.perf_counter()
 page.shot_run(only_build=True)
-C.add("Build only builds one and writes no cache", v.states()["char_Helen"] == "not cached" and not listing(FX),
+C.add("Build only builds one and writes no cache", v.states()["char_Helen"] == "1 at rest" and not listing(FX),
       v.said, round(time.perf_counter() - t, 1))
 C.add("the lock at rest is already named", len(v.sel["inspector"]["at_rest"]) == 1, v.sel["inspector"]["rows"])
 
@@ -142,11 +146,11 @@ C.add("a cache of an older anim says so", v.states()["char_Helen"] == "cache is 
 v.stop = "Caching char_Helen_inst02, frame 3"
 page.shot_run()
 C.add("Cancel in the second: the first's cache is whole, nothing of the second",
-      v.said == ("Cached char_Helen v002. Cancelled, not done: char_Helen_inst02", "warn") and
+      v.said[:2] == ("Cached char_Helen v002. Cancelled, not done: char_Helen_inst02", "plain plain") and
       sorted(os.listdir(FX)) == ["v001", "v002"] and os.listdir(FX + "/v002") == ["char_Helen"] and
       len(listing(FX + "/v002")) == 8 and v.lines[-1][1] == "Caching char_Helen_inst02, frame 3 of 7",
       v.said, sorted(os.listdir(FX)))
-C.add("the first is up to date, its hair not called changed", v.states()["char_Helen"] == "up to date", v.states())
+C.add("the first is cached, its lock at rest named, its hair not called changed", v.states()["char_Helen"] == "1 at rest", v.states())
 C.add("the time left was told", any("left" in side for _s, _t, side in v.lines), v.lines[-1])
 
 # one of several fails
@@ -174,8 +178,8 @@ C.add("one fails: the other finishes, the failed one is named", names == ["v001/
       and "char_Helen failed: " in v.said[0] and "Cached char_Helen_inst02 v003" in v.said[0], v.said, v.states())
 doomed.write_bytes(kept)
 page.shot_reread()
-C.add("read again forgets the failure", v.states()["char_Helen"] == "up to date" and
-      v.states()["char_Helen_inst02"] == "up to date", v.states())
+C.add("read again forgets the failure", v.states()["char_Helen"] == "1 at rest" and
+      v.states()["char_Helen_inst02"] == "1 at rest", v.states())
 
 # saved, opened again: the same state (the digest of the hair does not move by a load)
 hip = hou.hipFile.path()
@@ -185,8 +189,8 @@ ga.find_nodes()[0].type().definition()
 page = Page()
 page.shot_page(True)
 v = page.view
-C.add("opened again nothing reads as changed", v.states()["char_Helen"] == "up to date" and
-      v.states()["char_Helen_inst02"] == "up to date", v.states())
+C.add("opened again nothing reads as changed, the lock at rest is still named", v.states()["char_Helen"] == "1 at rest" and
+      v.states()["char_Helen_inst02"] == "1 at rest", v.states())
 
 # hair changed in the shot
 mine = hou.node("/obj/char_Helen_groom/mono_grooming")
