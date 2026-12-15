@@ -3220,5 +3220,8 @@ user's look in the GUI.
   state colours lost on selected rows). GUI check (the user: "Cho mở test"; sandbox
   `t230_shot_gui`, 5362bf74): build, cache, progress, Cancel, Esc, a newer anim and the loader reading the caches all work. Found:
   157's test anim had the tubes 650 m from the head and the tool did not say so; nothing frames the hair after Show in Groom; Publish
-  stays the primary on a shot's node; an old lookdev on /Groom leaves new hair without a material, unsaid. Given to 157. Then the
-  user's look, guide, changelog. Not checked: a Karma render, a real shot, a long range.
+  stays the primary on a shot's node; an old lookdev on /Groom leaves new hair without a material, unsaid. 157 fixed all
+  of it (5f129e9d: hair further from the scalp than a quarter of its size is held, a shot's node never publishes the asset),
+  rechecked in the GUI; left: the Rest | Anim switch is stale after a run. ○ The user picks the selected row's colour (A the tool's
+  blue, B amber with a dark plate under the state) and the primary on a shot's node (to the Shot page, or Publish greyed). Then
+  guide, changelog. Not checked: a Karma render, a real shot, a long range.
