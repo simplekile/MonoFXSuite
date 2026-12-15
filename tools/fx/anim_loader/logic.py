@@ -258,15 +258,32 @@ def usd_files(folder: Path) -> list[str]:
         return []
 
 
+# MONO Grooming's Publish writes <asset>_grooming_publish; grooms published by hand are <asset>_groom_publish
+_KIND_WORDS = {"groom": ("grooming", "groom")}
+_NOT_HAIR_RE = re.compile(r"_groom(ing)?_(mesh|rig)$", re.IGNORECASE)  # written beside the groom: never the hair
+
+
+def _stem(name: str) -> str:
+    return name.rsplit(".", 1)[0]
+
+
 def standard_file(files: list[str], asset: str, kind: str) -> str:
-    """``<asset>_<kind>_publish.usd*`` among ``files`` (kind ``uv`` or ``groom``), "" when none."""
-    stem = f"{asset}_{kind}_publish".lower()
-    return next((f for f in files if f.rsplit(".", 1)[0].lower() == stem), "")
+    """``<asset>_<kind>_publish.usd*`` among ``files`` (kind ``uv`` or ``groom``: grooming, then groom), "" when
+    none."""
+    for word in _KIND_WORDS.get(kind, (kind,)):
+        stem = f"{asset}_{word}_publish".lower()
+        hit = next((f for f in files if _stem(f).lower() == stem), "")
+        if hit:
+            return hit
+    return ""
 
 
 def pick_file(files: list[str], asset: str, kind: str, current: str = "") -> str:
     """The file a version gives: the one already picked if this version has it, else the standard name, else the
-    only file; "" when several files and none is standard (the artist picks; the user's rule, 2026-11-17)."""
+    only file; "" when several files and none is standard (the artist picks; the user's rule, 2026-11-17). A groom
+    version's mesh and rig files are never the groom, not even alone."""
+    if kind == "groom":
+        files = [f for f in files if not _NOT_HAIR_RE.search(_stem(f))]
     if current and current in files:
         return current
     return standard_file(files, asset, kind) or (files[0] if len(files) == 1 else "")
@@ -400,6 +417,26 @@ def _part_path(root: Path, state: LoaderState, part: str, version: str, geo_coun
         return (p.as_posix() if p else ""), None
     m = fx_match(root, state.shot, part, version, _instance(state), geo_count) if version else None
     return (m.pattern if m and m.folder else ""), m
+
+
+def groom_unpicked(state: LoaderState) -> tuple[str, str] | None:
+    """Source Asset: (version, what to say) of the newest groom version that has USD files none of which the loader
+    takes, when it is the node's own or newer; None when there is none. The node said "up to date" over it."""
+    if not is_asset(state) or not _applies(state, "groom") or not state.project_root or not state.asset:
+        return None
+    asset_dir = list_asset_dirs(Path(state.project_root)).get(state.asset)
+    if asset_dir is None:
+        return None
+    pub, mine = groom_publish_dir(asset_dir), _vnum(state.versions.get("groom", ""))
+    for version in reversed(list_versions(pub)):
+        if _vnum(version) < mine:
+            break
+        files = usd_files(pub / version)
+        if files and not pick_file(files, asset_dir.name, "groom"):
+            n = len(files)
+            return version, (f"groom {version}: {n} USD file{'s' if n != 1 else ''}, none is "
+                             f"{asset_dir.name}_grooming_publish")
+    return None
 
 
 def _part_versions(root: Path, state: LoaderState, part: str) -> list[str]:
@@ -561,6 +598,8 @@ def status(state: LoaderState) -> dict[str, tuple[str, str | None]]:
                 named = state.versions.get(part, "")
                 if not named and found:  # nothing picked when the node was made; now there is: newer
                     out[part] = (STATUS_NEWER, found[-1])
+                elif not named and part == "groom" and groom_unpicked(state):  # published, but no file to take
+                    out[part] = (STATUS_MISSING, None)
                 else:
                     out[part] = (STATUS_MISSING, later) if named else (STATUS_NONE, None)
             else:
@@ -736,11 +775,14 @@ def from_character_loader(values: dict[str, str]) -> tuple[LoaderState | None, d
 
 
 def groom_targets(curves: list[str]) -> list[tuple[str, str]]:
-    """(path in the groom cache, path under the instance) per curves prim: groom sits at /Groom/<name>, outside
-    Geo, where lookdev binds hair (the user's pick, 2026-11-17). A cache already under /Groom stays; two prims
-    with one name keep their parent's name too."""
+    """(path in the groom cache, path under the instance) per curves prim, outside the geometry, where lookdev binds
+    hair (the user's pick, 2026-11-17). The file's layout decides: every curves prim at GROOM_ROOT/<group>/<lock> is
+    MONO Grooming's and stays there; any other file goes to GROOM_ROOT_OLD/<name>, one already there stays, and two
+    prims with one name keep their parent's name too."""
+    if curves and all(c.startswith(config.GROOM_ROOT + "/") and c.count("/") == 3 for c in curves):
+        return [(c, c) for c in curves]
     out, used = [], set()
-    root = config.GROOM_ROOT + "/"
+    root = config.GROOM_ROOT_OLD + "/"
     for src in curves:
         if src.startswith(root):
             dst = src
@@ -939,10 +981,11 @@ def subd_plan(meshes: list[str], lookdev: dict[str, str], anim: dict[str, str],
     return plan
 
 
-def subd_polygons(face_counts: dict[str, int], plan: dict[str, SubdChoice], level: int = 2) -> int:
-    """About how many polygons the viewport makes for the subdivided meshes (each level x4)."""
+def subd_polygons(face_counts: dict[str, int], plan: dict[str, SubdChoice], level: int = 2, skip=()) -> int:
+    """About how many polygons the viewport makes for the subdivided meshes (each level x4). ``skip``: the hair rig's
+    tubes, hidden by the loader."""
     return sum(n * 4 ** level for mesh, n in face_counts.items()
-               if plan.get(mesh) and plan[mesh].scheme != SUBD_NONE)
+               if plan.get(mesh) and plan[mesh].scheme != SUBD_NONE and mesh not in skip)
 
 
 HEAVY_SUBD_POLYGONS = 5_000_000  # above this the viewport gets slow: suggest Draw Hulls Only
@@ -1120,12 +1163,20 @@ def curve_plan(curves: dict[str, dict], lookdev: dict[str, dict], rules: list[di
     the groom's facts per prim ({"type", "basis", "min_cvs", and Karma's "curve_basis" / "width_scale" /
     "curve_style" when authored}), ``lookdev`` what the lookdev authors on the same paths.
     The lookdev's type / basis win over the cache's (the user's call, 2026-11-22; groom_topology takes the cache's
-    off), except a cubic lookdev over a cache with a curve under 4 CVs: the cache's stay, or Karma drops them."""
+    off), except a cubic lookdev over a cache with a curve under 4 CVs: the cache's stay, or Karma drops them.
+    Karma's values on a prim above the curves (their group, /Groom) are inherited, as USD's constant primvars are;
+    type and basis are not."""
     plan = {}
     for path, facts in curves.items():
         look = lookdev.get(path, {})
         if look.get("type") == "cubic" and 0 < int(facts.get("min_cvs") or 0) < CURVE_MIN_CUBIC_CVS:
             look = {k: v for k, v in look.items() if k not in ("type", "basis")}
+        above: dict = {}
+        bits = path.strip("/").split("/")
+        for i in range(1, len(bits)):
+            at = lookdev.get("/" + "/".join(bits[:i]), {})
+            above.update({k: at[k] for k in ("curve_basis", "width_scale", "curve_style") if at.get(k) is not None})
+        look = {**{k: v for k, v in above.items() if facts.get(k) is None}, **look}
         merged = {**facts, **{k: v for k, v in look.items() if v is not None}}
         src = "lookdev" if any(k in look for k in ("type", "basis", "curve_basis")) else "publish"
         published = _published_basis(merged)
@@ -1195,7 +1246,8 @@ class PrimShow:
 
     own_visible: bool        # its own eye, remembered under a hidden parent
     visible: bool            # its parents and itself all visible
-    vis_source: str          # where its own eye comes from: "shot" | "loader" | "publish" | "" (not authored)
+    vis_source: str          # where its own eye comes from: "shot" | "loader" | "rig" (the hair rig's tubes, hidden
+    #                          by the loader) | "publish" | "" (not authored)
     purpose: str             # the purpose it ends up with (its own, else its parent's)
     purpose_source: str      # "shot" | "loader" | "publish" | "" (inherited)
     base_visible: bool = True        # its own eye without the shot's rule (the publish's or the loader's, else on)
@@ -1271,14 +1323,14 @@ def clear_show_rules(rules: list[dict], patterns: list[str] | None) -> list[dict
 
 
 def prim_shows(prims: list[str], publish: dict[str, dict], hidden: list[str], render_only: list[str],
-               rules: list[dict]) -> dict[str, PrimShow]:
+               rules: list[dict], rig: list[str] = ()) -> dict[str, PrimShow]:
     """What each prim (paths under the instance, no leading "/"; the groups above them are added) shows, by USD's
     rules: visibility prunes (a prim under a hidden one is hidden, its own setting kept), purpose inherits unless
     the prim has its own. Opinions, weakest first: the publish files' own (``publish``: {prim: {"visibility",
-    "purpose"}}), the loader's Hide Prims (``hidden``) and groom shown for render only (``render_only``), then the
-    shot's rules."""
+    "purpose"}}), the loader's Hide Prims (``hidden``), the hair rig's tubes (``rig``, `rig_hides`) and groom shown for
+    render only (``render_only``), then the shot's rules."""
     rule_at = {r["pattern"]: r for r in rules}
-    hidden_set, render_set = set(hidden), set(render_only)
+    hidden_set, render_set, rig_set = set(hidden), set(render_only), set(rig)
     every = set(prims)
     for p in prims:
         bits = p.split("/")
@@ -1299,6 +1351,8 @@ def prim_shows(prims: list[str], publish: dict[str, dict], hidden: list[str], re
             own_pur, pur_src = op["purpose"], "publish"
         if p in hidden_set:
             own_vis, vis_src = False, "loader"
+        if p in rig_set:
+            own_vis, vis_src = False, "rig"
         if p in render_set:
             own_pur, pur_src = "render", "loader"
         inherited_pur = parent.purpose if parent else "default"
@@ -1336,6 +1390,21 @@ def toggle_edits(rows: list[tuple[str, PrimShow, PrimShow | None]], which: str) 
         purpose = TOGGLES_PURPOSE[pair]
         edits.append((pattern, "purpose", None if purpose == row.base_purpose else purpose))
     return edits
+
+
+def rig_hides(tubes: list[str], others: list[str]) -> list[str]:
+    """The prims to hide so none of the hair rig's ``tubes`` shows: the group that holds nothing but tubes (one eye
+    shows them all again), else the tube itself. ``others``: every other drawn prim of the file, the modelled hair
+    cards among them, never hidden. A top prim (/Geo) is never hidden. Paths without a leading "/"."""
+    keep = {"/".join(p.strip("/").split("/")[:i]) for p in others for i in range(1, p.strip("/").count("/") + 1)}
+    out: list[str] = []
+    for tube in tubes:
+        prim = tube.strip("/")
+        while prim.count("/") > 1 and prim.rsplit("/", 1)[0] not in keep:
+            prim = prim.rsplit("/", 1)[0]
+        if prim not in out:
+            out.append(prim)
+    return out
 
 
 def hide_targets(pattern: str, prims: list[str]) -> list[str]:

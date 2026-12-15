@@ -1777,11 +1777,19 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         # v0.3 (plan section 8): solo is a view state; the publish writes the whole stack, so a soloed view is said
         names = {e.id: e.name for e in getattr(data, "effects", None) or []}
         soloed = tuple(names.get(i, str(i)) for i in tuple(getattr(self, "solo_ids", ()) or ()) if i in names)
-        return hidden, isolated, to_check, new, bool(data.regions_stale), soloed
+        # groups and locks of the last publish that are renamed or gone: lookdev binds materials on their prims
+        changes = getattr(self.adapter, "publish_changes", None)
+        prims = ""
+        if changes is not None and self.node is not None:
+            try:
+                prims = str(changes(self.node) or "")
+            except Exception:       # no project around the scene: Publish itself says so
+                prims = ""
+        return hidden, isolated, to_check, new, bool(data.regions_stale), soloed, prims
 
     def publish_warning(self, data: model.GroomData) -> str:
         """What the panel says next to Publish before it goes on, or "" when nothing is at risk."""
-        hidden, isolated, to_check, new, stale, soloed = self._publish_risks(data)
+        hidden, isolated, to_check, new, stale, soloed, prims = self._publish_risks(data)
         parts = []
         if to_check:
             parts.append(f"{len(to_check)} lock{'s' if len(to_check) != 1 else ''} to check ({_names(list(to_check))})")
@@ -1796,6 +1804,8 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         if soloed:
             parts.append(f"{len(soloed)} effect{'s' if len(soloed) != 1 else ''} soloed ({_names(list(soloed))}): "
                          "the whole stack is published")
+        if prims:
+            parts.append(prims)
         if not parts:
             return ""
         return "; ".join(parts) + ": Publish writes every lock as it is now. Click again to publish"

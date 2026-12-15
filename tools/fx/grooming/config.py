@@ -167,6 +167,9 @@ PUBLISH_MESH_TEMPLATE = "{asset}_grooming_mesh.usd"
 PUBLISH_RIG_USD_TEMPLATE = "{asset}_grooming_rig.usd"
 PUBLISH_RIG_FBX_TEMPLATE = "{asset}_grooming_rig.fbx"
 TOOL_DATA_DIR = "_grooming"
+# the root prim of a groom USD, publish and shot cache: <root>/<group>/<lock> (the user's call, 2026-12-15: lower case).
+# The MonoFX Loader has the same one in its config (GROOM_ROOT; tests/test_grooming_usd_paths.py holds them equal).
+GROOM_USD_ROOT = "/groom"
 
 # Re-import matching (logic.match_locks). Distances are fractions of the lock's length, so the rule is the
 # same for a 2 cm fringe lock and a 40 cm back lock, in any scene unit.

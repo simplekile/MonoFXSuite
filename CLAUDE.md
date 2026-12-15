@@ -632,6 +632,19 @@
   there while the points moved with the body at (82, 31, 327); a camera framed on the bounds saw sky. Without an
   extent USD and Hydra compute bounds from the points. A `$F` cache that authors its own extent keeps it. The same
   check covers it (a rest extent in the fake lookdev; fails with the HDA before this).
+- MONO Grooming's publish and caches (2026-12-15): one curves prim a lock at `/groom/<group>/<lock>` in both sources
+  (`config.GROOM_ROOT`, the user's call), materials on the group. `logic.groom_targets` goes by the file's layout: every
+  curves prim at that depth under `/groom` -> it stays; any other cache loads at `/Groom/<name>` as before
+  (`GROOM_ROOT_OLD`, Helen's lookdev). Never merge the two roots: lookdevs bind each. The groom file is `<asset>_grooming_publish.usd*`, else `<asset>_groom_publish`
+  (`_KIND_WORDS`), never the `_grooming_mesh` / `_grooming_rig` beside it, not even alone; a version at or above the
+  node's with USD files and none to take is said on the node's Status and in the inspector (`logic.groom_unpicked`;
+  it read "up to date"). Karma's curve values on a
+  group in the lookdev are inherited by its curves in `curve_plan`; type / basis are not (USD's rule).
+- The hair rig's tubes in an anim publish only drive the groom and would render over it: every mesh with
+  `primvars:groom_id` (`adapter.rig_tubes`, by the primvar, never by name; not the modelled cards) is hidden by
+  `author_show` before the shot's rules, on the group when it holds only tubes (`logic.rig_hides`), so one click on
+  the inspector's eye shows them (`vis_source` "rig" says why). Not counted as heavy polygons; a bake keeps it as data.
+  Check: hython `tests/houdini/anim_loader/accept_groom_layout.py <fake_project> <out> [<other checkout>]` (38 checks).
 - Subdivision per mesh (the user's decision, 2026-11-17; `logic.subd_plan`, `adapter.author_subd` from the
   `render_only` Python LOP): a shot rule on the loader (hidden `mx_subd_rules`, JSON `pattern` from `/<instance>`,
   `scheme` publish / none / catmullClark, `dicing`; a later rule wins) > lookdev publish > anim publish > `none`.

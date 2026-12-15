@@ -54,6 +54,7 @@ if SUITE not in sys.path:
 
 from tools.fx.grooming import config  # noqa: E402
 from tools.fx.grooming import effects_net  # noqa: E402
+from tools.fx.grooming import usd_paths  # noqa: E402
 
 DEFAULT_OUT = os.path.join(SUITE, "otls", "mono_grooming.hdalc")
 ICON_SECTION = "IconImage.png"      # the embedded node icon (a PNG: the name keeps its extension)
@@ -5638,11 +5639,15 @@ def build_network(sub) -> None:
     pub_clean = _node(sub, "attribdelete", "publish_clean", [hair], primdel="lock_cd group_cd whorl_cd tightness clumpblend fit_s fit_t fit_u0 fit_c0 fit_root fit_blend root_at rx ry whorl_root start_root start_extra start_k start_cnt start_pos "
                       "length_mult frizz clumpid skinprim skinprimuv path visible Cd",
                       ptdel="Cd tightness skinprim skinprimuv pCaptPts pCaptWeights", dtldel="gl_shadeopencurves")
-    pub = _node(sub, "usdexport", "PUBLISH_USD",[pub_clean])
+    # one BasisCurves prim a lock at /groom/<group>/<lock> (usd_paths.py: the same rule for a shot's cache)
+    pub_paths = _node(sub, "python", "publish_paths", [pub_clean])
+    pub_paths.parm("python").set("from apps.houdini import grooming_adapter\n"
+                                 "grooming_adapter.cook_usd_paths(hou.pwd())\n")
+    pub = _node(sub, "usdexport", "PUBLISH_USD", [pub_paths])
     pub.parm("lopoutput").setExpression('chs("../publish_path")', language=hou.exprLanguage.Hscript)
-    pub.parm("pathprefix").set("/groom")
+    pub.parm("pathprefix").set(usd_paths.ROOT)     # the default prim too
     pub.parm("enable_pathattr").set(1)
-    pub.parm("pathattr").set("name")          # one BasisCurves prim per lock: /groom/<lock name>
+    pub.parm("pathattr").set(usd_paths.ATTR)
     pub.parm("authortimesamples").set("never")  # the asset groom is static
     pub.parm("enable_topologyhandling").set(1)
     pub.parm("topologyhandling").set("static")

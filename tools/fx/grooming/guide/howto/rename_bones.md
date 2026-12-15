@@ -11,4 +11,5 @@ Needs: the lock selected, and the rigger's and animator's yes when the groom was
 Check: the bones strip of the next Publish counts them as renamed.
 
 - "No published bones yet": nothing to do, the next publish names them after the lock.
-- Without this a published lock keeps its old bone names, even when the lock is renamed.
+- Without this a published lock keeps its old bone names, even when the lock is renamed. Its hair prim in
+  the USD (/groom/\<group>/\<lock>) does take the new name: a material bound on that lock needs binding again.

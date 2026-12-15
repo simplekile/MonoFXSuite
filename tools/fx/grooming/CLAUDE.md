@@ -4037,3 +4037,15 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     well (up to 1,700 of 6.5 M points, 2.4e-5 cm), so compare sets of runs or points, never one hash of each build.
   - An edit's made mesh cook is main's (70 ms). Checks: `tests/test_grooming_mesh_root.py`; hython
     `tests/houdini/grooming/accept_mesh_root.py <suite> <scene> <out>` (6 of 7 fail on main). Not in the GUI.
+- The groom USD's layout (F2 / F3, 2026-12-15, `usd_paths.py`; the user's call): every lock is one BasisCurves
+  prim at `/groom/<group>/<lock>`, `/groom` (`config.GROOM_USD_ROOT`) the default prim, for Publish and a shot's cache alike, so lookdev binds
+  a material on the group and it reaches the hair in the shot. It was `/groom/<lock>` (no compatibility path: grooming
+  was not in production). Names: plain ASCII (accents off, any other character `_`, a leading digit after `_`); a
+  clash is settled by id, never by the tree's order: a name valid as it is keeps its prim, the others get `_2`;
+  locks in no group sit in `no_group`; an excluded lock has no prim but holds its name. The SOP `publish_paths`
+  (`cook_usd_paths`) writes the attribute `usd_path` the export reads.
+  - publish.json `prims` records the paths by group / lock id; the next Publish compares (`changes_text`) and names the
+    renamed and gone prims, before it writes (the panel's first click, `_publish_risks`) and in the result line. A
+    note, never a refusal; a renamed group speaks for its locks.
+  - Check: `tests/test_grooming_usd_paths.py`, hython `tests/houdini/grooming/accept_publish_paths.py <suite> <scene>
+    <out>` (8 checks; hair equal to the node's, lock by lock).

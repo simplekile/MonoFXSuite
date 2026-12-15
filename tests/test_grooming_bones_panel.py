@@ -216,6 +216,18 @@ def test_publish_risks_come_first_then_the_strip(panel) -> None:
     assert adapter.published == 1
 
 
+def test_renamed_prims_are_said_before_publish_writes(panel) -> None:
+    adapter, ui, c = panel
+    _clear_risks(adapter)
+    adapter.summary = dict(SAME)
+    adapter.publish_changes = lambda node: "since v003: 1 group renamed (back -> rear)"
+    c.refresh()
+    ui._publish_btn.click()
+    assert adapter.published == 0 and "1 group renamed (back -> rear)" in ui.publish_warning()
+    ui._publish_btn.click()                       # a note, not a refusal
+    assert adapter.published == 1
+
+
 def test_show_filters_the_tree_with_a_word_per_row(panel, app) -> None:
     adapter, ui, c = panel
     _clear_risks(adapter)
