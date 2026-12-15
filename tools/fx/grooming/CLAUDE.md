@@ -4045,3 +4045,21 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     note, never a refusal; a renamed group speaks for its locks.
   - Check: `tests/test_grooming_usd_paths.py`, hython `tests/houdini/grooming/accept_publish_paths.py <suite> <scene>
     <out>` (8 checks; hair equal to the node's, lock by lock).
+- A published groom in a shot and Cache shot (v0.4 F5 / F6; `apps/houdini/grooming_shot_work.py`, pure part
+  `tools/fx/grooming/shot_files.py`; the panel calls them, they hold no UI). Publish keeps in `_grooming/` what a shot
+  needs (`stage_kit`, publish.json's `shot`): `rest_scalp.bgeo`, `rest_hair.bgeo`, `regions.bgeo` (the frozen split, or
+  the shot would split again and could grow other hair) and the node's hair settings (the parms of a lock's cache key).
+  A publish without them is refused with "publish the groom again".
+  `bring_in(anim)` makes /obj/<instance>_groom: rest inputs from the publish, the tubes of the anim file by
+  `primvars:groom_id` (with the modelled cards when a lock is on Modelled mesh, the cards alone when there is no
+  tube), and the scalp: the rest scalp's points are found on the mesh of the asset's UV publishes it was cut from
+  (`scalp_source`), that mesh is found in the anim by topology (`match_mesh`: Helen's is `Geo_Head_LOCDUP` there), and
+  each scalp point takes its point. Again for the same instance: the same node updated; input 4 (sim) is not touched.
+  `check_shot` cooks only the follow a frame (RIG_SHOT / RIG_SIM, ANIM_SCALP), no hair. `cache_shot` writes output 1
+  through `CACHE_USD` (hidden parm `cache_path`), the same attributes and prims as Publish, one time sample a file, into
+  `.<instance>.<token>.tmp` beside the versions; one folder rename makes `vNNN/<instance>`, so no version exists before
+  it is whole. Every cache takes a new version (the loader reads the newest that holds its instance).
+  Never cook frames with Houdini's updates on Manual (`solaris_adapter.manual_update`): `cook()` and `geometry()` give
+  the last frame's hair again; `_cooking` forces Auto. hython has no scipy. Checks: `tests/test_grooming_shot_files.py`;
+  hython `tests/houdini/grooming/accept_shot_work.py <suite> <scene> <project> <out>` (publish -> shot -> cache ->
+  loader).

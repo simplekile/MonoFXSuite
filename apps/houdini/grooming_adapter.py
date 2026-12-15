@@ -51,7 +51,7 @@ from apps.houdini.grooming_shells import (  # noqa: F401  (hair shells: the pane
     set_mirror, set_part_stroke, set_sheet_length, shell_lock_ids, shell_mesh, shells_of,
 )
 from apps.houdini.grooming_shot import shot_status  # noqa: F401  (v0.4 W5: the shot from the animated rig mesh)
-from tools.fx.grooming import config, limits, logic, model, shade_ramp, usd_paths
+from tools.fx.grooming import config, limits, logic, model, shade_ramp, shot_files, usd_paths
 from tools.fx.grooming.logic import DetectReport, LockInfo, MeshPiece, PublishResult
 
 # Color by Root area ("root_area" in the code) is drawn by this adapter (`set_display(node, mode, "root_area")`): the
@@ -108,7 +108,7 @@ PARM_PLAYING = "playing"             # hidden: 1 while the timeline plays (playb
 # Parms whose value never reaches the per-lock hair cook (display, publish, deform, what the geometry
 # already carries): left out of the cache key, so changing them recooks no lock.
 _KEY_SKIP_PARMS = {"mesh_sides", "mesh_modelled", config.DATA_PARM, config.MEASURED_PARM, PARM_REGIONS, config.MASK_PARM, config.UNDO_CACHE_PARM, config.UNDO_DEFORM_PARM, PARM_DISPLAY, PARM_COLOR_BY, PARM_PREVIEW, "preview_max",
-                   PARM_PUBLISH_PATH, PARM_PUBLISH_MESH_PATH, "publish_rig_fbx_path", PARM_PUBLISH_VERSION, PARM_ISOLATE, PARM_DRAG_PREVIEW, PARM_STRANDS,
+                   PARM_PUBLISH_PATH, PARM_PUBLISH_MESH_PATH, "publish_rig_fbx_path", "cache_path", PARM_PUBLISH_VERSION, PARM_ISOLATE, PARM_DRAG_PREVIEW, PARM_STRANDS,
                    PARM_FOCUS, PARM_DRAG_FACTOR, PARM_COOK_ALL, PARM_XRAY, config.OTHERS_PARM, config.EDIT_XRAY_PARM,
                    "shot_deform", "deform_active", "anim_wired",   # per lock: do_capture; deform_radius stays
                    PARM_DISPLAY_EFF, PARM_PLAYING, "play_display", config.SPLIT_PENDING_PARM,
@@ -2791,6 +2791,8 @@ def publish(node, version: str | None = None) -> PublishResult:
         record = publish_record(asset, version, usd, hou.hipFile.path(), data, strands, node.path(),
                                 hou.applicationVersionString(), masks=mask_record)
         record[usd_paths.RECORD_KEY] = usd_paths.prims_of(data).record()   # the next publish tells what changed
+        from apps.houdini import grooming_shot_work
+        record[shot_files.KIT_KEY] = grooming_shot_work.stage_kit(node, staged, tool_dir)   # F6: a shot is built from it
         record["mesh_usd"] = mesh_written       # B7': output 2 "Mesh", "" from a node built before it
         if with_rig:
             record["rig_usd"], record["rig_fbx"] = rig_usd_path, rig_fbx_path
