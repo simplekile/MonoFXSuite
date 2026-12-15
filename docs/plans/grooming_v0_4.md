@@ -3214,5 +3214,5 @@ user's look in the GUI.
   headless: no GUI, no render, no real shot. Merge order: #171, #174, then #172 (its changelog conflicts, its control
   lists and Publish / shot pages need an update). Panel mockups for step 2: A strip in the Grooming panel, B a Shot page
   listing every character (157's and the lead's pick), C in the MonoFX Loader. The user: "Merge + chọn B".
-  #172 merged 669860b8; #171 then conflicts in the changelog. Trạng thái: ◐ 157 brings #171 / #174 up to main (guide too), the lead
-  merges them, then 157 builds the Shot page (mockup B) in #173.
+  #172 merged 669860b8; #171 then conflicts in the changelog. Trạng thái: ✅ #171 merged f06abe61, #174 merged 54157594
+  (guide pages on Publish updated); ◐ 157 builds the Shot page (mockup B) in #173.
