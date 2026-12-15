@@ -3118,3 +3118,8 @@ under section 4 on its own branch and a handoff line in section 10.
   cause not found. Output within main's own run-to-run move (lock 40). Test Houdini reopened on c7cc4a2b (pid 80216,
   port 8101). Left for v04_accepted: items 9 / 10 (P7). Trạng thái: ✅ sh025 speed #167 c7cc4a2b.
 - **2026-12-15, archived 156 (the user: "Archive 156").**
+- **2026-12-15, open tip on measured locks to 157 (the user: "Làm đi").** The user's idea: the last handle's width /
+  depth gathers the tip (0 = a point, larger = open). Today the card's own tip is ~0 wide, a handle's width only
+  multiplies it, and Clump is dropped over the last 10 % (`MEASURED_TIP_UNCLUMP`), so small clumps cross and look
+  tangled (hair_base_08). Wanted: last handle sets the tip directly, Clump holds to the end when open, untouched locks
+  byte-equal. Workaround now: Length x 0.85. Trạng thái: ◐ 157.
