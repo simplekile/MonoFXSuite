@@ -184,3 +184,84 @@ hint, the attribute line and the key list are cut and a horizontal scrollbar app
 - Item 2's width / depth within 2 % of the card and "outside its made mesh".
 - Item 7's S-ORDER cases in Houdini, item 8 on a Blender anim, item 10's Curl case, item 11's cache flow, item 14's
   fault runs in Houdini, Goat measured `width_mid_off`.
+
+## Re-check on main (dad6320b)
+
+Checker session 146, 2026-12-14 / 15, after #158-#165. Branch `claude/grooming-w8-recheck`, no code changed, no GUI.
+Sandbox `E:/01 Dev/sandbox/claude/grooming/tests/t222_w8_recheck/`, references as in section 1.
+
+**Verdict: `v04_accepted = False`.** `accept_v04.py` (no `--only`): 94 pass, 6 FAIL, 12 graded by hand, items 2 / 3
+moved to v0.3.x. `accept_v03.py`: 4 FAIL, 3 KNOWN. The gaps left are items 9 and 10
+(P7 bang zone, provisional), Modelled mesh frame time on sh025, and **one new regression, R1**.
+
+### R1 (new, High): the Length effect clamps centimetre values to 5 cm
+
+- `tools/fx/grooming/limits.py` gives `("length", "value")` the range 0-5, the range of the Length x multiplier
+  (#160). In modes Set, Add and Subtract the value is in **cm** (`effects_net.py:128`).
+- `effects.clean_params`: set 10 -> 5, add 8 -> 5, subtract 12 -> 5.
+- A stored value changes on load without a word: a groom with Length set 30 cm comes back as 5 cm.
+- Caught by `accept_v03`: `i3_option_length_set_10cm_cut` gives strands of 5.0 cm instead of 10 cm, and
+  `option_cases_vs_eq_base` differs from the base on that case. Both passed in section 1.
+- pytest does not catch it. The panel's Value slider (0-2) has the same multiplier span in every mode (read in
+  `effects_panel.py`, not tried in the GUI).
+
+### Findings of section 2
+
+| finding | on main | how checked |
+|---|---|---|
+| F1 one undo after Publish blocks later publishes | **Fixed** | hython: publish v001, one undo, publish v002 passes and takes v001's bone names; the same after reopening the scene as saved before the publish. A renamed lock in such a scene is refused with the "Use v002's bone names" line; `adopt_rig`, then v003 publishes. The button itself not clicked |
+| F2 number fields take any magnitude | **Fixed**, but see R1 | hython: density -20 stored 0, 999999 stored 10000 (that lock cooked 44,935 strands in 20 s), width x 1e9 stored 10, length x -5 stored 0 |
+| F3 Modelled mesh frame cost | **Improved, sh025 still over** | 1.66 s before. Full run: sh025 1.196 s, sh020 1.132 s. Timed again alone: sh025 1.245 s, sh020 0.979 s (limit 1.1). The plan records 0.80 / 0.86 s for the fix; I could not reproduce that on this PC, and did not find out why |
+| F4 grooming-check after Measure | **Fixed as far as agreed** | 4 of 49 fail, all expected (below); before: 10 |
+| F5 drawn lock on an older-rule split | **Fixed** | hython on `helen_edited`: 4 faces, 122 strands, "shares skin with", no other lock's strands change, delete restores owners and counts. `terr_first_draw_keeps_the_rule` passes |
+| F6 overview clips at docked width | **Fixed** (offscreen) | pytest `test_long_texts_never_widen_properties` |
+| L1 Side note after Rename bones | **Fixed** | pytest `test_grooming_p8_side.py` |
+| L2 Rename bones with nothing to rename | **Fixed** | hython: `rename_check` lists nothing to rename, `rename_bones` says the bones already match. The panel's warning not seen |
+| L3 Blender re-import loses painted weights | **Fixed** | `accept_hair_rig_import.py`: ALL PASS (needs `inputs/hair_rig_jointscaled.fbx` in its out folder) |
+| L4 result line cut | **Fixed** (offscreen) | pytest `test_grooming_result_line.py` |
+
+Check-script notes: all fixed. Rows with no step print `BY_HAND`, never `PASS`; `i12_other_locks` uses the
+nearest-run rule and passes; `i2_save_reopen` passes; items 2 / 3 are MOVED; `accept_v04.py` names
+`det_base_fe09afe3`. The nearest-run rule accepts 0.1 cm from a run without a sim, looser than byte equality; the
+worst accepted difference in this run was 0.0 cm (lock 17).
+
+### Runs
+
+| FAIL (`accept_v04`) | value | limit | |
+|---|---|---|---|
+| `i9_frame_step_every_frame_sh020` | 2.04 | 1.4 | expected (P7), same number as section 1 |
+| `i9_folds_sh020` | 1 | 0 | expected (P7), same |
+| `i10_follows_its_tube_sh020` | bangs | 0.1 cm | expected (P7), same |
+| `i10_follows_its_tube_sh025` | hair_back_03 f30, 0.35 cm | 0.1 cm | expected (item 10), same |
+| `i16_sh025_frame_cook_modelled` | 1.196 s | 1.1 s | F3 |
+| `i16_sh020_frame_cook_modelled` | 1.132 s | 1.1 s | F3; passes timed alone |
+
+The timing rerun (`--only i11,i16`) also read `i16_sh025_cards_input_equals_main` 0.000244 cm (1 ulp) once; it
+passed in the full run.
+
+| FAIL (`accept_v03`) | |
+|---|---|
+| `i5_base_groom_v02b_checks` | `uncovered` 0.1009, `density_off_worst` 11.9: known |
+| `i5_fault_length_0.88_for_0.8_fails` | known |
+| `i3_option_length_set_10cm_cut` | **new: R1** |
+| `option_cases_vs_eq_base` | **new: R1** |
+
+KNOWN: `i3_option_ramp_share_0_until_half`, `i6_shot_sh025_curl_kink` (as before), and
+`i4_recook_kink_move_below_tilt` 0.329 s (limit 0.3, recorded up to 0.55).
+
+grooming-check, fresh Helen, against v006:
+
+- Every lock measured (60 by edge loops, hair_bang_18 by samples): 4 of 49 fail. `lock_kink_p95_worst_deg` 64.0
+  (hair_base_08 64.0, 09 62.8), `lock_turned_worst` 0.217 (hair_base_08), `lock_edge_reach_low` 0.864
+  (hair_bang_13), `density_off_worst` 13 (hair_base_06 / 16 / 18). All on the expected list.
+- Not measured: 2 of 34 fail, `uncovered` 0.101 and `density_off_worst` 11.9: known.
+- Input 1 unwired gives byte-equal output 1. Converted against unconverted centrelines: median 0.97 cm, worst
+  7.37 cm, 55 of 61 over 0.2 cm (items 2 / 3, v0.3.x).
+- hython segfaults on exit after writing each QC report; it did so in earlier sessions' runs too.
+
+pytest `-k "groom or rig or hair"`: 2477 passed, 6 skipped. Contrast pairs: 9 passed.
+
+### Not checked
+
+GUI and real input (none this round), `accept_v03_api` / `_real` / `_gui`, the 12 `BY_HAND` rows, and what section 5
+lists.
