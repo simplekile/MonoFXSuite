@@ -3110,3 +3110,5 @@ under section 4 on its own branch and a handoff line in section 10.
   one per strand. pytest 3127 pass; byte-equal but lock 40, which main itself cooks two ways (0.004-0.008 cm).
   accept i11 / i16 still running. Trạng thái: ◐ 156.
 - **2026-12-15, archived 146 (the user: "Archive 146").** Its report stays on claude/grooming-w8-recheck (2bc0f6ef).
+- **2026-12-15, sh025 speed: the user said "Merge + reopen" before 156's PR was open.** The lead merges 156's PR once
+  accept i11 / i16 pass, then reopens the test Houdini; a fail goes back to the user. Trạng thái: ◐ 156, accept chạy.
