@@ -3205,5 +3205,6 @@ user's look in the GUI.
   Trạng thái: ◐ chờ anh trả lời ở 158 (sửa icon), rồi PR.
 - **2026-12-15, USD root prims in lower case (the user: "Geo cũng đổi thành geo, nên để groom đi").** MONO Grooming writes
   `/groom/<group>/<lock>` in the asset publish and the shot cache; this replaces `/Groom` in F2 / F3 above. What loads at
-  `/Groom` today (Helen) stays there. `/Geo` -> `/geo` is wanted too, as work of its own. Trạng thái: ◐ `/groom` 157;
-  ○ `/geo` chờ anh chốt phạm vi.
+  `/Groom` today (Helen) stays there. `/Geo` -> `/geo` is wanted too, as work of its own. The project with Helen is
+  finished (the user, 2026-12-15): new exports write `/geo`, old publishes stay as they are, the tools read both. Trạng thái:
+  ◐ 157: `/groom` in step 1, `/geo` as step 1b (its own PR), then step 2.
