@@ -3133,3 +3133,11 @@ under section 4 on its own branch and a handoff line in section 10.
 user's own edits: `work/helen_user_168.hiplc`, a copy of `work/backup/helen_fresh_bak3.hiplc` (groom and measured data the
 same before and after; only isolate / pick view state was reset). Trạng thái: ✅ 157 merged; the open tip waits for the
 user's look in the GUI.
+
+- **2026-12-15, Section (U) guide wrong at the last handle (the user, hair_bang_05, tip open 1.09).** Measured in the test
+  Houdini: the yellow ellipse is right at handles 2-4 (2.34-2.58 cm wide, hair 2.60-2.63) but at the last handle reads
+  1.46 cm, centre 0.62 cm off, where the hair's ends spread 2.88 cm (p1-99) and the made mesh at u 0.98 is 2.73.
+  Cause: `_guide_shapes` cuts the made mesh by the plane exactly at its end face, so `section_cut` gets only part of it;
+  hidden while tips were closed (#168 shows it). Also: the ellipse is the mesh, its depth about twice the hair's (0.72-0.83
+  against 0.32-0.45), and the pink ring with its width / depth grips is a fixed screen size, not the lock's. Trạng thái:
+  ○ chờ anh chọn (đề xuất: 157 sửa ellipse, đưa grip ra mép ellipse).
