@@ -182,18 +182,31 @@ class StagedCache:
         return self.folder.as_posix() if self.folder.is_dir() else ""
 
 
+# A lock's root may move this share of the scalp's size away from its place on the animated scalp before the anim's hair
+# and head are said to be apart. Measured (t229 drift.py, Helen, scalp 22 cm, the limit 5.5 cm): sh020 0.03 cm at most,
+# sh025 1.64 cm with the head moving 37 cm a frame, so no real motion comes near; it scales with the character.
+ROOT_OFF_SHARE = 0.25
+
+
+def far_text(cm: float) -> str:
+    return f"{cm / 100:,.0f} m" if cm >= 1000 else f"{cm / 100:.1f} m" if cm >= 100 else f"{cm:.0f} cm"
+
+
 @dataclass
 class FrameState:
     """What the groom does at one frame of a shot."""
     frame: int
     moving: frozenset = frozenset()     # ids of the locks that follow the anim
     scalp: str = ""                     # why the animated scalp does not carry the roots, "" when it does
+    off: dict[int, float] = field(default_factory=dict)     # {lock id: cm its root is away from the animated scalp}
 
 
 @dataclass
 class ShotCheck:
     """What a shot's groom has wrong before it is cached. `blocked`: why it cannot be cached at all."""
     blocked: str = ""
+    off: str = ""                                           # the anim's hair is not on its head
+    off_by: str = ""                                        # how far, "" when it is
     at_rest: list[str] = field(default_factory=list)        # lock names, the whole range
     scalp: str = ""                                         # no animated scalp on any frame
     bad_frames: dict[str, list[int]] = field(default_factory=dict)
@@ -204,7 +217,7 @@ class ShotCheck:
         return not self.lines()
 
     def lines(self) -> list[str]:
-        out = [self.blocked] if self.blocked else []
+        out = [x for x in (self.blocked, self.off) if x]
         if self.at_rest:
             n = len(self.at_rest)
             out.append(f"{n} lock{'s' if n > 1 else ''} at rest: " + ", ".join(self.at_rest))
@@ -225,6 +238,23 @@ def judge(states: Sequence[FrameState], locks: dict[int, str], anim_range: tuple
         out.blocked = "No lock follows the anim: the cache would be the groom at rest"
         return out
     out.at_rest = [locks[i] for i in sorted(set(locks) - ever, key=lambda i: locks[i])]
+    far: dict[int, float] = {}
+    inside = [s for s in states if not anim_range or anim_range[0] <= s.frame <= anim_range[1]]    # past it: said below
+    for s in inside:
+        for i, cm in s.off.items():
+            if i in locks:
+                far[i] = max(cm, far.get(i, 0.0))
+    if far:
+        out.off_by = far_text(max(far.values()))
+        when = [s.frame for s in inside if s.off]
+        on = "" if len(when) == len(inside) else f" on frame{'s' if len(when) > 1 else ''} {frames_text(when)}"
+        names = sorted(locks[i] for i in far)
+        if len(far) == len(ever):
+            who = "the anim's hair is"
+        else:
+            few = ", ".join(names[:3]) + (f" +{len(names) - 3}" if len(names) > 3 else "")
+            who = f"{few} {'is' if len(names) == 1 else 'are'}"
+        out.off = f"{who} {out.off_by} from the animated scalp{on}: check the anim publish"
     if all(s.scalp for s in states):
         out.scalp = states[0].scalp
     bad: dict[str, list[int]] = {}

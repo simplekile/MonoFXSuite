@@ -88,6 +88,8 @@ class Work:
         return {"path": node.path(), "root": s["anim_file"].root, "groom": s["groom"], "anim": s["anim"],
                 "hair": s["hair"], "edited": s["hair"] != s["groom"], "locks": 5}
 
+    off: dict = {}
+
     def bring_in(self, anim, groom="", set_timeline=True):
         self.calls.append(("bring_in", anim.instance, groom, set_timeline))
         if self.fail.get(anim.instance) == "build":
@@ -105,7 +107,9 @@ class Work:
         for i, f in enumerate(frames):
             if progress and not progress(i, len(frames), f"Checking frame {f}"):
                 raise self.Cancelled
-        return sf.ShotCheck(at_rest=list(self.rest.get(s["anim_file"].instance, [])))
+        name = s["anim_file"].instance
+        return sf.ShotCheck(at_rest=list(self.rest.get(name, [])), off=self.off.get(name, ""),
+                            off_by="655 m" if name in self.off else "")
 
     def cache_shot(self, node, first=None, last=None, progress=None, check=None):
         s = self.nodes[node.path()]
@@ -204,6 +208,20 @@ def test_every_character_with_a_groom_has_a_row_the_clone_its_own(page):
     assert page.view.shown["selected"] == ["char_A", "char_A_inst02", "char_D"]      # what needs work
     assert page.view.sel["primary"] == "Build and cache 3" and page.view.sel["frames"] == (1, 4)
     assert page.view.sel["only"] == "Build only"
+
+
+def test_hair_away_from_its_head_holds_the_row_even_when_it_was_seen_at_build(page, project):
+    line = "the anim's hair is 655 m from the animated scalp: check the anim publish"
+    page.work.off = {"char_A": line}
+    page.shot_select(["char_A"])
+    page.shot_run(only_build=True)
+    assert page.view.states()["char_A"] == "hair off head"
+    page.shot_run()
+    assert caches(project) == [] and page.view.states()["char_A"] == "have a look"
+    info = page.view.sel["inspector"]
+    assert ("Scalp", "655 m from the hair", "warn") in info["rows"] and line in info["notes"]
+    page.shot_run()         # the artist's own second click
+    assert caches(project) == ["v001/char_A"]
 
 
 def test_a_run_builds_and_caches_then_everything_is_up_to_date(page, project):
@@ -588,3 +606,25 @@ def test_nothing_is_cut_with_real_fonts():
                           "test_nothing_is_wider_than_the_panel"], capture_output=True, text=True,
                          env={**os.environ, "QT_QPA_FONTDIR": r"C:\Windows\Fonts"}, timeout=120)
     assert ran.returncode == 0 and "4 passed" in ran.stdout, ran.stdout[-2000:]
+
+
+def test_show_them_in_groom_selects_the_locks_at_rest_and_frames_them(page):
+    page.work.rest = {"char_A": ["hair_02"]}
+    page.shot_select(["char_A"])
+    page.shot_run(only_build=True)
+    told = []
+    page.adapter.frame_locks = lambda node, ids: told.append(("frame", node, ids))
+    page._run = lambda what, fn: fn()
+    page._current_path = lambda: ""
+    page._switch_to = lambda node, why="": setattr(page, "node", node)
+    page._select = lambda node: None
+    page.select_locks = lambda ids: told.append(("select", ids))
+    page.selection = ("locks", [2])
+    page.view.set_page = page.view.set_selection = page.view.set_message = lambda *a, **k: None
+    page.data = lambda: NS(locks=[NS(id=1, name="hair_01"), NS(id=2, name="hair_02")])
+    assert page.shot_open()
+    assert told == [("select", [2]), ("frame", page.node, [2])]
+    page.work.rest = {}
+    page.shot_run()
+    told.clear()
+    assert page.shot_open() and told == [("frame", page.node, None)]      # nothing to show: the whole groom

@@ -872,3 +872,15 @@ def test_a_groom_files_layout_decides_its_root():
     mixed = [*grouped, f"{new}/flat"]                       # one prim off the layout: not MONO Grooming's file
     assert [d for _s, d in groom_targets(mixed)] == [f"{old}/a", f"{old}/back_a", f"{old}/flat"]
     assert groom_targets([]) == []
+
+
+from tools.fx.anim_loader import logic  # noqa: E402
+
+
+def test_hair_unbound_only_when_no_hair_is_reached():
+    hair = ["/groom/hair_back/hair_back_01", "/groom/hair_bang/hair_bang_01"]
+    assert logic.hair_unbound(hair, ["/Groom/hair_back", "/Geo"])           # the old layout
+    assert logic.hair_unbound(hair, ["/groom/hair_ba"])                     # a name that only starts the same
+    for bound in (["/groom/hair_back"], ["/groom"], ["/groom/hair_bang/hair_bang_01"], None):
+        assert not logic.hair_unbound(hair, bound)
+    assert not logic.hair_unbound([], [])

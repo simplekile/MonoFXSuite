@@ -139,6 +139,20 @@ def test_judge_refuses_a_groom_that_stands_still():
     assert sf.judge([], LOCKS, None).blocked and sf.judge(_states((1, {1}, "")), {}, None).blocked
 
 
+def test_judge_names_hair_away_from_its_head():
+    def at(frame, off):
+        return sf.FrameState(frame, frozenset({1, 2, 3}), "", off)
+    got = sf.judge([at(1, {1: 65430.0, 2: 65500.0, 3: 65410.0}), at(2, {1: 65430.0, 2: 1.0e3, 3: 900.0})], LOCKS, None)
+    assert got.off == "the anim's hair is 655 m from the animated scalp: check the anim publish"
+    assert got.off_by == "655 m" and not got.clean and got.lines()[0] == got.off and not got.blocked
+    one = sf.judge([at(1, {}), at(2, {2: 12.3}), at(3, {})], LOCKS, None)
+    assert one.off == f"{LOCKS[2]} is 12 cm from the animated scalp on frame 2: check the anim publish"
+    assert sf.judge([at(1, {}), at(2, {})], LOCKS, None).clean
+    past = sf.judge([at(1, {}), at(2, {1: 80.0})], LOCKS, (1, 1))       # the rig and the head may hold differently there
+    assert not past.off and "outside the anim" in past.lines()[0]
+    assert [sf.far_text(x) for x in (12.3, 250, 65432)] == ["12 cm", "2.5 m", "654 m"]
+
+
 def test_frames_text():
     assert sf.frames_text([7, 5, 6, 12, 12]) == "5-7, 12" and sf.frames_text([]) == ""
 

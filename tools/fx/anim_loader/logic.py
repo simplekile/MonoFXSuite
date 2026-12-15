@@ -796,6 +796,13 @@ def groom_targets(curves: list[str]) -> list[tuple[str, str]]:
     return out
 
 
+def hair_unbound(hair: list[str], bound: list[str] | None) -> bool:
+    """True when no hair prim, nor a prim above one, is among those the lookdev binds (None: not known)."""
+    if not hair or bound is None:
+        return False
+    return not any(h == b or h.startswith(b.rstrip("/") + "/") for b in bound for h in hair)
+
+
 def shot_menu(project_root: str, current: str) -> list[tuple[str, str]]:
     """(token, label) per shot of the project; a shot without an anim publish says so. The current shot stays in
     the menu even when the project does not have it."""

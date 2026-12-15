@@ -182,6 +182,8 @@ _CACHE_WORDS = {"": ("up to date", OK), "none": ("not cached", NEW), "hand": ("c
 
 def found_word(lines: Sequence[str]) -> str:
     """What a check found, short enough for the State column: its first line's (the inspector has them all)."""
+    if "from the animated scalp" in lines[0]:
+        return "hair off head"
     rest = re.match(r"(\d+) locks? at rest", lines[0])
     if rest:
         return f"{rest.group(1)} at rest"
@@ -331,7 +333,8 @@ def inspector(row: Row) -> dict:
     elif row.node and not check.blocked:
         follow = row.locks - len(check.at_rest)
         rows.append(("Locks", f"{follow} of {row.locks} follow the anim", WARN if check.at_rest else PLAIN))
-        rows.append(("Scalp", "not followed" if check.scalp else "found", WARN if check.scalp else OK))
+        rows.append(("Scalp", f"{check.off_by} from the hair" if check.off else "not followed" if check.scalp else
+                     "found", WARN if check.off or check.scalp else OK))
     if row.node and row.edited:
         rows.append(("Hair", "changed in this scene", PLAIN))
     rows.append(("Cache", row.cache or "none", PLAIN))
@@ -593,6 +596,9 @@ class ShotPageMixin:
             self.view.set_selection(self.selection)
             self.view.set_message(f"{row.name}: the {len(ids)} locks at rest are selected" if len(ids) > 1 else
                                   f"{row.name}: the lock at rest is selected")
+        show = getattr(self.adapter, "frame_locks", None)
+        if show is not None:        # a character stands where its shot put it, often far from the last view
+            self._run("Frame", lambda: show(self.node, ids or None) or True)
         return True
 
     def shot_check(self) -> None:
@@ -664,6 +670,8 @@ class ShotPageMixin:
         a, b = self._shot_frames or (row.times[1:] if row.times else (None, None))
         frames, making = count(row, self._shot_frames), what != "check" and (not row.node or bool(behind(row)))
         known = set(row.check.lines()) if row.check else set()      # told before: in the list and the inspector
+        if row.check and row.check.off:
+            known.discard(row.check.off)        # hair away from its head always asks, even when the list said so
         known |= set(mem["held"].get(name, ()))
         tell(0.0, f"{'Updating' if row.node else 'Building'} {name}" if making else f"Checking {name}", None, frames)
         if making:

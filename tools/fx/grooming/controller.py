@@ -1817,6 +1817,10 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         locks hidden publishes."""
         if self.node is None:
             return None
+        refusal = getattr(self.adapter, "publish_refusal", lambda _n: "")(self.node)
+        if refusal:     # a shot's node: said before the review strip can change anything
+            self.view.set_message(f"Not published: {refusal}", error=True)
+            return None
         data = self.data()
         # t199 OL20: the loading line is armed at the click: the checks before the export take 0.3-0.6 s
         busy = getattr(self.view, "set_busy", None)

@@ -24,7 +24,7 @@ from apps.houdini import grooming_store
 from tools.fx.anim_loader import logic as loader_logic
 from tools.fx.grooming import config, model, modelled, shot_files
 
-USER_DATA = "monofx_groom_shot"             # on the MONO Grooming node `bring_in` made: what it was built from
+USER_DATA = ga.SHOT_USER_DATA               # on the MONO Grooming node `bring_in` made: what it was built from
 PARM_CACHE_PATH = "cache_path"              # hidden, read by CACHE_USD
 NODE_CACHE_USD = "CACHE_USD"
 SCALP_FILE, HAIR_FILE, REGIONS_FILE = "rest_scalp.bgeo", "rest_hair.bgeo", "regions.bgeo"
@@ -377,6 +377,8 @@ def bring_in(anim: shot_files.ShotAnim, groom_version: str = "", set_timeline: b
                 hou.playbar.setFrameRange(first, last)
                 hou.playbar.setPlaybackRange(first, last)
                 notes.append(f"timeline {first}-{last} at {fps:g} fps")
+            if not first <= hou.frame() <= last:
+                hou.setFrame(first)
     msg = f"{anim.instance}: groom {version} on {anim.shot} anim {anim.version}"
     return ShotResult(True, ". ".join([msg, *notes]), node, notes)
 
@@ -419,7 +421,81 @@ def anim_of(node) -> shot_files.ShotAnim | None:
     return None
 
 
-def _frame_state(node, frame: int, grows: set[int]) -> shot_files.FrameState:
+class _Roots:
+    """How far the anim's hair is from its head: each lock's root at rest is tied to the nearest point of the rest
+    scalp, and `off` gives the locks whose distance to that same point grew past the limit. The anim's hair and head
+    are read apart, so a wrong transform on one of them shows (a rig published at (82, -31, -327) under a head at
+    (82, 31, 327) cached in silence)."""
+
+    def __init__(self, node):
+        np = _np()
+        from apps.houdini import grooming_shot
+        self.node, self.unit = node, float(node.evalParm("unit_cm"))
+        self.scalp = _floats(ga._cooked(node, "IN_SCALP"))
+        self.limit = shot_files.ROOT_OFF_SHARE * float(np.ptp(self.scalp, axis=0).max()) if len(self.scalp) else 0.0
+        self.tube = self._tie(self._firsts(ga._cooked(node, grooming_shot.NODE_REST_FRAMES))) if node.node(
+            grooming_shot.NODE_REST_FRAMES) else {}
+        self._mesh = None
+
+    @staticmethod
+    def _firsts(geo) -> dict:
+        """{lock id: the first point of its line}."""
+        if geo.findPrimAttrib("lock_id") is None:
+            return {}
+        P, at, out = _floats(geo), 0, {}
+        for prim, lid in zip(geo.iterPrims(), geo.primIntAttribValues("lock_id")):
+            out[int(lid)] = P[at]
+            at += prim.numVertices()
+        return out
+
+    def _tie(self, places: dict) -> dict:
+        """{lock id: (its scalp point, the distance at rest)}."""
+        np = _np()
+        out = {}
+        for lid, p in places.items():
+            d = np.linalg.norm(self.scalp - p, axis=1)
+            out[lid] = int(d.argmin()), float(d.min())
+        return out
+
+    def mesh(self) -> tuple[dict, dict]:
+        """The modelled hair mesh: ({lock id: its piece's point nearest the lock's root}, `_tie` of those points)."""
+        if self._mesh is None:
+            np = _np()
+            rest, spines = ga._cooked(self.node, "mesh_pu"), ga._cooked(self.node, "SPINES")
+            at, places = {}, {}
+            pa = "mesh_piece" if spines.findPrimAttrib("mesh_piece") is not None else "piece"
+            if rest.findPointAttrib("piece") is not None and spines.findPrimAttrib(pa) is not None:
+                P, piece = _floats(rest), np.asarray(rest.pointIntAttribValues("piece"))
+                roots = self._firsts(spines)
+                for lid, pc in zip(spines.primIntAttribValues("lock_id"), spines.primIntAttribValues(pa)):
+                    own = np.flatnonzero(piece == pc) if pc >= 0 else ()
+                    if len(own):
+                        at[lid] = int(own[np.linalg.norm(P[own] - roots[lid], axis=1).argmin()])
+                        places[lid] = P[at[lid]]
+            self._mesh = at, self._tie(places)
+        return self._mesh
+
+    def off(self, tubes=None, mesh=None, ids=()) -> dict:
+        """{lock id: cm} at the current frame. `tubes`: the rig's lines; `mesh`: the animated hair mesh's geometry, read
+        for the locks `ids`."""
+        np = _np()
+        S = _floats(ga._cooked(self.node, ga.NODE_ANIM_SCALP))
+        if not self.limit or len(S) != len(self.scalp):
+            return {}
+        found = [(i, p, self.tube.get(i)) for i, p in self._firsts(tubes).items()] if tubes is not None else []
+        if mesh is not None and ids:
+            at, tied = self.mesh()
+            P = _floats(mesh)
+            found += [(i, P[at[i]], tied[i]) for i in ids if i in at and at[i] < len(P)]
+        out = {}
+        for i, p, tie in found:
+            more = float(np.linalg.norm(p - S[tie[0]])) - tie[1] if tie else 0.0
+            if more > self.limit:
+                out[i] = more * self.unit
+        return out
+
+
+def _frame_state(node, frame: int, grows: set[int], roots: _Roots) -> shot_files.FrameState:
     """What the groom does at the current frame: only the follow's own nodes cook, no hair."""
     wired = len(node.inputs()) > 3 and node.inputs()[3] is not None
     scalp = ""
@@ -431,6 +507,7 @@ def _frame_state(node, frame: int, grows: set[int]) -> shot_files.FrameState:
             scalp = (f"Animated scalp: {s['bad_points']} points not finite" if s["bad_points"] else
                      f"Animated scalp: {s['anim_points']} points, the rest scalp has {s['rest_points']}")
     moving: set[int] = set()
+    off: dict = {}
     anim_wired = len(node.inputs()) > 2 and node.inputs()[2] is not None
     if anim_wired and ga._cooked(node, "RIG_TOPO").attribValue("rig_input"):
         from apps.houdini import grooming_shot
@@ -440,16 +517,20 @@ def _frame_state(node, frame: int, grows: set[int]) -> shot_files.FrameState:
         if geo.findPrimAttrib("lock_id") is not None:
             moving.update(geo.primIntAttribValues("lock_id"))
         cards = node.node(grooming_shot.NODE_ANIM_CARDS)
-        if cards is not None:
-            moving.update(i for i, (code, _why) in grooming_shot._card_status(cards.geometry()).items()
-                          if code == modelled.FOLLOWS)
+        on_card = [i for i, (code, _why) in grooming_shot._card_status(cards.geometry()).items()
+                   if code == modelled.FOLLOWS] if cards is not None else []
+        moving.update(on_card)
+        if not scalp:
+            off = roots.off(geo, cards.geometry() if on_card else None, on_card)
     elif anim_wired:
         geo = ga._cooked(node, "ANIM_HAIR")     # the modelled hair mesh animated: all its locks or none
         if geo.findGlobalAttrib("deform_ok") is not None and geo.attribValue("deform_ok"):
             moving.update(grows - set(ga.drawn_ids(node)))
+            if not scalp:
+                off = roots.off(None, geo, moving)
         if not scalp:
             moving.update(ga.drawn_ids(node))
-    return shot_files.FrameState(frame, frozenset(moving & grows), scalp)
+    return shot_files.FrameState(frame, frozenset(moving & grows), scalp, off)
 
 
 def _range(anim, first, last) -> tuple[float, int, int]:
@@ -474,10 +555,11 @@ def check_shot(node, first: int | None = None, last: int | None = None,
     here, states = hou.frame(), []
     try:
         with _cooking():
+            roots = _Roots(node)
             for f in range(a, b + 1):
                 _step(progress, f - a, b - a + 1, f"Checking frame {f}")
                 hou.setFrame(f)
-                states.append(_frame_state(node, f, set(locks)))
+                states.append(_frame_state(node, f, set(locks), roots))
     finally:
         hou.setFrame(here)
     times = shot_files.timeline(anim)

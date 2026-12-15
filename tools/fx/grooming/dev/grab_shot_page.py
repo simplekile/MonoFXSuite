@@ -108,6 +108,11 @@ def main(out: Path) -> int:
             c.shot_refresh(fresh=True)
             page.primary.click()
             shot("4_failed_and_held")
+            work.fail.clear()
+            work.off = {"char_Robot": "the anim's hair is 658 m from the animated scalp: check the anim publish"}
+            c.shot_select(["char_Robot"], "char_Robot")
+            page.primary.click()
+            shot("6_hair_off_head")
             work.file = f"{root.as_posix()}/01_assets/_characters/char_Helen/04_grooming/x.hip"
             c.shot_refresh(fresh=True)
             ui.shot_message("")

@@ -83,6 +83,7 @@ published = curves(version_dir + "/char_Helen_grooming_publish.usd")
 # ---- 2. into the shot ----
 hou.hipFile.clear(suppress_save_prompt=True)
 hou.setFps(30)
+hou.setFrame(1)             # outside the anim (3-9)
 who = shot_files.shot_instances(PROJ, "sh025")
 C.add("the shot's characters are found, the clone apart", [a.instance for a in who] == ["char_Helen",
                                                                                      "char_Helen_inst02"], who)
@@ -96,6 +97,7 @@ shot = got.node
 C.add("every input is wired", all(i is not None for i in shot.inputs()[:4]), [i and i.name() for i in shot.inputs()])
 C.add("the timeline is the anim's", hou.fps() == 24 and tuple(hou.playbar.frameRange()) == (3, 9), hou.fps(),
       tuple(hou.playbar.frameRange()))
+C.add("the playhead is inside the anim", hou.frame() == 3, hou.frame())
 paths = {i: p for i, p in ga.usd_paths.prims_of(ga.read_data(shot)).locks.items()}
 rest = {ga.usd_paths.ROOT + "/" + paths[i]: P for i, P in hair(shot, "GROOM_REST").items()}
 worst = {k: float(np.linalg.norm(rest[k] - published[k], axis=1).max()) if k in published and rest[k].shape ==
@@ -113,6 +115,17 @@ H = np.array(UsdGeom.Mesh(prim).GetPointsAttr().Get(6), float) @ M[:3, :3] + M[3
 S = np.frombuffer(shot.inputs()[3].geometry().pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3)
 at = np.array(shot.inputs()[3].geometry().pointIntAttribValues("src_pt"))
 C.add("the animated scalp is the head's own points", np.abs(H[at] - S).max() < 1e-4, prim.GetPath(), len(S))
+
+# F frames the hair where the shot puts it, and the hair is on its head
+g = ga._cooked(shot, "GROOM")
+P = np.frombuffer(g.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3).astype(float)
+box = ga.locks_box(shot, None)
+centre = (P.min(0) + P.max(0)) / 2
+C.add("the locks' box is where the shot's hair is", np.linalg.norm(np.array(box.center()) - centre) * U < 5,
+      f"{np.linalg.norm(np.array(box.center()) - centre) * U:.2f} cm between the centres", 5)
+starts = np.r_[0, np.cumsum([p.numVertices() for p in g.prims()])[:-1]][::40]
+away = max(float(np.linalg.norm(S - P[i], axis=1).min()) for i in starts) * U
+C.add("the shot's roots are on the animated head", away < 3, f"{away:.2f} cm to the nearest scalp point", 3)
 
 # the clone
 two = work.bring_in(who[1])
@@ -147,6 +160,34 @@ still = work.check_shot(shot, 3, 4)
 C.add("a groom that follows nothing is refused", bool(still.blocked) and not work.cache_shot(shot, 3, 4).ok,
       still.blocked)
 shot.setInput(2, tube_in)
+# the hair rig under another transform than the head: named, whichever way the anim's hair comes in
+moved = shot.parent().createNode("attribwrangle", "elsewhere")
+moved.setInput(0, tube_in)
+shot.setInput(2, moved)
+told = {}
+for what, code in (("mirrored", "v@P *= {1, -1, -1};"), ("10 cm up", f"v@P.y += {10 / U};"),
+                   ("off on frame 4", "if (@Frame == 4) v@P.x += 1;")):
+    moved.parm("snippet").set(code)
+    told[what] = work.check_shot(shot, 3, 5).off
+C.add("hair away from its head is named", "658 m" in told["mirrored"] and "10 cm" in told["10 cm up"] and
+      "on frame 4" in told["off on frame 4"], told)
+C.add("the clone's hair is on its own head", not work.check_shot(two.node, 3, 4).off)
+anim_hair = shot.parent().node("anim_hair")
+tubes_only = anim_hair.evalParm("primpattern")
+names_of = set(hou.Geometry(shot.inputs()[1].geometry()).primStringAttribValues("name"))
+cards = [str(p.GetPath()) for p in rig.Traverse() if p.IsA(UsdGeom.Mesh) and
+         p.GetName() in names_of and not UsdGeom.PrimvarsAPI(p).HasPrimvar("groom_id")]
+anim_hair.parm("primpattern").set(" ".join(cards))
+by_mesh = {}
+for what, code in (("as published", ""), ("a metre away", "v@P.x += 1;")):
+    moved.parm("snippet").set(code)
+    got = work.check_shot(shot, 3, 4)
+    by_mesh[what] = (got.off, got.blocked, len(got.at_rest))
+C.add("the modelled hair mesh is measured too", not by_mesh["as published"][0] and "m from" in by_mesh["a metre away"][0],
+      by_mesh, f"{len(cards)} card meshes")
+anim_hair.parm("primpattern").set(tubes_only)
+shot.setInput(2, tube_in)
+moved.destroy()
 nan = shot.parent().createNode("attribwrangle", "broken")
 nan.setInput(0, scalp)
 nan.parm("snippet").set("if (@Frame == 4 && @ptnum == 7) @P.x = 1e30 * 1e30;")
@@ -156,6 +197,15 @@ C.add("a frame with a broken scalp is named", any(x.startswith("Frame 4:") for x
 shot.setInput(3, scalp)
 nan.destroy()
 C.add("the checks write nothing", not os.path.exists(fx), listing(fx))
+
+# a shot's node never publishes, not even from the asset's own folder
+here = hou.hipFile.path()
+hou.hipFile.setName(WORK + "/char_Helen_grooming_v002.hiplc")
+before = listing(ASSET + "/04_grooming/publish")
+no = ga.publish(shot)
+C.add("a shot's node does not publish the asset", not no.ok and "sh025" in no.message and
+      before == listing(ASSET + "/04_grooming/publish"), no.message)
+hou.hipFile.setName(here)
 
 # ---- 4. cache ----
 hou.setFrame(5)
@@ -243,6 +293,17 @@ C.add("the loaded hair is output 1 at a whole frame", max(apart(d6, live6), apar
 half = {k: (live6[k] + live7[k]) / 2 for k in live6}
 C.add("between two frames it is between them (motion blur)", apart(d65, half) < 1e-2 and apart(d65, live6) > 0.005,
       f"{apart(d65, half):.6f} cm from the middle")
+told = {"bound on /Groom": one.evalParm("mx_status")}     # the fixture's lookdev is of the old layout
+look = Path(al.read_state(one).project_root) / "01_assets/_characters/char_Helen/05_lookdev/publish"
+new_look = look / "v002"
+new_look.mkdir()
+(new_look / "char_Helen_lookdev_publish.usda").write_text(next(look.glob("v001/*.usda")).read_text().replace(
+    'over "Groom"', 'over "groom"'))
+one.parm(al.config.P_VERSION["lookdev"]).set("v002")
+al.refresh(one)
+told["bound on /groom"] = one.evalParm("mx_status")
+C.add("a lookdev that binds no hair is said on the node", "no hair a material" not in told["bound on /groom"] and
+      "no hair a material" in told["bound on /Groom"], told)
 asset_side = set(published)
 C.add("lookdev's prims are the shot's", set(d6) == asset_side, len(asset_side))
 C.write(done=True)
