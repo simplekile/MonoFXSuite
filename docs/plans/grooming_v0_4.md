@@ -3238,4 +3238,11 @@ user's look in the GUI.
   note done (sandbox `t231_empty_stack`), the user picks: A what comes from above is read only, "Make own" or "Edit in All locks"
   (157's and the lead's pick); B edited in place with a warning; C folded into one line. Strand width per lock: the user's
   yes or no. Measured by 157: a migrated Helen can be byte equal (6,483,117 points); without Clump 0.2 the strands line up in rows
-  close up. `qc_metrics.py` crashes (segfault) on the new Helen, with and without Clump: cause unknown, to find before the build.
+  close up. The user then asked for
+  Cinema 4D's / Substance Painter's way, and where an effect is taken from: mockup D (157's and the lead's pick now): an effect lies
+  on the row it acts on and only there; a shelf of the six effects over the tree (click or drag) and a + on the row; drag moves,
+  Ctrl + drag copies; a copy of the same kind replaces the one above on those locks. The lead's change to D: an effect added with
+  + or the shelf over one of the same kind from above replaces it too (one rule), "Add on top instead" runs both.
+  `qc_metrics.py`'s crash is found and fixed (0e37188b, branch `claude/groom-empty-stack`): a slow loop cut by the timeout, and an
+  exit that crashed after a whole report. It now shows a new Helen failing 8 checks with Clump 0.2 too (e.g. hair_base_06 112 strands,
+  8 expected): hair or check at fault, not known yet.
