@@ -2409,10 +2409,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Section guide (t164, 2026-12-09, the user via 077: "I don't need the numbers. What I want is that the shape of
     W x D and T reflects the handle's actual size and angle"): at each picked handle in Edit an ellipse of the
     section's real width x depth at its real angle, width axis solid in the picked colour, depth axis dashed neutral,
-    no text (`_draw_guides`, drawable `section_guide`). The size and angle are the MADE MESH's own cut at the handle's
-    plane (`points_view.section_cut`: the connected piece nearest the handle; `section_shape`: its principal axis when
-    clearly flat, else the tilted axis), so a measured record, width_mult, the handle's factor, twist and tilt are all
-    in it as the cook has them. A grip drag's factor and a tilt drag size / turn it live; the cut is read again only
+    no text (`_draw_guides`, drawable `section_guide`). The size and angle are the MADE MESH's own ring at the handle
+    (t226 below; `section_shape`: its principal axis when clearly flat, else the tilted axis), so a measured record, width_mult, the handle's factor, twist and tilt are all
+    in it as the cook has them. A grip drag's factor and a tilt drag size / turn it live; the ring is read again only
     after the made mesh cooks with no drag running. Helen, GUI: first draw 138 ms (the made mesh read once), a tick
     3.1-3.5 ms with 6 handles. Against the hair at that plane (p1-99 of the strands' cut), hair_back_11 measured /
     hair_back_05 not: width +14 to +18 % / +11 to +22 %, depth +14 to +17 % / +32 to +103 % (the guide is the card;
@@ -3985,3 +3984,28 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     .568/.025, .458/.020, 28.94; 1 .893/.032, .874/.026, .919/.020, 28.91. An edit recooks that lock only (~0.15 s).
   - Checks: `tests/test_grooming_tip_open.py`; hython in the sandbox's `py/`: `check.py` (numbers against main),
     `keep.py` (undo, reopen, Measure again, Detect, paste), `shots.py` + `draw.py` (pictures). Not in the GUI yet.
+- Section guide at the ends, grips on the ellipse (t226, 2026-12-15, the user: "Fix both"; sandbox
+  `tests/t226_section_guide/`, `report/end_section.png`):
+  - The guide was wrong at the last AND the first handle: t164 cut the made mesh with the handle's plane, which at an end
+    lies on the cap (a triangle in the plane gives no cut) and which an open tip's ring leans through (its axes are the
+    blurred `tip_a` / `tip_b`: 0.54 cm out of the plane on hair_bang_05 at 1.09), so the cut held part of the section.
+    Now `points_view.section_rings` takes the ring itself: the made mesh's points are its rings, one a spine point, in the
+    order VEX_DRAWN_CARDS adds them (ring by ring: keep that). `section_cut` is gone.
+  - Last handle, width in cm, before / now / strand ends p1-99: hair_bang_05 at 0.25 .37 / .65 / .83, 0.5 .71 / 1.29 /
+    1.43, 1 1.36 / 2.58 / 2.66, 1.09 1.46 / 2.81 / 2.88, 2 2.45 / 5.16 / 5.10; closed .01. hair_base_08 at 1 2.98 / 3.62 /
+    3.12, closed .07. First handle: hair_base_08 .58 / 1.03, a drawn copy .47 / .97. Between the ends within 3 % of before.
+  - The section's "width" is the axis nearest the width axis (within 45 deg), not the longer one: a tip opened in depth
+    only had the two swapped, and its width grips would have sat on the depth.
+  - The width / depth grips stand at the ends of the ellipse's own axes (`grip_places` on `section_guide`'s centre /
+    axes / half: its angle, its offset, a drag's size and tilt), at least GRIP_OUT (1.4) rings from the handle and from
+    the ellipse's centre: a small section's or closed tip's stand where they all did before. The tilt ring keeps its
+    fixed size. A grip past the viewport's edge slides in along its axis to GRIP_EDGE_PX (14) from it while the centre is
+    in view. A drag is measured from the ellipse's centre (`_section_centre`), so a press reads x 1 wherever the grip is.
+  - Live sizes are the release's (`_live_shape`): a multiplier; a tip's new share by `tip_size` (the size it has + the
+    share added x the lock before the tip, so a closed tip opens too; the old factor was over 0.02: 0.16 cm for 1.29); a
+    tip picked with other handles stays; Minimum depth
+    raises the depth (`lock_handles`' `depth_min`). Width within 3 %, depth within 10 % of the written one. Known: opening a closed tip draws the angle the
+    closed one has until the release (hair_base_08 turns 15 deg then), and narrowing keeps a depth Minimum depth had raised.
+  - A drag tick, hython, 1 / 5 handles: guide 0.6 / 2.8 ms, grips 0.2 / 0.4 ms (main the same): `_section_guides` is
+    kept until its key changes, a tick asks for it three times. Checks: `tests/test_grooming_section_guide.py`; sandbox
+    `py/guide.py` (every handle against mesh and hair), `live.py` (live against written, grips, cost). Not in the GUI.

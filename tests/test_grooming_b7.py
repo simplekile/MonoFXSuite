@@ -288,12 +288,7 @@ def test_picked_section_says_mixed_or_the_value():
     assert spine.picked_section(data, [(2, 0)], {2: 3}, "thick")["text"] == "×1"
 
 
-def test_grips_sit_on_the_tilted_ring_and_a_drag_reads_as_a_factor():
-    g = pv.grip_points([0, 0, 0], [0, 1, 0], [1, 0, 0], 2.0)
-    assert np.allclose(g[("width", 1)], [2, 0, 0]) and np.allclose(g[("width", -1)], [-2, 0, 0])
-    assert np.allclose(np.abs(g[("thick", 1)]), [0, 0, 2])
-    g = pv.grip_points([0, 0, 0], [0, 1, 0], [1, 0, 0], 2.0, tilt=math.radians(90), width_x=1.5)
-    assert np.allclose(np.linalg.norm(g[("width", 1)]), 3.0) and np.allclose(g[("width", 1)][0], 0.0, atol=1e-9)
+def test_a_grip_drag_reads_as_a_factor():
     assert math.isclose(pv.section_factor((0, 0), (10, 0), (15, 0)), 1.5)
     assert math.isclose(pv.section_factor((0, 0), (10, 0), (12.4, 0), ctrl=True), 1.2)
     assert pv.section_factor((0, 0), (10, 0), (0, 0)) == 0.05                 # never 0
