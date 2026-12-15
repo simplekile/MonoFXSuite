@@ -49,6 +49,7 @@ class Row:
     weight: int = 0  # bytes of the files its lookdev pulls (textures), 0 when unknown
     layer: str = ""  # a Sublayer / Reference reading a publish: what it reads ("lookdev v001 of prop_Cliff01")
     baked: bool = False  # a loader baked to plain nodes (no MonoFX inside); Upgrade restores it
+    notes: dict[str, str] = field(default_factory=dict)  # part -> why its file is not there, for the inspector
     convertible: bool = True  # a layer row: Upgrade can make a MonoFX Loader of it (a UV model or a lookdev)
 
     @property
@@ -149,7 +150,8 @@ class Controller:
                             self._status.get(info.path, {}), info.legacy,
                             (self._thumbs or {}).get(info.path, ""), {"anim": logic.main_version(st), **st.versions},
                             self._subd_summary(info.path), asset_source,
-                            self._extras.get("weight", {}).get(info.path, 0)))
+                            self._extras.get("weight", {}).get(info.path, 0),
+                            notes=self._extras.get("notes", {}).get(info.path, {})))
         return sorted(rows, key=lambda r: (r.legacy, r.kind == "layer", r.asset_source, r.shot, r.kind == "cam",
                                            r.instance.lower()))
 
@@ -509,7 +511,7 @@ class Controller:
         if not d:
             return None
         n = sum(1 for c in d["plan"].values() if c.scheme != SUBD_NONE)
-        return (n, subd_polygons(d["faces"], d["plan"])) if n else None
+        return (n, subd_polygons(d["faces"], d["plan"], skip=d.get("tubes", ()))) if n else None
 
     def refresh_detail(self, path: str) -> None:
         """One loader's inspector data again, after a change that moves no version (a show toggle): its settings read

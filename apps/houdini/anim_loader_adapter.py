@@ -215,6 +215,9 @@ def refresh(node) -> Resolved:
     layers = [x for x in layers if x] + [""] * len(config.P_LAYERS)
     for name, value in zip(config.P_LAYERS, layers):
         _set(node, name, value)
+    unpicked = logic.groom_unpicked(state)
+    if unpicked:
+        notes.append(unpicked[1])
     step, short = logic.next_step(state)
     if complete and "model" in short:  # the lookdev is the asset: no model file to pick
         step, short = "", ""
@@ -230,7 +233,8 @@ def refresh(node) -> Resolved:
             if complete:  # the lookdev is the asset: the UV publish is not loaded, its state does not matter
                 st.pop("model", None)
                 notes.insert(0, "Model: the lookdev publish (it holds the geometry)")
-        _set(node, config.P_STATUS, " · ".join(logic.status_problems(st, versions) + notes))
+        told = {k: v for k, v in st.items() if not (unpicked and k == "groom")}  # the note says it, with the version
+        _set(node, config.P_STATUS, " · ".join(logic.status_problems(told, versions) + notes))
         _show_comment(node, logic.status_comment(st))
     _MENUS.clear()  # the menus read the disk again
     return r
@@ -1541,8 +1545,10 @@ def bake_loaders(paths: list[str]) -> tuple[list[str], list[str]]:
                 curves = {c: karma_curve_values(logic.curve_overrides(c, rules)) for c in node_curve_plan(node)}
                 subd.parm("python").set(BAKED_SUBD_CODE % (repr(data), repr({c: v for c, v in curves.items() if v})))
             show = by_name.get("show_rules")
-            if show is not None:
-                show.parm("python").set(BAKED_SHOW_CODE % repr(logic.parse_show_rules(_s(node, config.P_SHOW_RULES))))
+            if show is not None:  # the hair rig's tubes hidden as data, then the shot's rules, which may show them
+                rules = [{"pattern": p, "vis": "invisible"} for p in node_rig_hides(node)]
+                rules += logic.parse_show_rules(_s(node, config.P_SHOW_RULES))
+                show.parm("python").set(BAKED_SHOW_CODE % repr(rules))
             sub.setUserData(BAKED_USER_DATA, json.dumps({"type": node.type().name()}))
             sub.setComment("baked MonoFX Loader: no MonoFX needed; Upgrade in the manager restores the loader")
             name = node.name()
@@ -1666,7 +1672,7 @@ class HoudiniBackend:
             plan, faces = plan_for(geo, look, i.subd_rules)
             groom = _groom_file(st)
             curves = groom_curve_counts(groom)
-            out[i.path] = {"plan": plan, "faces": faces, "curves": curves,
+            out[i.path] = {"plan": plan, "faces": faces, "curves": curves, "tubes": set(rig_tubes(geo)[0]),
                            "curve_plan": curve_plan_for(groom, look, getattr(i, "curve_rules", "")),
                            "shown": shown_for(list(plan), list(curves), geo, look, getattr(i, "show", None))}
         return out
@@ -1945,7 +1951,7 @@ class HoudiniBackend:
     @staticmethod
     def extras(infos, target_root, target_shot):
         """Worker thread: what is new per behind part (with mesh changes), texture weight, shot gaps."""
-        news, weight = {}, {}
+        news, weight, notes = {}, {}, {}
         for i in infos:
             st = i.state
             if st is None:
@@ -1964,13 +1970,16 @@ class HoudiniBackend:
                 items.append(w)
             if items:
                 news[i.path] = items
+            unpicked = logic.groom_unpicked(st)
+            if unpicked:
+                notes[i.path] = {"groom": unpicked[1]}
             r = logic.resolve(st)
             if r.lookdev and st.enabled.get("lookdev"):
                 weight[i.path] = texture_bytes(r.lookdev)
         have = {i.state.anim_file for i in infos if i.state is not None and i.state.shot == target_shot
                 and not logic.is_asset(i.state)}
         gaps = logic.shot_gaps(target_root, target_shot, have) if target_root and target_shot else ("", [])
-        return {"news": news, "weight": weight, "gaps": gaps}
+        return {"news": news, "weight": weight, "gaps": gaps, "notes": notes}
 
     @staticmethod
     def camera_info(path):
@@ -2002,6 +2011,7 @@ class HoudiniBackend:
 # --- subdivision ------------------------------------------------------------------------------------
 
 _SUBD_CACHE: dict[tuple[str, float], tuple[list[str], dict[str, str], dict[str, int]]] = {}
+_TUBES_CACHE: dict[tuple[str, float], tuple[list[str], list[str]]] = {}  # rig_tubes, filled by the same read
 DICING_PRIMVAR = "karma:object:dicingquality"
 
 
@@ -2018,6 +2028,7 @@ def subd_opinions(path: str) -> tuple[list[str], dict[str, str], dict[str, int]]
     if key not in _SUBD_CACHE:
         stage = Usd.Stage.Open(path, Usd.Stage.LoadNone)
         meshes, schemes, faces = [], {}, {}
+        tubes, others = [], []
         for prim in stage.TraverseAll():  # lookdev holds overs, which Traverse() skips
             attr = prim.GetAttribute("subdivisionScheme")
             if attr and attr.HasAuthoredValue():
@@ -2026,9 +2037,37 @@ def subd_opinions(path: str) -> tuple[list[str], dict[str, str], dict[str, int]]
                 meshes.append(prim.GetPath().pathString)
                 counts = UsdGeom.Mesh(prim).GetFaceVertexCountsAttr().Get()
                 faces[prim.GetPath().pathString] = len(counts) if counts is not None else 0
-        _SUBD_CACHE.clear() if len(_SUBD_CACHE) > 64 else None
+            if prim.IsA(UsdGeom.Gprim) or prim.IsA(UsdGeom.PointInstancer):
+                tube = prim.IsA(UsdGeom.Mesh) and prim.HasAttribute(RIG_TUBE_PRIMVAR)
+                (tubes if tube else others).append(prim.GetPath().pathString)
+        if len(_SUBD_CACHE) > 64:
+            _SUBD_CACHE.clear()
+            _TUBES_CACHE.clear()
+        _TUBES_CACHE[key] = (tubes, others)
         _SUBD_CACHE[key] = (meshes, schemes, faces)
     return _SUBD_CACHE[key]
+
+
+# MONO Grooming's hair rig: the tubes its Publish writes for Blender carry this UV set, whatever they are called. An
+# anim publish brings them in beside the body; they only drive the groom and would render over the hair.
+RIG_TUBE_PRIMVAR = "primvars:groom_id"
+
+
+def rig_tubes(path: str) -> tuple[list[str], list[str]]:
+    """(the hair rig's tubes, every other drawn prim) of a publish file, by primvar (cached with subd_opinions)."""
+    import os
+
+    if not path or not os.path.isfile(path):
+        return [], []
+    subd_opinions(path)
+    return _TUBES_CACHE.get((path, os.path.getmtime(path)), ([], []))
+
+
+def node_rig_hides(node) -> list[str]:
+    """The prims a loader hides because they hold only the hair rig's tubes (logic.rig_hides)."""
+    if node.evalParm(config.P_GEO_CAM) == 1:
+        return []
+    return logic.rig_hides(*rig_tubes(_node_geometry(node)))
 
 
 def plan_for(anim: str, lookdev: str, rules_text: str) -> tuple[dict, dict[str, int]]:
@@ -2046,11 +2085,19 @@ def geometry_file(anim: str, lookdev: str, asset_source: bool) -> str:
     return lookdev if asset_source and lookdev and lookdev_defines_geometry(lookdev) else anim
 
 
+def _node_lookdev(node) -> str:
+    return _s(node, config.P_PATH["lookdev"]) if node.evalParm(config.P_ENABLE["lookdev"]) else ""
+
+
+def _node_geometry(node) -> str:
+    """`geometry_file` of a loader as it stands."""
+    return geometry_file(_s(node, config.P_ANIM_PATH), _node_lookdev(node),
+                         _s(node, config.P_SOURCE) == config.SOURCE_ASSET)
+
+
 def node_subd_plan(node) -> tuple[dict, dict[str, int]]:
     """The subdivision plan of a loader (logic.subd_plan) and its meshes' face counts."""
-    look = _s(node, config.P_PATH["lookdev"]) if node.evalParm(config.P_ENABLE["lookdev"]) else ""
-    asset = _s(node, config.P_SOURCE) == config.SOURCE_ASSET
-    return plan_for(geometry_file(_s(node, config.P_ANIM_PATH), look, asset), look, _s(node, config.P_SUBD_RULES))
+    return plan_for(_node_geometry(node), _node_lookdev(node), _s(node, config.P_SUBD_RULES))
 
 
 def author_subd(node, stage) -> None:
@@ -2161,7 +2208,8 @@ _LOOK_CURVES_CACHE: dict = {}
 
 def lookdev_curve_opinions(path: str) -> dict[str, dict]:
     """{prim path: {"type", "basis", Karma's curve values}} the lookdev authors on curves prims (overs too: Helen's
-    lookdev sets type, basis and widths on /Groom/<name>). Cached by modification time."""
+    lookdev sets type, basis and widths on /Groom/<name>) and Karma's values on the groups above them, which the
+    curves inherit (logic.curve_plan). Cached by modification time."""
     import os
 
     from pxr import Usd, UsdGeom
@@ -2173,7 +2221,7 @@ def lookdev_curve_opinions(path: str) -> dict[str, dict]:
         stage = Usd.Stage.Open(path, Usd.Stage.LoadNone)
         out = {}
         for prim in stage.TraverseAll():
-            if not (prim.IsA(UsdGeom.BasisCurves) or not prim.GetTypeName()):
+            if prim.IsA(UsdGeom.Gprim) and not prim.IsA(UsdGeom.BasisCurves):
                 continue
             ops = _karma_curve_values(prim)
             for name in ("type", "basis"):
@@ -2261,16 +2309,22 @@ def shown_for(meshes: list[str], curves: list[str], anim: str, lookdev: str, sho
     publish = {**show_opinions(anim), **show_opinions(lookdev)}
     hidden = logic.hide_targets(show.get("hide", ""), sorted(groups | set(prims))) if show.get("hide_on") else []
     render_only = [c.strip("/") for c in curves] if not (show.get("viewport", 3) & 2) else []
-    return logic.prim_shows(prims, publish, hidden, render_only, logic.parse_show_rules(show.get("rules", "")))
+    return logic.prim_shows(prims, publish, hidden, render_only, logic.parse_show_rules(show.get("rules", "")),
+                            logic.rig_hides(*rig_tubes(anim)))
 
 
 def author_show(node, stage) -> None:
-    """Called by the HDA's show_rules Python LOP, last: what the shot shows of each prim it names."""
+    """Called by the HDA's show_rules Python LOP, last: the hair rig's tubes hidden (they only drive the groom), then
+    what the shot shows of each prim it names, the tubes among them."""
     from pxr import UsdGeom
 
     root = instance_root(node)
     if root is None:
         return
+    for path in node_rig_hides(node):
+        prim = stage.GetPrimAtPath(f"{root}/{path}")
+        if prim and prim.IsA(UsdGeom.Imageable):
+            UsdGeom.Imageable(prim).CreateVisibilityAttr().Set(UsdGeom.Tokens.invisible)
     # each prim's own eye and purpose, as Houdini authors them: hiding prunes (the children keep their own
     # visibility for when the parent shows again), purpose inherits where a prim has none of its own
     for rule in logic.parse_show_rules(_s(node, config.P_SHOW_RULES)):
@@ -2426,7 +2480,7 @@ def shot_subd_load() -> list[tuple[str, int]]:
         if n.type().name() != config.HDA_TYPE or n.evalParm(config.P_GEO_CAM) == 1:
             continue
         plan, faces = node_subd_plan(n)
-        out.append((n.name(), logic.subd_polygons(faces, plan)))
+        out.append((n.name(), logic.subd_polygons(faces, plan, skip=set(rig_tubes(_node_geometry(n))[0]))))
     return out
 
 

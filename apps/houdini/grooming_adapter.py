@@ -51,7 +51,7 @@ from apps.houdini.grooming_shells import (  # noqa: F401  (hair shells: the pane
     set_mirror, set_part_stroke, set_sheet_length, shell_lock_ids, shell_mesh, shells_of,
 )
 from apps.houdini.grooming_shot import shot_status  # noqa: F401  (v0.4 W5: the shot from the animated rig mesh)
-from tools.fx.grooming import config, limits, logic, model, shade_ramp
+from tools.fx.grooming import config, limits, logic, model, shade_ramp, usd_paths
 from tools.fx.grooming.logic import DetectReport, LockInfo, MeshPiece, PublishResult
 
 # Color by Root area ("root_area" in the code) is drawn by this adapter (`set_display(node, mode, "root_area")`): the
@@ -2677,6 +2677,21 @@ def publish_context(node) -> tuple[str, list[str]]:
     return os.path.splitext(scene)[0], _existing_versions(os.path.dirname(hou.hipFile.path()), asset)
 
 
+def publish_changes(node) -> str:
+    """What the last publish has that this groom would not: renamed or gone group and lock prims (a note before
+    Publish writes: lookdev materials bound there no longer reach the hair), "" when nothing is."""
+    data = read_data(node)
+    asset = data.asset or asset_from_scene(hou.hipFile.basename())
+    return _prim_changes(data, os.path.dirname(hou.hipFile.path()), asset)
+
+
+def _prim_changes(data: model.GroomData, hip_dir: str, asset: str) -> str:
+    usd0, _ = logic.publish_paths(hip_dir, asset, "v001")
+    folder = os.path.dirname(os.path.dirname(usd0))
+    version, old = usd_paths.last_published(folder, _existing_versions(hip_dir, asset))
+    return usd_paths.changes_text(version, old, usd_paths.prims_of(data))
+
+
 def publish(node, version: str | None = None) -> PublishResult:
     """Write the asset groom USD and `vNNN/_grooming/` (grooming_data.json, publish.json); never overwrite.
 
@@ -2694,6 +2709,7 @@ def publish(node, version: str | None = None) -> PublishResult:
         if not version:
             version, note = logic.publish_version(os.path.splitext(scene)[0], _existing_versions(hip_dir, asset))
         usd, tool_dir = logic.publish_paths(hip_dir, asset, version)
+        prim_changes = _prim_changes(data, hip_dir, asset)
         version = os.path.basename(os.path.dirname(usd))  # the normalised spelling (v7 -> v007)
     except (ValueError, OSError) as exc:
         return PublishResult(False, "", version or "", f"Cannot publish: {exc}")
@@ -2774,6 +2790,7 @@ def publish(node, version: str | None = None) -> PublishResult:
         mask_record = grooming_masks.publish_masks(node, staged, tool_dir)
         record = publish_record(asset, version, usd, hou.hipFile.path(), data, strands, node.path(),
                                 hou.applicationVersionString(), masks=mask_record)
+        record[usd_paths.RECORD_KEY] = usd_paths.prims_of(data).record()   # the next publish tells what changed
         record["mesh_usd"] = mesh_written       # B7': output 2 "Mesh", "" from a node built before it
         if with_rig:
             record["rig_usd"], record["rig_fbx"] = rig_usd_path, rig_fbx_path
@@ -2799,6 +2816,8 @@ def publish(node, version: str | None = None) -> PublishResult:
         msg += f"; {adopted}"
     if data.regions_stale:
         msg += " (regions out of date)"
+    if prim_changes:
+        msg += f". Prims {prim_changes}"
     if note:
         msg += f". {note}"
     _status(f"{config.HDA_LABEL}: {msg}")
@@ -2821,6 +2840,23 @@ def on_button(node, action: str) -> None:
             _status(f"{config.HDA_LABEL}: {res.message}", error=not res.ok)
     except Exception as exc:  # noqa: BLE001
         _status(f"{config.HDA_LABEL}: {action} failed: {exc}", error=True)
+
+
+def cook_usd_paths(sop) -> None:
+    """Python SOP before a groom USD export (Publish, a shot's cache): each strand's `usd_path`, "<group>/<lock>" of its
+    lock (usd_paths.prims_of). `name`, the path attribute before, goes: it would become a primvar."""
+    geo = sop.geometry()
+    locks = usd_paths.prims_of(view_data(sop.parent())).locks
+    ids = _prim_values(geo, config.ATTR_LOCK_ID, "i") or []
+    unknown = sorted({i for i in ids if i not in locks})
+    if unknown:
+        raise hou.NodeError(f"hair of locks that are not in the groom data: {unknown[:5]}")
+    geo.addAttrib(hou.attribType.Prim, usd_paths.ATTR, "")
+    if ids:
+        geo.setPrimStringAttribValues(usd_paths.ATTR, [locks[i] for i in ids])
+    old = geo.findPrimAttrib("name")
+    if old is not None:
+        old.destroy()
 
 
 def cook_assign(sop) -> None:

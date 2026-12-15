@@ -794,3 +794,65 @@ def test_the_lookdevs_curve_shape_wins_unless_cubic_meets_short_curves():
     short = {"/Groom/Hair_Back": {**HELEN_CURVES["/Groom/Hair_Back"], "min_cvs": 2}}
     st = curve_plan(short, look, [])["/Groom/Hair_Back"]
     assert (st.basis, st.basis_source, st.width) == ("linear", "publish", 2.0)
+
+
+def test_a_monos_grooming_publish_is_the_groom_never_its_mesh_or_rig():
+    from tools.fx.anim_loader.logic import pick_file
+
+    three = [f"char_Robot_grooming_{k}.usd" for k in ("mesh", "publish", "rig")]
+    assert pick_file(three, "char_Robot", "groom") == "char_Robot_grooming_publish.usd"
+    assert pick_file([*three, "char_Robot_groom_publish.usd"], "char_Robot", "groom") == three[1]
+    assert pick_file([three[0]], "char_Robot", "groom") == "" == pick_file([three[0], three[2]], "char_Robot", "groom")
+    assert pick_file(["hair.usd", three[2]], "char_Robot", "groom") == "hair.usd"      # published by hand, alone
+    assert pick_file(["a.usd", "b.usd"], "char_Robot", "groom") == ""
+
+
+def test_a_groom_version_with_no_file_to_take_is_said(tmp_path):
+    from tools.fx.anim_loader.logic import groom_unpicked, initial_asset_state
+
+    root = _asset(tmp_path)
+    st = initial_asset_state(root, "char_Robot")
+    assert groom_unpicked(st) is None
+    make(root, [f"{GRM}/v003/char_Robot_grooming_mesh.usd", f"{GRM}/v003/char_Robot_grooming_rig.usd"])
+    assert groom_unpicked(st) == ("v003", "groom v003: 2 USD files, none is char_Robot_grooming_publish")
+    assert status(st)["groom"] == ("ok", None) and resolve(st).groom.endswith("v002/char_Robot_groom_publish.usd")
+    for v in ("v001", "v002"):
+        (root / GRM / v / "char_Robot_groom_publish.usd").unlink()
+    empty = initial_asset_state(root, "char_Robot")
+    assert empty.versions["groom"] == "" and status(empty)["groom"] == ("missing", None)      # it read "none"
+    assert groom_unpicked(replace(empty, enabled={**empty.enabled, "groom": False})) is None
+    make(root, [f"{GRM}/v003/char_Robot_grooming_publish.usd"])
+    assert groom_unpicked(empty) is None and status(empty)["groom"] == ("newer", "v003")
+
+
+def test_locks_inherit_karma_values_of_their_group_in_lookdev():
+    from tools.fx.anim_loader.logic import curve_plan
+
+    curves = {"/Groom/bang/a": {"type": "linear", "min_cvs": 8}, "/Groom/back/c": {"type": "linear", "min_cvs": 8}}
+    look = {"/Groom": {"curve_style": 0}, "/Groom/bang": {"width_scale": 2.0, "type": "cubic", "basis": "bspline"}}
+    plan = curve_plan(curves, look, [])
+    a, c = plan["/Groom/bang/a"], plan["/Groom/back/c"]
+    assert (a.width, a.width_source, a.style, a.basis) == (2.0, "lookdev", "flat", c.basis)   # type is not inherited
+    assert (c.width, c.width_source, c.style) == (1.0, "publish", "flat")
+    own = curve_plan(curves, {**look, "/Groom/bang/a": {"width_scale": 3.0}}, [])
+    assert own["/Groom/bang/a"].width == 3.0
+    assert curve_plan({"/Groom/bang/a": {"type": "linear", "width_scale": 1.5}}, look, [])["/Groom/bang/a"].width == 1.5
+
+
+def test_the_hair_rigs_tubes_are_hidden_and_the_cards_beside_them_not():
+    from tools.fx.anim_loader.logic import SubdChoice, prim_shows, rig_hides, subd_polygons, toggle_edits
+
+    tubes = ["/Geo/hair_rig/a", "/Geo/hair_rig/b"]
+    assert rig_hides(tubes, ["/Geo/Body"]) == ["Geo/hair_rig"]                          # one group, one eye
+    assert rig_hides(tubes, ["/Geo/hair_rig/card"]) == ["Geo/hair_rig/a", "Geo/hair_rig/b"]
+    assert rig_hides(["/Geo/a"], []) == ["Geo/a"] and rig_hides([], ["/Geo/Body"]) == []
+    prims = ["Geo", "Geo/Body", "Geo/hair_rig", "Geo/hair_rig/a", "Geo/hair_rig/b"]
+    st = prim_shows(prims, {}, [], [], [], ["Geo/hair_rig"])
+    assert (st["Geo/hair_rig"].visible, st["Geo/hair_rig"].vis_source) == (False, "rig")
+    assert not st["Geo/hair_rig/a"].visible and st["Geo/Body"].visible
+    edits = toggle_edits([("Geo/hair_rig", st["Geo/hair_rig"], st["Geo"])], "eye")
+    assert edits == [("Geo/hair_rig", "vis", "inherited")]
+    st = prim_shows(prims, {}, [], [], [{"pattern": "Geo/hair_rig", "vis": "inherited"}], ["Geo/hair_rig"])
+    assert st["Geo/hair_rig/a"].visible and st["Geo/hair_rig"].vis_source == "shot"
+    plan = {t: SubdChoice("catmullClark", "publish", None) for t in (*tubes, "/Geo/Body")}
+    assert subd_polygons({t: 10 for t in plan}, plan, skip=set(tubes)) == 160
