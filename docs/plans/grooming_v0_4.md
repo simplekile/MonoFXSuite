@@ -3095,3 +3095,5 @@ under section 4 on its own branch and a handoff line in section 10.
   Helen's longest lock 89.6 cm); the lock's "Length ×" follows the base mode; going back to Multiply brings values
   over 5 down with a message. New pytest 12 (11 failed on main), full pytest 3126 pass, hython Set 10 -> 10.00 cm.
   Left: the lock's label still reads "Length ×" in cm modes. Trạng thái: ◐ PR #166 chờ merge.
+- **2026-12-15, #166 merged (the user: "Merge + reopen").** Merge commit ec4dc27e; test Houdini reopened on main
+  ec4dc27e (pid 49604, port 8101, two grooming nodes, no errors). Trạng thái: ✅ Length range #166 ec4dc27e.
