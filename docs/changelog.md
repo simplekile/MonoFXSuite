@@ -12,6 +12,12 @@
 - **MonoFX Loader, hair rig tubes**: the hair rig's tubes that come in with an anim are hidden (they would render over the hair) and do not count as heavy polygons; the eye in the manager shows them.
 - **MONO Grooming, shells**: a right click on a shell opens its menu again (Edit, Rename, Duplicate, Mirror in X, Select its locks, Delete).
 - **MONO Grooming, user guide**: `tools/fx/grooming/guide/index.md`, with 25 short how-tos and a list of every control made from the panel.
+- **MonoFX Loader**: reads publishes with the geometry at `/geo` as well as `/Geo`; the hair driver is hidden in both. Saved scenes are unchanged.
+
+### Blender
+- **Geometry root `/geo`**: a new asset hierarchy and a crowd publish now write `/geo` in lower case. Assets that already have `Geo` keep it, nothing is renamed.
+- **One spelling per asset**: publishing a model, a rig or an anim stops with a message when its root is `geo` and the asset's UV publish says `Geo` (or the other way round), since the lookdev would not bind.
+- **Prepare hierarchy**: the character preset found no hierarchy after making one (it made `geo` and looked for `Geo`); fixed.
 
 ## [0.1.55] - 2026-12-11
 

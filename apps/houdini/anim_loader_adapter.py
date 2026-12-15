@@ -1190,8 +1190,8 @@ def handoff(paths: list[str], out_dir: str) -> list[str]:
         tex.mkdir(parents=True, exist_ok=True)
         flat = node.stage().Flatten()
         layer = Sdf.Layer.CreateNew(str(folder / f"{inst}.usd"))
-        # Prim Name off: the instance's top prims at their own paths (/Geo, /_materials), not wrapped (a wrap would
-        # leave bindings to /_materials pointing outside); the default prim is Geo when there is one
+        # Prim Name off: the instance's top prims at their own paths (/geo, /_materials), not wrapped (a wrap would
+        # leave bindings to /_materials pointing outside); the default prim is geo (Geo in older publishes) when there is one
         tops = [t for t in instance_paths(node) if flat.GetPrimAtPath(t)]
         if not tops:
             lines.append(f"{inst}: nothing at {instance_root(node) or '/'}")
@@ -1199,7 +1199,7 @@ def handoff(paths: list[str], out_dir: str) -> list[str]:
         for top in tops:
             Sdf.CopySpec(flat, top, layer, top)
         names = [t.strip("/") for t in tops]
-        layer.defaultPrim = inst if inst in names else ("Geo" if "Geo" in names else names[0])
+        layer.defaultPrim = inst if inst in names else next((n for n in names if n.casefold() == "geo"), names[0])
         for key in ("framesPerSecond", "timeCodesPerSecond", "startTimeCode", "endTimeCode", "metersPerUnit",
                     "upAxis"):
             if flat.pseudoRoot.GetInfo(key) is not None and flat.pseudoRoot.HasInfo(key):

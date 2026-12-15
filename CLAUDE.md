@@ -198,6 +198,14 @@
   Both open the file with `Sdf.Layer.FindOrOpen` + `Reload(force=True)`: a layer still open in the session
   is the one from before the export, and a plain `Reload()` skips a file rewritten in the same second.
   Their tests need pxr: run them with hython (pytest skips them).
+- Geometry root (the user's call, 2026-12-15): new exports write `/geo` (preset hierarchy, `config.INNER_GEO_NAME`,
+  crowd's `HIERARCHY_ROOT`); publishes from before stay `/Geo` and every tool reads both. A prim keeps the name of
+  the artist's object, never renamed: an existing `Geo` hierarchy is found and kept (`logic.is_expected_name`). One
+  asset keeps one spelling, since the lookdev binds by path: model publish, rig publish and the anim cache compare
+  their root with the asset's newest `03_uv` publish (`publish_root_case`) and refuse a difference in case, naming the
+  object to rename (anim: or type the name in Root Prim). Loader: Hide Prims' default `config.HIDE_DRIVER`
+  (`?eo/?room_grp/HairDriver_grp`) matches both with one pattern (the node prefixes only the first word). Checks:
+  `tests/blender/accept_geo_root_case.py`; hython `tests/houdini/anim_loader/accept_geo_case.py <out> [<older hda>]`.
 - Publish file names (`publish_paths.collection_publish_usd_basename`): one collection -> the plain
   `<asset>_<task>_publish.usd`; several -> the collection name after `publish`, words joined with a
   capital each (`char_Helen_uv_publish_GeoHelen.usd`).
