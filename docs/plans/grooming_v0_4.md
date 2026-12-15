@@ -1157,7 +1157,7 @@ lesson: "files do not overlap" was wrong once).
 | **W3 Bones** | ✅ 3fad5e6 (088); còn HUD tên khớp, thử GUI | chains, names, sides, groups, end joints, weights, freeze / re-place, rename bones, gone chains; viewport chain toggle and pre-publish list on A5 | `build_hda.py` (KineFX net), new `tools/fx/grooming/rig.py` (names, record), `grooming_adapter.py`, A5 panel files (`kit/`, `ui.py`) | L (5) | W2, S-SKEL, P8, P10, P15; 076's A5 merged for the UI half | W1 (after W2 merged); W5 prep |
 | **W4 Export** | ✅ 53866ee (#135) | rig USD + FBX + `rig_map.json` in Publish through StagedFiles | `grooming_adapter.py` (publish), `logic.py`, `build_hda.py` (export ROPs) | M (2) | W2, W3, S-SKEL, P4 | W4b |
 | **W4b Blender import** | ✅ 69779ec (089) | "Import MONO hair rig" operator (makes the texturing map render-active, S-UV item 2), bpy-free logic, `blender -b` check, re-import keeps keys; the anim cache writes `groom_id` of a MONO rig mesh as one `vertex` primvar named `groom_id` (P5 after S-ORDER), never as `st` | `tools/fx/monofx_pipeline_blender/...` (new `hair_rig_import*.py`, Rig panel row; `anim_usd_cache_exporter.py` / `_mesh_writer.py`) | M (3) | S-SKEL, P3, P4 | W1, W2, W3 |
-| **W5 Shot** | ✅ 15f63ce (#141), item 8 24bead7 (#142); P7 bang zone còn tạm | match, spine + section per ring, roots on the scalp, per-lock report, old-path switch, Cache shot (per S-SHOT pick) and the loader reading it | `build_hda.py` (shot net), `grooming_adapter.py`, `logic.py`; loader only if S-SHOT picks a new layout | L (5) | W2, S-ORDER, S-SHOT, S-ROOT, S-ANIM, P5, P6, P7, P13 | W4b; after W3 merged for `build_hda.py` |
+| **W5 Shot** | ✅ 15f63ce (#141), item 8 24bead7 (#142), Cache shot + trang Shot a9c9ce56 (#173); P7 bang zone còn tạm | match, spine + section per ring, roots on the scalp, per-lock report, old-path switch, Cache shot (per S-SHOT pick) and the loader reading it | `build_hda.py` (shot net), `grooming_adapter.py`, `logic.py`; loader only if S-SHOT picks a new layout | L (5) | W2, S-ORDER, S-SHOT, S-ROOT, S-ANIM, P5, P6, P7, P13 | W4b; after W3 merged for `build_hda.py` |
 | **W5b Render-time deform** | ⏹ dừng (the user, 2026-12-13): giữ cache; spike (1) ✅ 8ce12a89; spike ✅ bc04075 (t156) | 1) finish the spike: Maximum Points 8-16 (capture size, match), motion blur, XPU, Goat, edited / drawn locks, render time and memory; 2) Publish writes the per-lock capture, the groom split per hair-mesh prim and the hair mesh rest; 3) MonoFX Loader: `rest` on the anim's hair mesh + Configure Guide Deform, a switch "Deform at render / Cache" (Cache by default until a real shot render is approved), falls back to the cache when the anim's point count changes or a lock cannot follow | sandbox (1); `grooming_adapter.py` (publish), `build_hda.py` (capture), `tools/fx/anim_loader/` + `anim_loader_adapter.py` (3) | S (1) + M (2) + M (2) | (1) none; (2)-(3) the user's go after (1); W5 if the made mesh is the deformer | W1-W4 |
 | **W6 Sim fallback** | ✅ 041164f (#143) | Motion per lock, output 4 / input 5, follow sim guides | `build_hda.py`, `grooming_adapter.py`, A5 Properties | M (2) | W5, P11 | — |
 | **W7 Acceptance** | ◐ khung ✅ 19b6b9e (086, item 1 42/42); lớn dần theo wave | `tests/houdini/grooming/accept_v04.py` (`--eq-base`, KNOWN list), grooming-check shot metrics (`qc_metrics.py`: tube follow, root on scalp, stretch, joint turn), control and fault runs | tests, skill `grooming-check` scripts | M (3), grown wave by wave | each wave's items | all |
@@ -3196,18 +3196,17 @@ user's look in the GUI.
     is calls in code with no button, so a shot needs the node and its inputs copied from the grooming work scene. Proposed:
     one action that brings a groom version into a shot and wires the anim's tubes and scalp.
   - Not needed now: a scalp UV primvar on the strands (only for hair colour from a scalp map).
-  Order: step 1 = F1-F4 (Publish + loader), step 2 = F5-F6. The user: "làm cả hai bước luôn". Trạng thái: ◐ 157, step 1 on
-  `claude/groom-publish-loader`, then step 2 in its own PR (mockups of F5 / F6 for the user's pick first).
+  Order: step 1 = F1-F4 (Publish + loader), step 2 = F5-F6. The user: "làm cả hai bước luôn". Trạng thái: ✅ #171, #174, #173.
 - **2026-12-15, MONO Grooming guide written (158, the form picked by the user there).** Branch `claude/agent-tool-guide`
   (9ef25323), `tools/fx/grooming/guide/`: an index, 25 how-tos, 8 control lists made from the panel, tests that fail when
   they drift. Steps checked against code only; no agent and no artist has tried it. No PR. Its Publish / shot pages need a
   change after F1-F6 above. Found on the way: the shell's right-click menu asks for an icon `trash-2` the set lacks.
-  Trạng thái: ◐ chờ anh trả lời ở 158 (sửa icon), rồi PR.
+  Trạng thái: ✅ merged 669860b8 (#172), icon fixed.
 - **2026-12-15, USD root prims in lower case (the user: "Geo cũng đổi thành geo, nên để groom đi").** MONO Grooming writes
   `/groom/<group>/<lock>` in the asset publish and the shot cache; this replaces `/Groom` in F2 / F3 above. What loads at
   `/Groom` today (Helen) stays there. `/Geo` -> `/geo` is wanted too, as work of its own. The project with Helen is
   finished (the user, 2026-12-15): new exports write `/geo`, old publishes stay as they are, the tools read both. Trạng thái:
-  ◐ 157: `/groom` in step 1, `/geo` as step 1b (its own PR), then step 2.
+  ✅ `/groom` f06abe61 (#171), `/geo` 54157594 (#174).
 - **2026-12-15, 157's and 158's PRs open, none merged.** Step 1 (F1-F4) PR #171 into main; step 1b (`/geo`) PR #174 on top of it
   (Publish model / rig / anim stop when the root's case differs from the asset's newest UV publish); step 2 (F5 / F6) logic in
   draft PR #173 on top of #174, hair at rest and cached hair 0.000000 cm off on Helen, 7 frames. Guide PR #172 into main. All
@@ -3215,7 +3214,7 @@ user's look in the GUI.
   lists and Publish / shot pages need an update). Panel mockups for step 2: A strip in the Grooming panel, B a Shot page
   listing every character (157's and the lead's pick), C in the MonoFX Loader. The user: "Merge + chọn B".
   #172 merged 669860b8; #171 then conflicts in the changelog. Trạng thái: ✅ #171 merged f06abe61, #174 merged 54157594
-  (guide pages on Publish updated); ◐ the Shot page (mockup B) works in draft #173 (5362bf74; headless on Helen,
+  (guide pages on Publish updated); ✅ the Shot page (mockup B), first working in draft #173 (5362bf74; headless on Helen,
   pytest 3230 passed); 157 fixes three points the lead saw in the grabs (a warning beside "up to date", an all-red result line,
   state colours lost on selected rows). GUI check (the user: "Cho mở test"; sandbox
   `t230_shot_gui`, 5362bf74): build, cache, progress, Cancel, Esc, a newer anim and the loader reading the caches all work. Found:
