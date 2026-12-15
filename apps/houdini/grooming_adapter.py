@@ -168,7 +168,7 @@ _CACHE_ATTR = "_mono_grooming_hair_cache"
 _PLAYBAR_ATTR = "_mono_grooming_playbar_callback"
 MERGED_LOCK = -1                     # LockCache slot of a whole merge (hair_cache / groom_cache), not a lock
 MERGED_MODE = "merged:"
-CACHE_NET_VERSION = "partial-1-root-spread-8-mask-23-spine-2-tip-b7-fx-9-depth-1-oval-6-measured-1-edge-4-sec-relax-3-tip-open-1"      # bump when the per-lock network changes what it makes
+CACHE_NET_VERSION = "partial-1-root-spread-8-mask-23-spine-2-tip-b7-fx-9-depth-1-oval-6-measured-1-edge-4-sec-relax-3-tip-open-1-strand-1"      # bump when the per-lock network changes what it makes
 
 DEFAULT_GROUP = "main"
 UNDO_PREFIX = "MONO Grooming: "
@@ -1643,6 +1643,11 @@ def _crumbs(geo, unit_cm: float) -> tuple[list[bool], list[tuple[str, float, tup
     names = _prim_values(geo, "mesh_name", "s") or [""] * len(flags)
     roots = _prim_values(geo, "root", "v")
     return flags, [(names[i], lengths[i] * unit_cm, tuple(roots[i])) for i, c in enumerate(flags) if c]
+
+
+def strand_width_mm(node) -> float:
+    """The node's Strand width (parm `strand_width`, scene units) in mm."""
+    return float(node.evalParm("strand_width")) * _unit_cm(node) * 10.0
 
 
 def _unit_cm(node) -> float:

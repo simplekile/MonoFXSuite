@@ -61,6 +61,8 @@ SETTINGS: dict[str, Limit] = {
     "density": Limit(0.0, config.MASK_DENSITY_MAX, "/cm²",
                      "negative is meaningless (0: no hair); the densest ever painted is Helen's crown, 5,104 /cm²; "
                      "a lock is held to STRANDS_PER_LOCK_MAX whatever is asked"),
+    "strand_root": Limit(0.0, 5.0, "mm", "one strand; human hair is 0.05-0.1 mm, 5 mm is a cord"),
+    "strand_tip": Limit(0.0, 5.0, "mm", "as Strand root; 0 is a point"),
     "width_mult": Limit(0.0, 10.0, why="x the measured width; 10 x a 2 cm fringe lock is already 20 cm"),
     "depth_mult": Limit(0.0, 10.0, why="x the measured depth, as Lock width x"),
     "twist_add": Limit(-3600.0, 3600.0, "°", "ten full turns either way (the slider shows one)"),

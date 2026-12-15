@@ -3654,6 +3654,20 @@ VEX_HAIR_OUT = """// contract attributes on the strands. Clumped per lock, so ha
 i@clump_id = i@lock_id * %d + i@clumpid;
 """ % config.CLUMP_ID_STRIDE
 
+VEX_STRAND_WIDTH = """// a lock's own Strand root / Strand tip, mm (input 1 the lock's spine; root under 0: the node's Strand
+// width). hairgen wrote that width thinned to 0 at the tip: its own taper, read back here as f, runs between the two
+float w = chf("../strand_width"), mm = 0.1 / max(chf("../unit_cm"), 1e-9);
+float a = prim(1, "strand_root", 0), b = prim(1, "strand_tip", 0);
+float f = 1;
+if (w > 0) f = clamp(f@width / w, 0, 1);
+else {
+    // the node's width is 0: no taper to read, so straight from root to tip
+    int vt = pointvertex(0, @ptnum);
+    f = 1.0 - float(vertexprimindex(0, vt)) / max(primvertexcount(0, vertexprim(0, vt)) - 1, 1);
+}
+f@width = lerp(b * mm, a < 0 ? w : a * mm, f);
+"""
+
 VEX_COLOR_POINTS = """// display colour by lock, group or whorl
 int pr = pointprims(0, @ptnum)[0];
 int cb = chi("../color_by");
@@ -5589,7 +5603,12 @@ def build_network(sub) -> None:
     # v0.3: the effects stack (S1's feedback loop over the lock's resolved stack; _effects_stack) in place of v0.2b's
     # clump -> strand_tilt -> length_frizz, which a migrated scene's effects run with the same numbers
     stack_out, tap_under, tap_top, inner = _effects_stack(sub, tags, clump_skin, begin, cut, feed)
-    hair_out = _wrangle(sub, "hair_attribs", VEX_HAIR_OUT, PRIM, [stack_out])
+    # Strand root / Strand tip: last in the loop, so no effect reads or changes them; a lock without its own cooks nothing
+    strand_w = _wrangle(sub, "strand_width", VEX_STRAND_WIDTH, POINT, [stack_out, begin])
+    strand_on = _node(sub, "switch", "strand_width_on", [stack_out, strand_w])
+    strand_on.parm("input").setExpression('if(prim("../foreach_begin", 0, "strand_root", 0) >= 0 || '
+                                          'prim("../foreach_begin", 0, "strand_tip", 0) > 0, 1, 0)')
+    hair_out = _wrangle(sub, "hair_attribs", VEX_HAIR_OUT, PRIM, [strand_on])
     # what hairgen, fit_to_lock and hairclump needed only inside the loop: dropped before the cache, so the
     # cache (and the display, deform, publish after it) keep P, width, lock_id, name, group, clump_id, id.
     # tightness alone was 4 M floats on Helen; skinprim / skinprimuv index the per-lock region cut here, not
@@ -6703,8 +6722,9 @@ PARM_HELP: dict[str, str] = {
                   "least Root convergence gives). Higher: a softer root.",
     "unit_cm": "Centimetres in one scene unit (100: metres). Every cm value of the tool goes through it; set it to "
                "the scene's scale.",
-    "strand_width": "Width of each strand in scene units (0.0001 m = 0.1 mm), written to the groom and the "
-                    "publish. Viewport and render only; no cook cost.",
+    "strand_width": "Width of each strand at its root in scene units (0.0001 m = 0.1 mm), written to the groom and the "
+                    "publish; it thins to a point at the tip. Strand root and Strand tip in the panel replace it on a "
+                    "lock, a group or All locks.",
     "shot_deform": "Off (the default, and how a scene opens): the hair stays at rest even with an animated hair mesh "
                    "wired in, so an edit does not deform the whole groom. On: the hair follows the animation (inputs "
                    "3 and 4), which costs a deform of every strand each frame.",

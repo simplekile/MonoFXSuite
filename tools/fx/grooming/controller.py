@@ -42,6 +42,8 @@ SELECTION_POLL_MS = 400
 # Slider range of each setting (the value itself is not clamped: a typed value outside stays)
 SETTING_RANGES: dict[str, tuple[float, float]] = {
     "density": (0.0, 400.0),
+    "strand_root": (0.0, 0.5),
+    "strand_tip": (0.0, 0.5),
     "width_mult": (0.0, 3.0),
     "depth_mult": (0.0, 3.0),
     "twist_add": (-6.2832, 6.2832),
@@ -57,6 +59,8 @@ SETTING_RANGES: dict[str, tuple[float, float]] = {
 # the lock's measured cross-section is "Lock width" / "Lock depth" (W2B), never plain Width / Thickness.
 SETTING_LABELS: dict[str, str] = {
     "density": "Density",
+    "strand_root": "Strand root",
+    "strand_tip": "Strand tip",
     "width_mult": "Lock width ×",
     "depth_mult": "Lock depth ×",
     "twist_add": "Twist +",
@@ -96,6 +100,8 @@ def setting_text(key: str, value: float) -> str:
     """A setting's stored value as the panel says it: a menu's word (Compete / Overlap), else the number."""
     if key in SETTING_CHOICES:
         return SETTING_CHOICES[key][choice_index(key, value)][1]
+    if key == "strand_root" and value < 0:
+        return "the node's"
     return numfield.text(float(value) * SETTING_SCALE.get(key, 1.0)) + ("°" if key == "twist_add" else "")
 
 
@@ -105,20 +111,24 @@ ADVANCED_SETTINGS: tuple[str, ...] = ()     # v14 (2026-12-10): the Advanced tab
 # v14 (the user's pick of v11 "A", drawn as v14, 2026-12-10): the Settings tab in sections, in this order. Shape rows
 # first, then More (folded: settings most grooms never change), then OVERLAP (Preset + Strength / Edge / Stack)
 SETTING_SECTIONS: dict[str, tuple[str, ...]] = {
-    "shape": ("density", "width_mult", "depth_mult", "twist_add"),
+    "shape": ("density", "strand_root", "strand_tip", "width_mult", "depth_mult", "twist_add"),
     "more": ("root_skin", "join_limit", "depth_min", "root_spread_cm"),
     "overlap": ("overlap_strength", "overlap_edge", "overlap_stack"),
 }
 SECTION_CAPTIONS: dict[str, str] = {"overlap": "where this lock meets its neighbours", "look": "the lock's own cross-section and tilt",
                                      "shot": "how the lock moves with the animation"}
 OWN_ONLY_SETTINGS: tuple[str, ...] = ()
-SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm", "root_spread_cm": "cm"}
+SETTING_UNITS: dict[str, str] = {"density": "/cm²", "strand_root": "mm", "strand_tip": "mm", "twist_add": "°", "root_skin": "cm", "root_spread_cm": "cm"}
 # Stored value x scale = the value the panel shows (twist is stored in radians, shown in degrees like the
 # measured twist)
 SETTING_SCALE: dict[str, float] = {"twist_add": 180.0 / math.pi}
 SETTING_TIPS: dict[str, str] = {
     "density": "Strands per cm² of skin (Hair Generate › Density); where locks overlap, their densities add "
                "unless the overlap row (Strength / Edge / Stack) shares it",
+    "strand_root": "How thick each strand is at its root, in mm (Hair Generate › Thickness). Set nowhere: the node's "
+                   "Strand width. Drawn in the viewport, published and cached in shots",
+    "strand_tip": "How thick each strand is at its tip, in mm. 0: it ends in a point. In between, the strand thins as "
+                  "Hair Generate thins it: slowly at first, most of it near the tip",
     "width_mult": "Multiplies the lock's measured width (its hair mesh piece). Not the strand thickness",
     "depth_mult": "Multiplies the lock's measured depth (across the ribbon, square to its width). Not Hair Generate's strand "
                   "Thickness",
@@ -165,6 +175,8 @@ SPLIT_ONLY_KEYS = ("root_spread_cm", "overlap_strength", "overlap_edge", "overla
 
 # The defaults level is the tree's root group: every group sits inside it
 ALL_LOCKS = "All locks"
+NODE_STRAND_NAME = "the node's Strand width"      # where a Strand root no level sets comes from
+STRAND_MM_DEFAULT = 0.1                           # that parm's default, for an adapter that cannot read it
 SOURCE_NAMES: dict[str, str] = {"defaults": ALL_LOCKS, "builtin": "tool default", "mixed": "mixed"}
 
 # Keys of the panel, listed while nothing is selected
@@ -460,6 +472,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             return
         data = data or self.data()
         self._last_json = data.to_json()
+        self._strand_mm_shown = self.node_strand_mm()
         self._data = data
         self.isolated = self._prune_isolate(data)
         self.effects_view_state()   # v0.3: solo, Color by influence (view state on the node)
@@ -665,7 +678,22 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             return "lock", [lk.overrides for lk in (data.lock(i) for i in ids) if lk is not None]
         return "", []
 
+    def node_strand_mm(self) -> float:
+        """The node's Strand width in mm: what Strand root shows while no level sets it."""
+        read = getattr(self.adapter, "strand_width_mm", None)
+        try:
+            return float(read(self.node)) if read is not None and self.node is not None else STRAND_MM_DEFAULT
+        except Exception:
+            return STRAND_MM_DEFAULT
+
     def _value_and_source(self, data: model.GroomData, key: str) -> tuple[float, str, bool]:
+        """`_stored_value`, with the node's Strand width in the place of a Strand root no level sets."""
+        value, source, mixed = self._stored_value(data, key)
+        if key == "strand_root" and value < 0:
+            value = self.node_strand_mm()
+        return value, source, mixed
+
+    def _stored_value(self, data: model.GroomData, key: str) -> tuple[float, str, bool]:
         """(value, where it comes from, whether the selected locks differ). Several locks whose values
         differ show "mixed" (the value given is the first lock's, for the slider); sources that differ
         give the source "mixed"."""
@@ -734,7 +762,8 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             (advanced if key in ADVANCED_SETTINGS else settings).append({
                 "section": section, "mark": mark, "set_on": (n_set, len(levels)) if mark == "some" else None,
                 "key": key, "label": SETTING_LABELS[key], "unit": SETTING_UNITS.get(key, ""),
-                "value": value, "source": source, "source_name": self._source_name(data, source),
+                "value": value, "source": source, "source_name": (
+                    NODE_STRAND_NAME if key == "strand_root" and source == "builtin" else self._source_name(data, source)),
                 "below": self._below(data, key), "mixed": mixed, "range": SETTING_RANGES[key],
                 "resettable": any(key in lv for lv in levels), "scale": SETTING_SCALE.get(key, 1.0),
                 "tip": SETTING_TIPS.get(key, ""), "choices": SETTING_CHOICES.get(key), "limit": limits.setting_limit(key),
@@ -2435,6 +2464,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         if self.shot_of_node() != self.__dict__.get("_primary_shown"):     # the Shot page built this node, or an undo
             self.show_primary()
         if (data.to_json() != self._last_json or self._read_isolate() != self.isolated
+                or self.node_strand_mm() != self.__dict__.get("_strand_mm_shown")     # the node's own parm
                 or self._split_behind() != getattr(self, "split_pending", False)):   # t169f: caught up
             self.refresh(data)
         elif data.locks and not self._infos:  # opened before the first cook: measure once it has cooked
