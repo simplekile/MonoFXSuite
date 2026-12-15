@@ -3203,3 +3203,7 @@ user's look in the GUI.
   they drift. Steps checked against code only; no agent and no artist has tried it. No PR. Its Publish / shot pages need a
   change after F1-F6 above. Found on the way: the shell's right-click menu asks for an icon `trash-2` the set lacks.
   Trạng thái: ◐ chờ anh trả lời ở 158 (sửa icon), rồi PR.
+- **2026-12-15, USD root prims in lower case (the user: "Geo cũng đổi thành geo, nên để groom đi").** MONO Grooming writes
+  `/groom/<group>/<lock>` in the asset publish and the shot cache; this replaces `/Groom` in F2 / F3 above. What loads at
+  `/Groom` today (Helen) stays there. `/Geo` -> `/geo` is wanted too, as work of its own. Trạng thái: ◐ `/groom` 157;
+  ○ `/geo` chờ anh chốt phạm vi.
