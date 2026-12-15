@@ -3719,6 +3719,22 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   mesh too (lock 40's known cold-cook variant aside). Timed by accept_v04 item 16's `i16_<shot>_frame_cook_modelled`
   (`mm_time_row`: `--back --no-ref`, frames 11-20, alone after the other runs). `cook(force=True)` on a wrangle reads
   0 s: time a frame through output 1 (`GROOM`), per node with `hou.perfMon` (sandbox t220 `prof.py`).
+  Frame cost, second round (W8 re-check, t224, 2026-12-15: main read 1.07-1.37 s on sh025 at 22-42 % CPU load, the
+  builder's 0.80 s on an idle machine; #166 changed no node): a prim wrangle that writes points with `setpointattrib`
+  has them applied one by one. `groom_rig` (the shot deform, `VEX_SHOT_DEFORM`, 3.4 M points) took 0.40 s of the frame:
+  now `<prefix>_prep` (prim: per strand `rs_mode` / tube / skin frame, `SHOT_FRAME_PRIM_ATTRIBS`, taken off by
+  `_clean`) and `<prefix>` (point wrangle, the same operations in the same order, so the same bits), ~0.03 s; the prep
+  also leaves out the strands of a Modelled-mesh lock whose card is there (spare input -1 = ANIM_CARDS' `mm_ok`), which
+  `<prefix>_mm_put` replaces point for point anyway. `_mm_put` the same way (`_put_prep` names the source strand
+  `mm_put_mp`, a point wrangle copies, `_put_clean`): 43 -> 13 ms. `rig_tubes_only` marks `rig_card` and a Blast
+  (`rig_tubes_cut`) removes, `rig_tubes_clean` takes the attribute off: VEX `removeprim` was 68 ms, now ~9. Display
+  path (`disp_rig`, `disp_mm`) the same nodes. Output 1, its attributes and `disp_rig_ok` byte-equal to main (lock 40's
+  cold-cook variant aside: main gives two variants run to run, this build each). Left: `mm_piece_fit` ~0.12-0.17 s
+  (its windows' arrays cost ~38 ms to bind even with a `return` first; shuffling its 960 working points over the
+  chunks gave nothing); input 2's own nodes in the scene (USD unpack + hair, ~0.24 s). A Blast in place of `removeprim`
+  is slower where few prims go (`mm_cards_only` removes the tubes only: 23 -> 40 ms): kept as VEX there. i16's frame,
+  3 runs each, interleaved: sh025 main 1.37 / 1.14 / 1.07 s -> 0.51 / 0.62 / 0.64 s, sh020 1.08 / 1.08 / 1.10 ->
+  0.61 / 0.60 / 0.64 s; first frame ~11 -> ~8 s.
 - Pen lock (D8, P3; the user's pick A of three mockups, 2026-12-12; sandbox `t195_pen/`, mockups there): a MODE of
   Draw on a shell, not a tool of its own: `ToolRecord.pen`, O in Draw (`points_keys.pen_key`) or the toolbar's Pen toggle (`TOOLBAR` "pen", Houdini's own bar: no Qt panel changed). The pure
   part is `shell_draw.PenLock`: the first click is the root by D4's rule (`ShellStroke.root_at`; a click missing the

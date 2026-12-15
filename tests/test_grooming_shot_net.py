@@ -69,8 +69,8 @@ def test_the_binding_attributes_are_taken_off():
 
 
 def test_roots_are_put_on_the_scalp_never_left_on_the_tube():
-    deform = _const("VEX_SHOT_DEFORM")
-    assert 'primuv(3, "P"' in deform and '"rs_w"' in deform      # the root's place on the animated scalp, blended
+    prep, deform = _const("VEX_SHOT_DEFORM_PREP"), _const("VEX_SHOT_DEFORM")
+    assert 'primuv(3, "P"' in prep and "f@rs_w" in deform        # the root's place on the animated scalp, blended
     assert "smoothstep" in _const("VEX_SHOT_BIND")                # the root zone's weight, set once at rest
 
 
@@ -127,12 +127,14 @@ def test_the_panel_says_the_shot_line_not_as_an_error():
 def test_rig_topo_reads_input_2_without_the_faces_rig_shot_leaves_out():
     net = _net()
     assert '"rig_tubes_only", VEX_RIG_TUBES, PRIM, [r_pick]' in net
+    assert '"rig_tubes_cut", [tubes], group="@rig_card==1", grouptype=4' in net
+    assert '"rig_tubes_clean", [tubes], primdel="rig_card"' in net
     assert '"rig_tubes_points", VEX_RIG_TUBES_POINTS, POINT, [tubes]' in net
     assert '"RIG_TOPO", VEX_RIG_TOPO, DETAIL, [tubes]' in net
     tubes = _const("VEX_RIG_TUBES")
     # the point attribute first, as _anim_mesh reads it; a face goes only when every corner is (0, 0)
     assert 'hp ? vector(point(0, "groom_id", vertexpoint(0, v))) : vector(vertex(0, "groom_id", v))' in tubes
-    assert "if (g.x != 0 || g.y != 0) return;" in tubes and "removeprim(0, @primnum, 1);" in tubes
+    assert "if (g.x != 0 || g.y != 0) return;" in tubes and "i@rig_card = 1;" in tubes
     assert 'detail(0, "rig_cut", 0) && len(pointprims(0, @ptnum)) == 0' in _const("VEX_RIG_TUBES_POINTS")
 
 
@@ -174,3 +176,24 @@ def test_dropping_the_left_out_faces_first_builds_the_same_mesh():
         assert np.array_equal(a.face_counts, b.face_counts) and np.array_equal(a.face_indices, b.face_indices)
         assert np.array_equal(a.groom_id, b.groom_id, equal_nan=True)
         assert np.array_equal(keep_a, left[keep_b])            # RIG_SHOT reads P[keep]: the same points
+
+
+# t224: the shot deform's points are written by a point wrangle (setpointattrib from a prim wrangle was applied point
+# by point: 0.40 s a frame on sh025), and the strands the mm branch puts back are left out of it
+
+def test_the_shot_deform_writes_points_from_a_point_wrangle():
+    net = _net()
+    assert '"_prep", VEX_SHOT_DEFORM_PREP, PRIM, [bind, rig_shot, scalp, sub.node("ANIM_SCALP")]' in net
+    assert "_spare_input(prep, 0, prep.relativePathTo(anim_cards))" in net
+    assert "_wrangle(sub, prefix, VEX_SHOT_DEFORM, POINT, [prep, rig_shot])" in net
+    assert 'primdel=SHOT_PRIM_ATTRIBS + " " + SHOT_FRAME_PRIM_ATTRIBS' in net
+    prep, deform = _const("VEX_SHOT_DEFORM_PREP"), _const("VEX_SHOT_DEFORM")
+    assert "setpointattrib(" not in prep + deform
+    assert 'detail(-1, "mm_ok")' in prep and "mok[i@lock_id]) return;" in prep
+    for name in re.search(r'SHOT_FRAME_PRIM_ATTRIBS = "([^"]+)"', _build()).group(1).split():
+        assert "@" + name + " = " in prep, name
+    src = _build()
+    for who in ("groom_rig", "disp_rig"):
+        assert '_shot_rig_deform(sub, "%s", ' % who in src
+        at = src.index('_shot_rig_deform(sub, "%s", ' % who)
+        assert src[at:src.index("\n", at)].endswith(", rig_shot, anim_cards)")
