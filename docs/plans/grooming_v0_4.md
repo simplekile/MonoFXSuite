@@ -3153,4 +3153,5 @@ user's look in the GUI.
   nothing at the root; the made mesh uses the first station itself (0.48 x 5). Every measured Helen lock has it: oval /
   mesh root median 1.60, max 2.76, 54 of 61 over 1.3. The root handle's guide follows the mesh, so it is narrow too.
   Options: A the mesh (and the guide) opens to the root oval at the root, hair unchanged (the lead's pick); B the root
-  area narrows to the card's own root width, hair roots bunch up and cover less skin. Trạng thái: ○ chờ anh chọn.
+  area narrows to the card's own root width, hair roots bunch up and cover less skin. The user: A ("ok làm đi").
+  Rig mesh stays as on main until the user is asked. Trạng thái: ◐ 157, branch claude/grooming-mesh-root-follows-hair.
