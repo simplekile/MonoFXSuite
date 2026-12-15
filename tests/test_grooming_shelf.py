@@ -112,7 +112,7 @@ def test_a_drag_onto_a_row_moves_ctrl_copies_and_the_tag_says_it_first(panel, ap
     pos = _center(ui, ui._rows[BACK])
     plan = ST.plan_effect_drop(ui._tree, pos)
     assert plan["ok"] and not plan["line"] and plan["fire"] == ("effects_move_to", eid, BACK)
-    assert plan["text"] == "Move Curl to Back, 2 locks lose it"
+    assert plan["text"] == "Move Curl to Back, 3 locks; Fringe's 2 locks lose it"
     copy = ST.plan_effect_drop(ui._tree, pos, copy=True)
     assert copy["fire"] == ("effects_copy_to", eid, BACK) and copy["text"] == "Copy Curl to Back, 3 locks"
     own = ST.plan_effect_drop(ui._tree, _center(ui, ui._rows[FRINGE]))
@@ -179,3 +179,46 @@ def test_a_cell_opens_its_tab_in_properties(panel, app) -> None:  # noqa: F811
     c.pick_cell("locks", 1, "skin")
     app.processEvents()
     assert ui._props_tab == "settings"
+
+
+def _nests(c, eid) -> bool:
+    return any("runs before it" in t for t in c.clump_size_warnings(c.data(), c.data().effect(eid)))
+
+
+def test_only_a_clump_that_runs_before_it_on_a_shared_lock_is_warned_about(panel) -> None:
+    """The lead's GUI check: hair_back's own Clump warned about All locks' Clump, the one it replaces."""
+    _adapter, _ui, c = panel
+    c.effects_add("clump", row=ALL)
+    own = c.effects_add("clump", row=FRINGE)
+    assert c.data().replaced_on(1) and not _nests(c, own)               # replaced there: it does not run
+    other = c.effects_add("clump", row=BACK)
+    assert not _nests(c, other)                                         # Fringe's is on other locks
+    c.effects_on_top(own, True)
+    assert _nests(c, own) and not _nests(c, other)                      # on top: both run, the sizes are the same
+
+
+def test_a_move_names_the_locks_that_lose_it(panel) -> None:
+    _adapter, ui, c = panel
+    c.effects_add("clump", row=ALL)
+    eid = c.effects_add("clump", row=FRINGE)
+    said = []
+    ui.set_message = lambda text, error=False: said.append(text)
+    want = " to Back, 3 locks, in place of the one on All locks; Fringe's 2 locks lose it"
+    assert c.effect_drop(eid, BACK)["text"] == "Move Clump" + want
+    assert c.effects_move_to(eid, BACK) and said[-1] == "Moved Clump" + want + " (Ctrl+Z takes it back)"
+    first = next(lk for lk in c.data().locks if lk.group == "back")
+    assert c.effect_drop(eid, ("locks", first.id))["text"].endswith("; Back's other 2 locks lose it")
+    assert c.effects_move_to(eid, ("locks", first.id))
+    assert c.effect_drop(eid, FRINGE)["text"].endswith(f"; {first.name} loses it")
+
+
+def test_the_note_of_a_lock_says_what_runs_and_its_tooltip_the_rest(panel) -> None:
+    """Cut at 1150 px: "Clump from All locks replaced; + 1 from h..."."""
+    _adapter, _ui, c = panel
+    c.effects_add("clump", row=ALL)
+    c.effects_add("clump", row=FRINGE)
+    note, = c.guide_rows(c.data(), "locks", 1)
+    assert note["name"] == "+ 1 from Fringe"
+    assert note["tip"].startswith("+ 1 from Fringe; Clump from All locks replaced. ")
+    own = next(r for r in c.guide_rows(c.data(), "group", "fringe") if r["kind"] == "note")
+    assert own["name"] == "Clump replaced" and own["tip"].startswith("Clump from All locks replaced. ")

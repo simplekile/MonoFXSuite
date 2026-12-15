@@ -99,8 +99,9 @@ class CellsMixin:
         if words:
             up = next((e.owner() for e in data.added_effects() if e.level < fx.LEVELS[row_owner[0]]
                        and e.scope == "all"), None) or ("group", data.lock(rid).group if kind == "locks" else rid)
-            out.append({"kind": "note", "id": "from", "name": words, "owner": owner, "go": self.row_of(up), "masks": [],
-                        "tip": "Effects on a row above act on this one too. Click to go there. An effect of the same"
+            out.append({"kind": "note", "id": "from", "owner": owner, "go": self.row_of(up), "masks": [],
+                        "name": self.inherited_words(data, row_owner, brief=True),
+                        "tip": words + ". Effects on a row above act on this one too. Click to go there. An effect of the same"
                                " kind added here replaces it on these locks"})
         elif not out:
             out.append({"kind": "note", "id": "none", "name": NO_EFFECT, "owner": owner, "go": None, "masks": [],
