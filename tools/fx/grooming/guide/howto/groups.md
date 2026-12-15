@@ -11,6 +11,8 @@ Needs: the locks selected (Shift / Ctrl + click).
 Check: the locks sit under the group's row.
 
 - A lock's look changed: its inherited values now come from the new group. Its own values (bold) stay.
+- Published before: the group and the lock are names in the USD (/groom/\<group>/\<lock>). Renaming a group, or moving a
+  lock, changes them; `Publish` says which, and a material bound on the old name needs binding again.
 - "Regions out of date" shows: `Update regions`.
 - Careful: right click a group > Delete group deletes its drawn locks, and its other locks go to Deleted locks, without
   hair. Ctrl+Z brings all of it back.

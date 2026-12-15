@@ -54,7 +54,7 @@ How to:
 | Find and organise | |
 |---|---|
 | [howto/pick_a_lock.md](howto/pick_a_lock.md) | select a lock, several, a group |
-| [howto/groups.md](howto/groups.md) | make a group, move locks, rename; delete a group |
+| [howto/groups.md](howto/groups.md) | make a group, move locks, rename (changes the published names); delete a group |
 | [howto/see_less.md](howto/see_less.md) | hide, isolate, X-ray, Display; a lock does not show |
 | [howto/copy_settings.md](howto/copy_settings.md) | settings or shape from one lock to others; duplicate |
 
@@ -81,7 +81,7 @@ How to:
 |---|---|
 | [howto/anim.md](howto/anim.md) | see the hair follow the character; hair stays at rest |
 | [howto/motion.md](howto/motion.md) | rig mesh, modelled mesh or sim, per lock; the bones |
-| [howto/publish.md](howto/publish.md) | a new version; warnings; the bones strip |
+| [howto/publish.md](howto/publish.md) | a new version; what it writes, where lookdev binds materials; warnings; the bones strip |
 | [howto/rename_bones.md](howto/rename_bones.md) | new bone names for a published lock |
 
 Every control, by place (made from the panel itself, never by hand):
