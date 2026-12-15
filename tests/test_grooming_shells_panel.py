@@ -155,6 +155,43 @@ def test_the_section_in_the_panel(app, prefs):
     ui.close()
 
 
+def test_the_right_click_menu_opens_and_its_delete_asks_twice(app, prefs, monkeypatch):
+    """2026-12-15: its Delete asked for an icon the table does not hold (KeyError), so the menu never opened."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QContextMenuEvent
+    from PySide6.QtWidgets import QMenu
+
+    from tools.fx.grooming import ui_shells
+    from tools.fx.grooming.ui import GroomingUI
+
+    seen: list[list[str]] = []
+
+    class Menu(QMenu):   # exec waits for a click: read the items and pick Delete instead
+        def exec(self, *_a):
+            acts = [x for x in self.actions() if not x.isSeparator()]
+            assert all(not x.icon().isNull() for x in acts)
+            seen.append([x.text().split("\t")[0] for x in acts])
+            acts[-1].trigger()
+
+    monkeypatch.setattr(ui_shells, "QMenu", Menu)
+    a = ShellAdapter()
+    ui = GroomingUI()
+    c = ctl.GroomController(a, ui)
+    ctl.bind(ui, c)
+    c.set_node(a.node)
+    ui.resize(900, 700)
+    ui.show()
+    app.processEvents()
+    lst = ui._shell_rows
+    at = QPoint(lst.width() // 2, lst._row_h() // 2)
+    for writes in ([], [config.UNDO_SHELL["delete"]]):
+        lst.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Mouse, at, lst.mapToGlobal(at)))
+        app.processEvents()
+        assert a.writes == writes
+    assert seen[0][:4] == ["Edit in the Shell tool", "Rename", "Duplicate", "Mirror in X"] and seen[0][-1] == "Delete"
+    ui.close()
+
+
 # ------------------------------------------------------------------------------------------------ L2, the Shell tool
 def _loft_ctl():
     import math
