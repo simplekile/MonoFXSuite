@@ -3234,7 +3234,7 @@ user's look in the GUI.
   and its values live in it; a group's or lock's stack names what reaches it from above; Section shape and Lock tilt are the
   lock's shape, so they leave the stack for its Properties; an old scene keeps its hair (a base effect that does something
   becomes an ordinary one, the others go). Note 50 (strand width at root and tip, per lock) goes in the same round as an
-  effect or a lock value. Trạng thái: ○ mockups and
+  effect or a lock value. Trạng thái: ◐ picked, see the end; mockups and
   note done (sandbox `t231_empty_stack`), the user picks: A what comes from above is read only, "Make own" or "Edit in All locks"
   (157's and the lead's pick); B edited in place with a warning; C folded into one line. Strand width per lock: the user's
   yes or no. Measured by 157: a migrated Helen can be byte equal (6,483,117 points); without Clump 0.2 the strands line up in rows
@@ -3250,3 +3250,5 @@ user's look in the GUI.
   `qc_metrics.py`'s crash is found and fixed (0e37188b, branch `claude/groom-empty-stack`): a slow loop cut by the timeout, and an
   exit that crashed after a whole report. It now shows a new Helen failing 8 checks with Clump 0.2 too (e.g. hair_base_06 112 strands,
   8 expected): hair or check at fault, not known yet.
+  The user: "Làm cả hai". ◐ 157 on `claude/groom-empty-stack`: PR 1 the empty stack (D), then PR 2 strand width at root and
+  tip per lock. The 8 failures are explained before the hair network changes.
