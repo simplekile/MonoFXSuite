@@ -3141,3 +3141,5 @@ user's look in the GUI.
   hidden while tips were closed (#168 shows it). Also: the ellipse is the mesh, its depth about twice the hair's (0.72-0.83
   against 0.32-0.45), and the pink ring with its width / depth grips is a fixed screen size, not the lock's. Trạng thái:
   ◐ 157 (the user: "Fix both": ellipse right at the last handle, grips on the ellipse's edge).
+- **2026-12-15, PC restart.** The user's unsaved scene is in `t175_user_check/work/backup/helen_user_168_bak1.hiplc`
+  (after the restart: copy it to a new work file, point run.sh at it, reopen, then message 157 to carry on).
