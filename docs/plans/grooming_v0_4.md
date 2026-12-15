@@ -3098,3 +3098,6 @@ under section 4 on its own branch and a handoff line in section 10.
 - **2026-12-15, #166 merged (the user: "Merge + reopen").** Merge commit ec4dc27e; test Houdini reopened on main
   ec4dc27e (pid 49604, port 8101, two grooming nodes, no errors). Trạng thái: ✅ Length range #166 ec4dc27e.
 - **2026-12-15, archived 155 (the user: "Archive 155").**
+- **2026-12-15, sh025 Modelled mesh speed to 156 (the user: "sửa luôn tốc độ sh025").** W8 re-timing: sh025 1.245 s,
+  sh020 0.979 s per frame (limit 1.1 s; builder had 0.80-0.86 s). 156 first separates machine load from real cost,
+  then aims at ~0.8 s on sh025, output byte-equal. Trạng thái: ◐ 156.
