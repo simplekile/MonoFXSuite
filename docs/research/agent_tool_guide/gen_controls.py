@@ -8,6 +8,7 @@ Run from the repo root: python docs/research/agent_tool_guide/gen_controls.py <o
 from __future__ import annotations
 
 import html
+import json
 import os
 import re
 import sys
@@ -20,7 +21,7 @@ if sys.platform == "win32":
 sys.path[:0] = [os.getcwd(), str(Path("tests").resolve())]
 
 from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap  # noqa: E402
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPen, QPixmap  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLabel, QLineEdit, QWidget)  # noqa: E402
 
 PLACES = (("NodeRow", "Node line"), ("RestAnim", "Top bar"), ("TopBar", "Top bar"), ("ActionBar", "Bottom bar"),
@@ -157,6 +158,19 @@ def menu_rows(menu, path: str, skip=("Font size", "Move to group")) -> list:
     return out
 
 
+def houdini_look(app) -> None:
+    """The panel as it looks inside Houdini 22: its default theme's colours (houdini_theme.json, read from a running
+    Houdini) and its own fonts. Without them the panel falls back to the MonoFX palette, which no artist sees."""
+    roles = json.loads((Path(__file__).parent / "houdini_theme.json").read_text(encoding="utf-8"))
+    for role, colour in roles.items():
+        app.setProperty("pluto_" + role, QColor(colour))
+    folder = next(iter(sorted(Path("C:/Program Files/Side Effects Software").glob("Houdini 22*/houdini/fonts"))), None)
+    for font in folder.glob("Source*.[ot]tf") if folder else ():
+        QFontDatabase.addApplicationFont(str(font))
+    if "Source Sans Pro" not in QFontDatabase.families():
+        print("note: Houdini's font was not found: the picture uses another one")
+
+
 def picture(ui, path: Path) -> None:
     """The panel with its areas numbered, as Houdini's help marks a screenshot."""
     grab, side = ui.grab(), 44
@@ -174,6 +188,8 @@ def picture(ui, path: Path) -> None:
         if w is None:
             continue
         r = w.visibleRegion().boundingRect()      # a scrolled column: only what shows
+        if name == "ShellsSection":               # its words start at its own edge: the frame goes round them
+            r.adjust(-6, -4, 4, 2)
         r = QRect(w.mapTo(ui, r.topLeft()) + QPoint(side, 0), r.size()).intersected(
             QRect(side, 0, grab.width(), grab.height())).adjusted(1, 1, -1, -1)
         p.setPen(QPen(QColor("#f59e0b"), 2))
@@ -195,6 +211,7 @@ def panel_pages(folder: Path) -> dict[str, str]:
     # the panel saves its open tab on a click: never into the artist's own preferences
     ui_mod.PREFS_PATH = os.path.join(tempfile.mkdtemp(), "grooming_prefs.json")
     app = QApplication.instance() or QApplication([])
+    houdini_look(app)
     _adapter, ui, c = T._panel(app)
     button = lambda spoken: next((b for b in ui.findChildren(QAbstractButton)  # noqa: E731
                                   if b.accessibleName() == spoken and b.isVisibleTo(ui)), None)
@@ -217,6 +234,8 @@ def panel_pages(folder: Path) -> dict[str, str]:
     if button("More settings") is not None and not any(r[1] == "Latest join" for r in controls(ui)):
         button("More settings").click()
     props = by_place(new())
+    ui.resize(1100, 1120)                  # tall enough for LOOK and SHOT
+    app.processEvents()
     picture(ui, folder / "panel.png")
     pick(2)                                # a lock with a value of its own: its row gets a reset button
     props += [("A row with its own value", "", [r[1:] for r in new()])]

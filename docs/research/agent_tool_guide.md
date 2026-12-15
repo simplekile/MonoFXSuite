@@ -25,7 +25,8 @@ controls/panel.png  generated   the panel with its areas numbered
 The pages are laid out as Houdini's own help: one sentence on top, "On this page", two-column tables, the viewport's
 tools grouped by what the artist does ([all samples](agent_tool_guide/samples/), [index](agent_tool_guide/samples/index.md)).
 
-**The picture on the index page:**
+**The picture on the index page,** drawn without Houdini but with Houdini 22's default theme colours and fonts, on a
+small test scene. The node's icon differs inside Houdini:
 
 ![The panel, its areas numbered](agent_tool_guide/samples/controls/panel.png)
 
