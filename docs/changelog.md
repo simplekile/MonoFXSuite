@@ -7,6 +7,8 @@
 - **MONO Grooming, section ellipse in Edit points**: at a lock's first and last handle the ellipse now shows the real section (an open tip's was drawn about half as wide and off to one side). The width and depth grips sit on the ellipse's own edge and follow it while you drag; on a small section they keep clear of the handle, and zoomed in close they stay inside the viewport. The hair is unchanged.
 - **MONO Grooming, mesh at the root**: each lock's mesh now opens to the width and depth its hair has at the root, instead of narrowing to the card's tapered end, and the root handle's section ellipse and grips show that size. Mesh display, output 2 and the published mesh change at the root; the hair and the rig mesh do not.
 - **MONO Grooming, result line**: a long message beside the action bar's buttons now takes all the free width instead of half of it, so it is cut only when two lines really do not hold it.
+- **MONO Grooming, shells**: a right click on a shell opens its menu again (Edit, Rename, Duplicate, Mirror in X, Select its locks, Delete).
+- **MONO Grooming, user guide**: `tools/fx/grooming/guide/index.md`, with 25 short how-tos and a list of every control made from the panel.
 
 ## [0.1.55] - 2026-12-11
 
