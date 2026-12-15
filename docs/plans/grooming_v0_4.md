@@ -3215,4 +3215,6 @@ user's look in the GUI.
   lists and Publish / shot pages need an update). Panel mockups for step 2: A strip in the Grooming panel, B a Shot page
   listing every character (157's and the lead's pick), C in the MonoFX Loader. The user: "Merge + chọn B".
   #172 merged 669860b8; #171 then conflicts in the changelog. Trạng thái: ✅ #171 merged f06abe61, #174 merged 54157594
-  (guide pages on Publish updated); ◐ 157 builds the Shot page (mockup B) in #173.
+  (guide pages on Publish updated); ◐ the Shot page (mockup B) works in draft #173 (5362bf74; headless on Helen,
+  pytest 3230 passed); 157 fixes three points the lead saw in the grabs (a warning beside "up to date", an all-red result line,
+  state colours lost on selected rows). Waits for the user's look and their yes to a GUI check, then guide, changelog.
