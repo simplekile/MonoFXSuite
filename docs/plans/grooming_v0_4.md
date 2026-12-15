@@ -3128,3 +3128,8 @@ under section 4 on its own branch and a handoff line in section 10.
   that lock; its old multiplier is dropped. hair_base_08, between clumps at 100 %: 0.014 -> 0.919 cm (tip 1), length
   28.8 -> 28.9 cm. Untouched tips equal main. pytest 3143 pass, accept_v04 i4-i6 15/15; GUI and moving shots not
   checked. Trạng thái: ◐ PR #168 chờ merge.
+
+**15/12, 15:08: #168 merged (032a5186), the user: "Merge + reopen".** Test Houdini reopened on main 032a5186 with the
+user's own edits: `work/helen_user_168.hiplc`, a copy of `work/backup/helen_fresh_bak3.hiplc` (groom and measured data the
+same before and after; only isolate / pick view state was reset). Trạng thái: ✅ 157 merged; the open tip waits for the
+user's look in the GUI.
