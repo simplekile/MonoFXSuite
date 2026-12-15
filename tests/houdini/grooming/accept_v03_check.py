@@ -49,7 +49,8 @@ STAR = {"shape": "star", "points": 5, "inner": 0.45}
 DRAWN = [[1.00, -0.10], [0.92, 0.22], [0.70, 0.48], [0.38, 0.62], [0.12, 0.42], [-0.10, 0.66], [-0.45, 0.74],
          [-0.78, 0.52], [-0.98, 0.12], [-0.96, -0.22], [-0.70, -0.38], [-0.30, -0.44], [0.10, -0.46],
          [0.50, -0.46], [0.82, -0.36]]
-LOCKS = {"section": "hair_back_05", "length": "hair_bang_10", "frizz": "hair_bang_11", "curl": "hair_back_03",
+# length: 85 strands (hair_bang_10 has 9, under EFFECT_MIN_STRANDS: never judged)
+LOCKS = {"section": "hair_back_05", "length": "hair_bang_07", "frizz": "hair_bang_11", "curl": "hair_back_03",
          "kink": "hair_base_03", "bend": "hair_back_07", "curl_ramp": "hair_back_09"}
 
 
@@ -69,7 +70,9 @@ def lock_id(d, name):
 def build(d) -> dict:
     """The acceptance stack on groom data `d` (in place); {kind: effect id}."""
     ids = {e.kind: e.id for e in d.effects if e.base}
-    ids["clump"] = d.put_effect("clump", ("all",))[0].id       # schema 20: a new groom has no effects
+    # schema 20: a new groom has no effects. Blend 0.2: the Clump every groom had, which the v0.2b limits are for
+    # (a Clump the artist adds starts at 1)
+    ids["clump"] = d.put_effect("clump", ("all",), params={"blend": 0.2})[0].id
     d.lock(lock_id(d, LOCKS["section"])).overrides["section"] = {"keys": [dict(STAR, u=0.0)], "override_mesh": True}
     lv = d.effect(ids["clump"]).params["levels"]
     d.set_effect(ids["clump"], params={"levels": [dict(lv[0]), {"size": lv[0]["size"] / 2, "tightness": 0.5,

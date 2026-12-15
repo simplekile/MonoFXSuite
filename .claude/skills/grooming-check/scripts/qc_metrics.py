@@ -563,7 +563,7 @@ def roots_and_density(pos, starts, counts, lock_of_strand, infos, unit_cm, whorl
         n = int(sel.sum())
         if n < 3:
             continue
-        area = max(info.region_area_cm2, 1e-6)
+        area = grow_area(info)
         spacing = 1.0 / np.sqrt(n / area)                    # cm, if the roots sat evenly on the area
         d = nn_dist(roots[sel]) * unit_cm
         spacing_ratio, clumped = float(np.median(d) / spacing), float(np.mean(d < 0.3 * spacing))
@@ -618,6 +618,12 @@ i@qc_extra = w || e;
 """
 
 
+def grow_area(info) -> float:
+    """The skin a lock's count is for, cm2: what `lock_infos` counted it on (a lock held to its root oval: the oval's
+    skin), so count / area is its set density; the prims it owns for a suite that does not say."""
+    return max(getattr(info, "grow_cm2", 0.0) or info.region_area_cm2, 1e-6)
+
+
 def skin_density(hair, regions, mesh, spines, infos, unit_cm, radius_cm=0.5, far_cm=ROOT_FAR_CM, cover=None):
     """The skin between locks: per scalp prim of the frozen split (SCALP_REGIONS), the roots within
     `radius_cm` of it against what its regions ask for there (each owner's strands / its region area; a
@@ -660,7 +666,7 @@ def skin_density(hair, regions, mesh, spines, infos, unit_cm, radius_cm=0.5, far
     cen = np.array([P[[v.point().number() for v in pr.vertices()]].mean(0) for pr in rg.prims()]) * unit_cm
     # each owner's automatic density (its count without layers over its skin); under layers a prim asks
     # automatic x keep + the layers' density of each owner (logic.layer_density), without layers the automatic
-    dens = {i.id: (getattr(i, "auto_strands", 0) or i.strands) / max(i.region_area_cm2, 1e-6) for i in infos}
+    dens = {i.id: (getattr(i, "auto_strands", 0) or i.strands) / grow_area(i) for i in infos}
     keep_of, add_of = {}, {}
     for lock_id, (prims, keep, add) in (cover or {}).items():
         k = np.ones(len(area))
