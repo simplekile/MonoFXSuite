@@ -3165,3 +3165,12 @@ user's look in the GUI.
   find the form an agent grasps fastest. 158's study: docs/research/agent_tool_guide.md on branch claude/agent-tool-guide (d9f9a287):
   a short index + small files, controls list generated from the panel. Trạng thái: ◐ not tested on agents (claude login
   expired, the 10-agent Workflow was blocked); waits for the user.
+
+- **2026-12-15, the way from groom to lookdev and shot has three gaps (the user asked for the workflow).** Read from main
+  531b2b1a; nothing run in Houdini. (1) No "Cache shot" in the tool, though P6 (a) / P13 (a) picked it and W5's row reads
+  done: a shot's groom must be exported by hand to `02_shots/<shot>/02_fx/groom/publish/vNNN/<instance>/
+  <shot>_groom.####.usd`. (2) MonoFX Loader on Source Asset finds no groom once Publish wrote the mesh and rig USD beside
+  it: `logic.pick_file` wants `<asset>_groom_publish`, the tool writes `<asset>_grooming_publish`, so with three USD files
+  it returns "" (run on the function). (3) Source Asset layers the publish as it is (`/groom/<lock>`), a shot cache is
+  moved to `/Groom/<lock>` (`groom_targets`): hair materials bound in the lookdev scene would miss in the shot.
+  Trạng thái: ○ chờ anh cho sửa.
