@@ -1026,9 +1026,13 @@ is an input to `rig.py`, chosen by W3's network half.
   alike.
 - **Measured** (i16's run, `accept_v04_modelled.py run --mode mixed --back --no-ref`, frames 11-20, median after the
   first, main and this build interleaved, CPU 22-42 %): sh025 1.37 / 1.14 / 1.07 -> 0.51 / 0.62 / 0.64 s, sh020
-  1.08 / 1.08 / 1.10 -> 0.61 / 0.60 / 0.64 s. Output 1 byte-equal to main frame by frame, except lock 40, where main
-  itself gives two variants from run to run (1 float step, 51-62 points) and this build gives the same two; output 1's
-  attributes and `disp_rig_ok` (display path) equal.
+  1.08 / 1.08 / 1.10 -> 0.61 / 0.60 / 0.64 s. Output 1's points, frames 11-20, 3 runs a build: main itself
+  gives two variants on each shot, apart on lock 40 only (49-64 points, at most 0.0078 cm, 1-2 float steps at that
+  distance from the origin), and every run of this build is bit-equal to one of them on every frame. sh025 f15 only:
+  output 1's attribute names and the display path's `disp_rig_ok` points equal.
+- **Accept** (`accept_v04.py --only`): i11 and i16 PASS on both shots, in two runs (the first run's i16 processes
+  ended at once with no output, cause not found; i16 was run again alone). Frame median i16 0.659 / 0.452 s, i11
+  0.261 / 0.316 s (sh025 / sh020, limit 1.1 s).
 
 #### W8 F3: grooming-check after Measure (fix, 2026-12-14; branch `claude/grooming-measure-check-fix`, sandbox `tests/t218_measure_check/`)
 

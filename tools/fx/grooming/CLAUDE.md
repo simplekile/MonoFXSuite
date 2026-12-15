@@ -3728,8 +3728,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   `<prefix>_mm_put` replaces point for point anyway. `_mm_put` the same way (`_put_prep` names the source strand
   `mm_put_mp`, a point wrangle copies, `_put_clean`): 43 -> 13 ms. `rig_tubes_only` marks `rig_card` and a Blast
   (`rig_tubes_cut`) removes, `rig_tubes_clean` takes the attribute off: VEX `removeprim` was 68 ms, now ~9. Display
-  path (`disp_rig`, `disp_mm`) the same nodes. Output 1, its attributes and `disp_rig_ok` byte-equal to main (lock 40's
-  cold-cook variant aside: main gives two variants run to run, this build each). Left: `mm_piece_fit` ~0.12-0.17 s
+  path (`disp_rig`, `disp_mm`) the same nodes. Output 1's points (f11-20, both shots) bit-equal to
+  one of main's own two run-to-run variants, which differ on lock 40 only; `disp_rig_ok` equal (sh025 f15 only). Left: `mm_piece_fit` ~0.12-0.17 s
   (its windows' arrays cost ~38 ms to bind even with a `return` first; shuffling its 960 working points over the
   chunks gave nothing); input 2's own nodes in the scene (USD unpack + hair, ~0.24 s). A Blast in place of `removeprim`
   is slower where few prims go (`mm_cards_only` removes the tubes only: 23 -> 40 ms): kept as VEX there. i16's frame,
