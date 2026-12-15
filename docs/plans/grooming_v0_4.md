@@ -3234,4 +3234,8 @@ user's look in the GUI.
   and its values live in it; a group's or lock's stack names what reaches it from above; Section shape and Lock tilt are the
   lock's shape, so they leave the stack for its Properties; an old scene keeps its hair (a base effect that does something
   becomes an ordinary one, the others go). Note 50 (strand width at root and tip, per lock) goes in the same round as an
-  effect or a lock value. Trạng thái: ◐ 157 draws the mockups, then the user picks.
+  effect or a lock value. Trạng thái: ○ mockups and
+  note done (sandbox `t231_empty_stack`), the user picks: A what comes from above is read only, "Make own" or "Edit in All locks"
+  (157's and the lead's pick); B edited in place with a warning; C folded into one line. Strand width per lock: the user's
+  yes or no. Measured by 157: a migrated Helen can be byte equal (6,483,117 points); without Clump 0.2 the strands line up in rows
+  close up. `qc_metrics.py` crashes (segfault) on the new Helen, with and without Clump: cause unknown, to find before the build.
