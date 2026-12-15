@@ -3208,3 +3208,9 @@ user's look in the GUI.
   `/Groom` today (Helen) stays there. `/Geo` -> `/geo` is wanted too, as work of its own. The project with Helen is
   finished (the user, 2026-12-15): new exports write `/geo`, old publishes stay as they are, the tools read both. Trạng thái:
   ◐ 157: `/groom` in step 1, `/geo` as step 1b (its own PR), then step 2.
+- **2026-12-15, 157's and 158's PRs open, none merged.** Step 1 (F1-F4) PR #171 into main; step 1b (`/geo`) PR #174 on top of it
+  (Publish model / rig / anim stop when the root's case differs from the asset's newest UV publish); step 2 (F5 / F6) logic in
+  draft PR #173 on top of #174, hair at rest and cached hair 0.000000 cm off on Helen, 7 frames. Guide PR #172 into main. All
+  headless: no GUI, no render, no real shot. Merge order: #171, #174, then #172 (its changelog conflicts, its control
+  lists and Publish / shot pages need an update). Panel mockups for step 2: A strip in the Grooming panel, B a Shot page
+  listing every character (157's and the lead's pick), C in the MonoFX Loader. Trạng thái: ○ chờ anh merge và chọn mockup.
