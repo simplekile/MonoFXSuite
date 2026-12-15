@@ -46,6 +46,7 @@ _ensure_pipeline_common_on_path()
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -130,6 +131,7 @@ from .mesh_cleanup import MeshCleanupOptions, collect_meshes_for_cleanup, run_me
 from .transform import usd_export
 from . import ui_style
 from . import publish_paths
+from . import publish_root_case
 from . import preferences
 from . import rig_linking
 from . import rig_ui
@@ -1803,6 +1805,30 @@ def _plan_selected_collection_publish_jobs(
     )
 
 
+def _refuse_root_case(op: Operator, props, jobs: list[tuple[list, str]]) -> bool:
+    """True (and says why) when a file would spell the asset's geometry root another way than its publishes."""
+    for objs, out_path in jobs:
+        out = Path(out_path)
+        root = str(props.usd_root_prim_path or "").strip("/").split("/")[0]
+        if root:
+            names = [root]
+        else:
+            tops = []
+            for obj in objs:
+                while obj.parent is not None:
+                    obj = obj.parent
+                tops.append(obj.name)
+            names = [re.sub(r"[^A-Za-z0-9_]", "_", n) for n in sorted(set(tops))]
+        own = out.parent.parent
+        asset = publish_root_case.asset_dir(out)
+        roots = [publish_root_case.uv_publish_root(asset), own] if asset else [own]
+        why = publish_root_case.conflict(names, roots, skip=out.parent.name, skip_root=own)
+        if why:
+            _report_error(op, f"{why} Rename that object as published, then publish.")
+            return True
+    return False
+
+
 def _run_usd_export(props, objs: list, out_path: str) -> None:
     usd_export(
         output_filepath=str(out_path),
@@ -2939,7 +2965,9 @@ class MONOFX_OT_preset_add_node(Operator):
         props = _pipeline_props(context)
         item = props.preset_nodes.add()
         item.empty_name = "New_Grp"
-        item.parent_name = config.INNER_GEO_NAME
+        root = config.INNER_GEO_NAME
+        # a preset saved with "Geo" keeps its own spelling, or the new node would find no parent
+        item.parent_name = next((n.empty_name for n in props.preset_nodes if n.empty_name.casefold() == root), root)
         item.is_leaf = True
         props.preset_index = len(props.preset_nodes) - 1
         return {"FINISHED"}
@@ -2969,6 +2997,8 @@ def _finish_collection_publish_jobs(
     props,
     jobs: list[_CollectionPublishJob],
 ) -> set[str]:
+    if _refuse_root_case(op, props, [(j.objects, j.output_path) for j in jobs]):
+        return {"CANCELLED"}
     try:
         for job in jobs:
             out_dir = os.path.dirname(job.output_path)
@@ -3096,6 +3126,8 @@ def _execute_publish_usd(op: Operator, context: Context) -> set[str]:
     if ok_list:
         if jobs is not None:
             return _finish_collection_publish_jobs(op, props, jobs)
+        if _refuse_root_case(op, props, [(objs, str(out_path))]):
+            return {"CANCELLED"}
         try:
             out_dir = os.path.dirname(str(out_path))
             if out_dir:
@@ -3133,6 +3165,8 @@ def _execute_publish_usd(op: Operator, context: Context) -> set[str]:
     ok, objs, err, out_path = _gather_publish_export(context)
     if not ok:
         _report_error(op, err)
+        return {"CANCELLED"}
+    if _refuse_root_case(op, props, [(objs, str(out_path))]):
         return {"CANCELLED"}
 
     try:

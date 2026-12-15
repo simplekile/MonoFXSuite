@@ -459,11 +459,11 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     use.hideLabel(True)
     use.setJoinWithNext(True)
     use.setHelp("On: the instance under /<Prim Name> (several instances, a shot). Off: the publish's own root "
-                "prims (/Geo, /Groom), as published: an asset's lookdev or grooming scene.")
+                "prims (/geo, /groom), as published: an asset's lookdev or grooming scene.")
     use.setConditional(T.parmCondType.HideWhen, geo_only)
     src.addParmTemplate(use)
     inst = s(config.P_INSTANCE, "Prim Name")
-    inst.setHelp("The prim the instance is grafted under: /<name>/Geo/...")
+    inst.setHelp("The prim the instance is grafted under: /<name>/geo/...")
     inst.setConditional(T.parmCondType.HideWhen, geo_only)
     inst.setConditional(T.parmCondType.DisableWhen, f"{{ {config.P_USE_PRIM} == 0 }}")
     src.addParmTemplate(inst)
@@ -498,7 +498,9 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     # HairDriver_grp shows it.
     hide_on = T.ToggleParmTemplate("mx_hide_enable", "Hide", default_value=True)
     hide_on.hide(True)
-    hide = T.StringParmTemplate("mx_hide_pattern", "Hide Prims", 1, default_value=("Geo/Groom_grp/HairDriver_grp",))
+    # one pattern for both spellings (Geo/Groom_grp before, geo/groom_grp in new models): the node puts the instance
+    # in front of the first word only, so two patterns would not do; a scene on the default hides what it hid
+    hide = T.StringParmTemplate("mx_hide_pattern", "Hide Prims", 1, default_value=(config.HIDE_DRIVER,))
     hide.hide(True)
     geo.addParmTemplate(hide_on)
     geo.addParmTemplate(hide)

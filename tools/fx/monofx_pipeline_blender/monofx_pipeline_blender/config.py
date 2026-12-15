@@ -6,9 +6,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-# Asset hierarchy (collection Geo_<Asset>, object tree Geo -> *_Grp)
+# Asset hierarchy (collection Geo_<Asset>, object tree geo -> *_Grp)
 ASSET_ROOT_PREFIX = "Geo_"
-INNER_GEO_NAME = "Geo"
+# New hierarchies; an existing "Geo" is found and kept (logic.is_expected_name)
+INNER_GEO_NAME = "geo"
 GRP_SUFFIX_MIXED = "_Grp"
 GRP_SUFFIX_LOWER = "_grp"
 
