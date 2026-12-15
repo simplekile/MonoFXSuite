@@ -3101,3 +3101,11 @@ under section 4 on its own branch and a handoff line in section 10.
 - **2026-12-15, sh025 Modelled mesh speed to 156 (the user: "sửa luôn tốc độ sh025").** W8 re-timing: sh025 1.245 s,
   sh020 0.979 s per frame (limit 1.1 s; builder had 0.80-0.86 s). 156 first separates machine load from real cost,
   then aims at ~0.8 s on sh025, output byte-equal. Trạng thái: ◐ 156.
+- **2026-12-15, W8 re-check done (146, 2bc0f6ef on claude/grooming-w8-recheck, no PR), on main dad6320b.**
+  v04_accepted False: accept_v04 94 pass, 6 FAIL, 12 rows by hand; accept_v03 4 FAIL, 3 KNOWN. F1, F2, F5, F6, L1-L4
+  hold; F4 4/49, all on the expected list. Left: items 9 / 10 (P7), sh025 speed (156), hair_base_08 / 09,
+  hair_bang_13 reach, density_off. Length clamp fixed by #166, not re-run in full. Trạng thái: W8 kiểm lại ✅ 146.
+- **2026-12-15, sh025 speed, first result (156, 63e717f3 pushed, no PR yet).** Same runs, main / fix: sh025
+  1.07-1.37 / 0.51-0.64 s, sh020 1.08-1.10 / 0.60-0.64 s (CPU 22-42 %). Cause: shot deform wrote 3.4 M points one by
+  one per strand. pytest 3127 pass; byte-equal but lock 40, which main itself cooks two ways (0.004-0.008 cm).
+  accept i11 / i16 still running. Trạng thái: ◐ 156.
