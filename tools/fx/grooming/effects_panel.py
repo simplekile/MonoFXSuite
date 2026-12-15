@@ -481,7 +481,10 @@ class EffectsMixin:
             if e.base:
                 out.append(self._note("Value per lock: the lock's Length × setting (Locks › Settings)."))
             else:
-                out.append(self._slider("value", "Value", p["value"], (0.0, 2.0)))
+                # Multiply's is a factor; the others' is a length in cm (the slider's span only: typing goes past it)
+                span, unit = {"multiply": ((0.0, 2.0), ""), "set": ((0.0, 100.0), "cm")}.get(
+                    p["mode"], ((0.0, 30.0), "cm"))
+                out.append(self._slider("value", "Value", p["value"], span, unit))
             out.append(self._slider("random_min", "Random min", p["random_min"], (0.0, 2.0)))
             out.append(self._slider("random_max", "Random max", p["random_max"], (0.0, 2.0)))
             out.append(self._slider("cull_below_cm", "Cull below", p["cull_below_cm"], (0.0, 10.0), "cm",
@@ -497,7 +500,7 @@ class EffectsMixin:
                 out.append(self._note("World down is gravity at rest: in a shot it turns with the head."))
         for s in out:
             if s["type"] == "slider":     # "levels/0/size" -> size
-                s["limit"] = limits.EFFECTS.get((e.kind, s["key"].rsplit("/", 1)[-1]))
+                s["limit"] = limits.effect_limit(e.kind, s["key"].rsplit("/", 1)[-1], e.params.get("mode"))
         return out
 
     def clump_size_warnings(self, data: model.GroomData, e: fx.Effect) -> list[str]:

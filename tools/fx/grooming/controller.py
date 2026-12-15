@@ -745,7 +745,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
                 "value": value, "source": source, "source_name": self._source_name(data, source),
                 "below": self._below(data, key), "mixed": mixed, "range": SETTING_RANGES[key],
                 "resettable": any(key in lv for lv in levels), "scale": SETTING_SCALE.get(key, 1.0),
-                "tip": SETTING_TIPS.get(key, ""), "choices": SETTING_CHOICES.get(key), "limit": limits.SETTINGS.get(key),
+                "tip": SETTING_TIPS.get(key, ""), "choices": SETTING_CHOICES.get(key), "limit": limits.setting_limit(key, data.length_mode()),
             })
         order = [k for ks in SETTING_SECTIONS.values() for k in ks]
         settings.sort(key=lambda x: order.index(x["key"]) if x["key"] in order else len(order))
@@ -1114,11 +1114,12 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             raise KeyError(key)
         self._end_drag()
         holder: dict = {}
-        asked, value = float(value), limits.clamp_setting(key, float(value))
+        length_mode = self.data().length_mode() if key == "length_mult" else "multiply"
+        asked, value = float(value), limits.clamp_setting(key, float(value), length_mode)
         clamp_note = ""
         if value != asked:
             s = limits.setting_scale(key)
-            clamp_note = limits.said(limits.SETTINGS[key], SETTING_LABELS[key], asked * s, value * s)
+            clamp_note = limits.said(limits.setting_limit(key, length_mode), SETTING_LABELS[key], asked * s, value * s)
 
         def change(data: model.GroomData):
             _own, levels = self._own_level(data)

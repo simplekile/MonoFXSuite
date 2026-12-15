@@ -104,7 +104,9 @@ def _clean_overrides(raw: dict[str, Any] | None) -> dict[str, Any]:
         return out
     for k, v in raw.items():
         if k in BUILTIN_DEFAULTS and isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
-            out[k] = limits.clamp_setting(k, float(v))    # W8: a stored value past its hard range
+            # W8: a stored value past its hard range. The widest of Length's here: the stack is not read yet
+            # (`_from_raw` narrows it to the base Length's mode)
+            out[k] = limits.clamp_setting(k, float(v), "set")
         elif k == SECTION_SETTING:
             spec = fx.clean_section(v)
             if spec is not None:
@@ -1562,13 +1564,30 @@ class GroomData:
         return [lk.id for lk in self.locks if lk.edited]
 
     # ---- settings ----
+    def length_mode(self) -> str:
+        """The base Length's mode: what every "length_mult" setting means (a multiplier, or cm)."""
+        return next((e.params.get("mode", "multiply") for e in self.effects if e.base and e.kind == "length"),
+                    "multiply")
+
+    def clamp_length_setting(self) -> int:
+        """Every "length_mult" inside the range of the base Length's mode; how many moved."""
+        mode, moved = self.length_mode(), 0
+        for level in [self.defaults] + [g.overrides for g in self.groups] + [lk.overrides for lk in self.locks]:
+            v = level.get("length_mult")
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
+                new = limits.clamp_setting("length_mult", v, mode)
+                moved += new != v
+                level["length_mult"] = new
+        return moved
+
     def clamp_numbers(self) -> None:
         """Every stored number inside its hard range (`limits`), in place: what `write_data` runs on data a script
         made, so nothing that would hang the cook reaches the node (a load clamps the same way)."""
+        mode = self.length_mode()
         for level in [self.defaults] + [g.overrides for g in self.groups] + [lk.overrides for lk in self.locks]:
             for k, v in level.items():
                 if k in limits.SETTINGS and isinstance(v, (int, float)) and not isinstance(v, bool):
-                    level[k] = limits.clamp_setting(k, v) if math.isfinite(v) else BUILTIN_DEFAULTS[k]
+                    level[k] = limits.clamp_setting(k, v, mode) if math.isfinite(v) else BUILTIN_DEFAULTS[k]
         for lk in self.locks:
             if lk.drawn:
                 if lk.width_cm > 0:
@@ -2238,6 +2257,7 @@ class GroomData:
     def _from_raw(cls, raw: dict) -> "GroomData":
         out = cls._fields_from_raw(raw)
         out._drop_lost_effect_masks()
+        out.clamp_length_setting()
         return out
 
     @classmethod

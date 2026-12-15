@@ -129,9 +129,17 @@ def effects_set(node, effect_id: int, **fields) -> bool:
     if isinstance(fields.get("params"), dict):     # the two stored in scene units need the node's unit (limits)
         unit = max(float(node.evalParm("unit_cm")), 1e-9) if node.parm("unit_cm") is not None else None   # None: left
         stored = fields["params"]
-        fields = dict(fields, params=limits.clamp_params(old.kind, stored, unit))
+        fields = dict(fields, params=limits.clamp_params(old.kind, stored, unit, old.params.get("mode")))
     new = data.set_effect(effect_id, **fields)
     cleaned = fx.cleaned_fields(asked, asdict(new))
+    if new.kind == "length" and new.params["mode"] != old.params["mode"]:
+        # back to Multiply, centimetres past 5 come down: the effect's own, or (base) the locks' Length x. Said.
+        was, now = old.params["value"], new.params["value"]
+        if was != now and "value" not in (asked.get("params") or {}):
+            cleaned.append(f"params/value {was:g} -> {now:g}")
+        moved = data.clamp_length_setting() if new.base else 0
+        if moved:
+            cleaned.append(f"Length x of {moved} level{'s' if moved > 1 else ''} brought to 0 to 5")
     if json.dumps(asdict(new), sort_keys=True) == before:
         return fx.SetResult(False, cleaned)
     key = "toggle" if set(fields) == {"on"} else "rename" if set(fields) == {"name"} else "set"
