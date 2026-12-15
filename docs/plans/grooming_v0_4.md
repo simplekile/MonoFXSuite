@@ -3251,4 +3251,8 @@ user's look in the GUI.
   exit that crashed after a whole report. It now shows a new Helen failing 8 checks with Clump 0.2 too (e.g. hair_base_06 112 strands,
   8 expected): hair or check at fault, not known yet.
   The user: "Làm cả hai". ◐ 157 on `claude/groom-empty-stack`: PR 1 the empty stack (D), then PR 2 strand width at root and
-  tip per lock. The 8 failures are explained before the hair network changes.
+  tip per lock. The 8 failures are explained (157, `t231_empty_stack/note.md`): 2 the command lacked its reference, 2 old measures
+  in the test scene, 1 the expected strand count in `lock_infos` (counts the lock's skin, the node grows on the root oval: ○ to
+  fix), 2 hair_base_08's tight curl near its tip (known, open), 1 hair_bang_12 short of its mesh edge with Clump 0.2.
+  PR 1 is draft #175 (86b7671f): pytest 3380 passed, old scenes keep their hair within the old build's own recook spread; part of
+  the acceptance still runs. ○ The lead's GUI check waits for the user's yes.
