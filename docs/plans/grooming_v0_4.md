@@ -3197,3 +3197,8 @@ user's look in the GUI.
     one action that brings a groom version into a shot and wires the anim's tubes and scalp.
   - Not needed now: a scalp UV primvar on the strands (only for hair colour from a scalp map).
   Order: step 1 = F1-F4 (Publish + loader), step 2 = F5-F6. Trạng thái: ○ chờ anh cho làm.
+- **2026-12-15, MONO Grooming guide written (158, the form picked by the user there).** Branch `claude/agent-tool-guide`
+  (9ef25323), `tools/fx/grooming/guide/`: an index, 25 how-tos, 8 control lists made from the panel, tests that fail when
+  they drift. Steps checked against code only; no agent and no artist has tried it. No PR. Its Publish / shot pages need a
+  change after F1-F6 above. Found on the way: the shell's right-click menu asks for an icon `trash-2` the set lacks.
+  Trạng thái: ◐ chờ anh trả lời ở 158 (sửa icon), rồi PR.
