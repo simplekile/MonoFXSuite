@@ -1,5 +1,9 @@
 # Pick a lock
+
+*Selects one lock, several, or a group, so Properties and the tools act on it.*
+
 Needs: locks in the LOCKS tree (none: Detect locks, bottom bar).
+
 1. Click the lock's row in the LOCKS tree, or click its hair in the viewport.
 2. More than one: Shift / Ctrl + click. A whole group: click the group's row.
 

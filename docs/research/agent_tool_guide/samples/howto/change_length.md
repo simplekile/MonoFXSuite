@@ -1,5 +1,9 @@
 # Change a lock's length
+
+*Makes the hair of a lock, a group or every lock longer or shorter.*
+
 Needs: the lock, the group or All locks selected in the LOCKS tree.
+
 1. Properties column, Settings tab: `Length ×`. Drag the slider or type a value. 1 = as modelled, 1.2 = 20 % longer.
 
 Check: the name turns bold (set here).

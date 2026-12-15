@@ -1,5 +1,9 @@
 # Tilt, widen or deepen a lock at a handle (Section mode)
+
+*Turns, widens or thickens the lock at the picked handles only.*
+
 Needs: Edit points on and the lock's handles showing. U does nothing before that.
+
 1. Viewport: click the handle (Shift + click for more).
 2. U, or `Section` in the toolbar above the viewport. Houdini's handle goes, rings show.
 3. Drag sideways anywhere: tilt. Ctrl + drag: 15 degree steps. Shift + drag: width. Ctrl + Shift + drag: depth.

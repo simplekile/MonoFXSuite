@@ -1,5 +1,9 @@
 # Shape a lock by hand (Edit points)
+
+*Moves, rotates or scales the handles along a lock's guide curve.*
+
 Needs: the lock selected and its eye on.
+
 1. Menu bar: Tools > Edit points (or Enter, or right click its row > Edit points). Its handles show in the viewport.
 2. Viewport: click a handle. Shift + click adds, Ctrl + click removes, Ctrl+A takes all.
 3. T move, R rotate, E scale, then drag Houdini's handle.

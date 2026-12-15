@@ -6,7 +6,7 @@ from pathlib import Path
 
 root = Path(__file__).parent / "samples"
 known = "\n".join(p.read_text(encoding="utf-8") for p in (root / "controls").glob("*.md"))
-names = set(re.findall(r"\*\*(.+?)\*\* \(", known)) | set(re.findall(r"^\s*- ([^:\[\n]+?)(?= \[|:|$)", known, re.M))
+names = set(re.findall(r"^\| \*\*(.+?)\*\*", known, re.M))
 bad = [(p.name, n) for p in [root / "index.md", *(root / "howto").glob("*.md")]
        for n in re.findall(r"`([^`]+)`", p.read_text(encoding="utf-8")) if "/" not in n and n not in names]
 for page, name in bad:
