@@ -4,5 +4,5 @@ Needs: the lock, the group or All locks selected in the LOCKS tree.
 
 Check: the name turns bold (set here).
 Some locks of a group did not change: they have their own value (bold on the lock), which wins over the group's.
-Back to the inherited value: the reset arrow beside the value (shown only while the row has its own value).
+Back to the inherited value: `Reset` (a turning arrow) beside the value, there only while the row has its own value.
 All settings of the lock at once: right click its row > Reset settings.

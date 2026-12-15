@@ -34,7 +34,7 @@ How to:
 
 Every control, by place:
 - `controls/panel.md`: top line, top bar, SHELLS, tree buttons, bottom bar
-- `controls/properties.md`: what a selected lock or group shows: settings, OVERLAP, SHOT, Effects and Shading tabs
+- `controls/properties.md`: what a selected lock shows: settings, OVERLAP, LOOK, SHOT, the Effects and Shading tabs
 - `controls/menus.md`: File, Tools, Display, Locks, Effects menus
 - `controls/viewport.md`: the toolbar above the viewport, right-click menus, keys of each tool
 - `controls/keys.md`: the panel's keys

@@ -26,6 +26,8 @@ Shown only while a lock, a group or All locks is selected in the LOCKS tree.
 - **Latest join** (setting: slider + field): How far along the lock a strand may join it. A strand rooted past this share of the lock's length grows from the lock's root instead, so a lock hanging free past the skin it lies on gets no short strands joining it halfway. 1: off (strands join where their root is)
 - **Lock depth min** (setting: slider + field): The lock is at least this share of its width deep, after Lock depth ×: a flat ribbon gets depth, an oval across (full in the middle, none at the edges). 0: off
 - **Root spread** (setting: slider + field): How far past its root area (Width x Depth at the root) the lock may grow, in cm along the skin, to fill bald gaps between locks. 0: the root area only
+
+### Properties column › OVERLAP (a lock selected)
 - **Add** (button): Stack 1: where this lock overlaps another lock that adds too, both grow at full density
 - **Blend** (button): Stack 0, Edge 0, Strength 1: the overlap is shared, more of it to the lock whose root is nearer
 - **Split** (button): Stack 0, Edge 1, Strength 1: the overlap is cut by distance, each part to the nearer lock; the other locks' roots stay out of this lock's root area
@@ -33,7 +35,11 @@ Shown only while a lock, a group or All locks is selected in the LOCKS tree.
 - **Strength** (setting: slider + field): How strongly this lock claims skin it overlaps with others (0-4): the share goes by Strength / distance from each root
 - **Edge** (setting: slider + field): 0: the overlap blends from one lock to the other; 1: it is cut by distance, each part to the stronger claim
 - **Stack** (setting: slider + field): 1: on another lock that stacks too, both grow at full density (they add); 0: the overlap is shared. Between a 1 and a 0 the overlap is shared
+
+### Properties column › LOOK (a lock selected)
 - **Section shape** (menu): The lock's cross-section shape (Section shape effect): pick a shape, or Edit for keys along the strand. From tool default
+
+### Properties column › SHOT (a lock selected)
 - **Motion** (menu): How this lock moves in a shot. Rig mesh: it follows its tube of the animated rig mesh (input 2). Modelled mesh: it follows its own modelled card, animated in input 2 beside the tubes, roots on the animated scalp (input 4); without its card in input 2 it stays at rest on the skin. Houdini sim: its guide goes out on output 4 (Sim guides) for a Vellum hair sim, and the simmed guide wired into input 4 carries it, roots on the scalp; with nothing wired it follows the rig mesh.
 - **Side** (menu): The side its bones end in: .l, .r or .x (Auto-Rig Pro's names). Auto: from where the lock lies against the head's centre plane (left = the character's left, +X). The side is frozen with the bone names at the first publish; after that a change reaches the bones through Rename bones (the lock's menu).
 
@@ -56,6 +62,8 @@ Shown only while a lock, a group or All locks is selected in the LOCKS tree.
 
 ### Properties column
 - **On** (checkbox): Shade: every lock drawn as strands at its real width, in one hair color with darker roots and lighter tips, under a hair material with a live highlight (view only, not saved). Properties › Shading sets the look
+
+### Properties column › HAIR
 - **Hair color** (menu): The hair color this lock draws in while Shade is on (a group's reaches its locks; none = the groom's hair color). View only: never in the hair or the publish
 - **Natural** (button): Today's look as a ramp: darker roots, lighter tips, all following Hair color (one undo step)
 - **Ombré** (button): Hair color at the roots fading to a light dyed colour at the tip (one undo step)
@@ -66,6 +74,8 @@ Shown only while a lock, a group or All locks is selected in the LOCKS tree.
 - **Linear** (button): Keys blend in straight lines
 - **Hard** (button): No blend: each key's color holds until the next key (bands)
 - **Random** (setting: slider + field): A random brightness per strand
+
+### Properties column › MATERIAL
 - **Roughness** (setting: slider + field): The material's roughness: low is a sharp highlight
 - **Rough random** (setting: slider + field): A random roughness per strand (five materials, stepped)
 - **Rough min** (setting: slider + field): The lowest roughness a strand gets from the random

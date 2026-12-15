@@ -1,145 +1,127 @@
-# A tool guide an agent grasps fast (first case: MONO Grooming)
+# A tool guide an agent grasps fast
 
-2026-12-15, code at `origin/main` f5794776. Samples, questions and scripts: [`agent_tool_guide/`](agent_tool_guide/).
+First case: the MONO Grooming panel. 2026-12-15, code at `origin/main` f5794776.
 
-## Result
+## Recommendation
 
-**Recommended form: a short index plus small files read on demand, the control reference generated from the panel, the
-overview and the how-tos written by hand.**
+**A short index that points to small files. The list of controls is generated from the panel; the overview and the
+how-tos are written by hand.**
 
-**The agent test has not been run, so this is a recommendation without agent scores.** `claude -p` on this PC has an
-expired login, and the app's permission check refused the run of ten fresh agents. The questions and the key were
-committed before the samples (4ea627d4); the test is ready in `run_test.js`. What was measured without agents:
+> **Not proven yet.** No agent has been tested (0 runs), so there are no scores. The `claude` command on this PC has an
+> expired login, and the app's permission check refused the run of ten fresh agents. The test is ready:
+> [questions and key](agent_tool_guide/questions.md), [script](agent_tool_guide/run_test.js).
 
-- **The reference can be generated.** A 200-line prototype opens the panel offscreen (no Houdini) and writes every
-  control it sees with its place, kind, tooltip, menus, keys and viewport toolbar: 249 entries, about 21,000
-  characters (roughly 5,000 tokens). Every panel control it listed had a name and help text.
-- **Generated text alone is not enough.** It lacks what must be true first, what happens across tools, and how values
-  are inherited. It also repeats the code's mistakes (see "Found on the way").
-- **Task steps alone are not enough.** The four how-tos name 25 of the 221 different names in the reference, so "what
-  is this button" goes unanswered outside the four tasks.
-- **Reading cost for one question:** one page is about 25,300 characters every time (about 6,300 tokens); the index
-  plus one file is 3,100 to 10,200 (about 800 to 2,600 tokens).
+**To decide:** this form or another (table below), and whether to run the test first. The full guide is not written.
 
-The user's doubt about task lists alone holds. Lead 105's three parts (Overview, How to, Controls) are the right
-content; what changes is that Controls is generated and the parts are separate files.
+## What it looks like
 
-## Scores
+```
+index.md            by hand     the overview, and which file answers what
+howto/<task>.md     by hand     one task a file, under 20 lines
+controls/*.md       generated   every control by place, with its tooltip; never edited
+```
 
-| Form | Correct (of 33) | Wrong names | Missing preconditions (of 10) | Tokens | Turns |
-|---|---|---|---|---|---|
-| No guide | not run | not run | not run | not run | not run |
-| Task steps only | not run | not run | not run | not run | not run |
-| Generated controls only | not run | not run | not run | not run | not run |
-| One page | not run | not run | not run | not run | not run |
-| Index + small files | not run | not run | not run | not run | not run |
+One how-to, as the artist or the agent reads it ([all samples](agent_tool_guide/samples/)):
 
-Runs made: 0. Planned: 10 (5 forms, 2 each, Sonnet), then single-question runs of page against index for the tokens.
+> **Tilt, widen or deepen a lock at a handle (Section mode)**
+> Needs: Edit points on and the lock's handles showing. U does nothing before that.
+> 1. Viewport: click the handle (Shift + click for more).
+> 2. U, or `Section` in the toolbar above the viewport. Houdini's handle goes, rings show.
+> 3. Drag sideways anywhere: tilt. Ctrl + drag: 15 degree steps. Shift + drag: width.
+>
+> Check: the HUD reads "Edit points: Section".
+> A drag does nothing: no handle is picked.
 
-### What each form contains (a reading by the author, not a score)
+One generated control, under its place "Properties column › OVERLAP":
 
-Which of the key's 33 points the text gives at all. The author of this table also wrote the questions and the samples,
-so it can show what is **absent** from a form, never how well an agent does with it.
-
-| Form | Points in the text | Not there | Characters read |
-|---|---|---|---|
-| Task steps only | 29 | overlap preset (Q14), full inheritance order (Q3), that an unknown button does not exist (Q11) | 2,400 |
-| Generated controls only | 27 | a lock's own value beats its group's (Q2), inheritance order (Q3), no handles on a hidden lock (Q12), that an unknown button does not exist (Q11); contradicts itself on the tilt ring (Q13) | 20,900 |
-| One page / index + files | 33 | nothing (same text in both) | 25,300 / 2,800 + files |
-
-Task steps look good here because 11 of the 14 questions lie inside the four tasks.
+> **Win** (button): Stack 0, Edge 0, Strength 4: this lock claims most of the overlap (about 80 / 20 next to a lock of
+> Strength 1; it is relative); the other locks' roots stay out of its root area
 
 ## The forms compared
 
-| Form | For | Against |
-|---|---|---|
-| Task steps only | shortest; says preconditions | silent outside its tasks; all by hand |
-| One page | one read, nothing to choose; fits (about 6,300 tokens) | the whole page for each question; grows with every how-to |
-| **Index + small files** | reads what the question needs; a changed task touches one file | an extra read or two; the index line must say when to open a file |
-| Structured data (JSON) | a program can look a name up | same facts in more characters; nobody reads it by hand. Useful later behind an MCP tool, from the same generator |
-| Generated reference + hand how-tos | stays true to the panel | needs a test to keep both in step |
+| Form | Read for one question | Strong at | Weak at |
+|---|---|---|---|
+| Task steps only | 2,450 characters | short; says what is needed first | silent outside its tasks: the four samples name about 14 of the 221 names listed |
+| Generated controls only | 21,000 | every button; stays true to the panel | no order of steps, no inheritance rules, repeats wrong tooltips |
+| One page with everything | 25,500 (about 6,400 tokens) | one read, nothing to choose | all of it for every question; grows with each how-to |
+| **Index + small files** | **3,100 to 10,400 (about 800 to 2,600 tokens)** | same text as the page, reads only what it needs | the agent must open the right file |
+| Structured data (JSON) | not built | a program can look a name up | hard for a person to read; useful later behind an MCP tool |
 
-Where the agent gets it:
+Read for one question: the whole guide, or the index plus one file. Tokens are characters / 4, not measured.
+
+The user's doubt holds: task steps alone are not enough. Lead 105's three parts (Overview, How to, Controls) are the
+right content; here they are separate files, and Controls is generated.
+
+**The one real risk** is the last column: an agent that opens the wrong file. The test measures it. If it happens, the
+same files joined make the one page.
+
+## Why generate the controls
+
+A prototype ([`gen_controls.py`](agent_tool_guide/gen_controls.py)) opens the panel without Houdini and writes what it
+finds: 249 entries (221 different names) from the panel, its menus, the viewport toolbar, the right-click menus and the
+keys.
+
+- **It finds most of the help already written.** All 71 entries of the panel itself have a tooltip; 47 of the 74
+  menu entries have none.
+- **It shows how fast the panel moves.** In three days (12 to 15 December) 5 entries were new and 2 help texts changed.
+- **It must live beside the panel with a test.** It could not read the panel of 8 December, whose code lacked names it
+  relies on.
+
+What it does not do yet:
+
+- The tree's rows and eyes, the search field, the version field and two buttons without a name are left out.
+- An icon button gets its spoken name, which is not on screen. One menu reads "Cross-section" on screen and "Section
+  shape" in the list. Machimi looks for visible words, so both names are needed.
+- Names from the test scene come along ("Fringe", "Effects 5").
+- Not opened: several locks, a group, density, mask and effect layers, the Shell tool, Paint.
+
+## Where the agent gets it
 
 | Source | Verdict |
 |---|---|
-| Files in the repo, shipped with the suite | **Use.** The installer copies `tools/*`, so Machimi finds them on any artist's PC |
-| A skill | A thin one can point at the same index; a project skill alone does not reach Machimi's sessions |
-| The HDA's Help (F1) | Keep for the artist. It documents the node's parameter pane, not the panel's controls; it is already built from code (`build_hda.help_section`, guarded by `test_grooming_parm_help.py`) and can take the overview and how-tos later |
-| An MCP tool ("page for this control") | Later, if reading files proves slow: the same files behind it. It is Machimi's to build |
+| Files in `tools/fx/grooming/guide/` | **Use.** The installer copies `tools/`, so they are on the artist's PC for Machimi |
+| A skill | Optional: a thin one that points at the same index. A skill in this repo does not reach Machimi's sessions |
+| The HDA's Help (F1) | Keep for the artist. It is already built from code, but covers the node's parameters, not the panel |
+| An MCP tool, "the page for this control" | Later, over the same files. Machimi's to build |
 
-What the official documents say (local copies; the web download was refused, so the online versions were not checked):
+## How it stays up to date
 
-- Anthropic, skill authoring best practices: an overview file that points to details read when needed; main file under
-  500 lines; references one level deep, since nested ones may be read only in part; one term for one thing; write the
-  evaluations before the long documentation.
-- SideFX, Houdini 22 help, "Documenting your assets": title, one-sentence summary, what / why / where, inputs,
-  parameters by tab with `#id`. The first paragraph of a parameter's help becomes its tooltip: one text for both, as
-  proposed here. SideFX's own Guide Groom page puts tools and keys before its parameters.
+1. A test generates the controls again and fails when they differ.
+2. A test looks up every control a hand-written file names ([`check_names.py`](agent_tool_guide/check_names.py), passes
+   on the samples). It catches a renamed or removed control.
+3. A person checks the steps. No test sees a step that became wrong while its names stayed. It happened here: a sample
+   said one setting could not be reset alone, and only reading the code showed its `Reset` button.
 
-## Template
+## Writing the whole panel
 
-```
-tools/fx/grooming/guide/
-  index.md          by hand, under 60 lines: what it is, where things are, how it behaves, list of files
-  howto/<task>.md   by hand, under 20 lines each
-  controls/*.md     generated, never edited
-```
+- Finish the generator (the gaps above) and its two tests.
+- About 15 to 20 how-tos, a rough count: detect and regions, groups, density layers, masks, paint, effects, draw lock,
+  shells, root area and overlap, shading, motion and bones, publish, shot.
+- Try each how-to step by step in Houdini. The samples were checked against the code only, and no artist has read them.
 
-`index.md`: **What it is** (2 sentences), **Where things are** (each area and its side of the screen), **How it
-behaves** (selection, inheritance, modes, undo: the rules no single control shows), **Read next** (one line a file:
-what it answers, in the artist's words), and "a control in none of these files does not exist: say so".
-
-A how-to:
+Template of a how-to:
 
 ```
 # <what the artist wants, in their words> (<tool name>)
 Needs: <what must be selected, on or open first>
-1. <place>: `Exact words` ...      one action a step, place first
+1. <place>: `Exact words` ...      one action a step, the place first
 Check: <what shows on screen when it worked>
-<what goes wrong, as the artist says it>: <why and what to do>
+<what goes wrong, as the artist says it>: <why, and what to do>
 ```
 
-A control (generated): `- **Exact words** (kind[, greyed in this state]): tooltip`, under its place and state.
+## Wrong texts found in the tool
 
-Samples in this form: [`index.md`](agent_tool_guide/samples/index.md),
-[`howto/`](agent_tool_guide/samples/howto/), [`controls/`](agent_tool_guide/samples/controls/). One text serves both
-readers: the artist reads the same how-tos, the agent adds the pointing.
+Not changed here. A guide made from these tooltips repeats them, so fix them in the code.
 
-## Keeping it up to date
+- **The tilt ring.** Three texts say the ring tilts (`tools/fx/grooming/spine.py` lines 47, 57, 96). The rings show only
+  in Section mode (`apps/houdini/grooming_points_state.py` line 1075).
+- **Input numbers.** Anim's tooltip calls the animated hair mesh input 3; Motion's calls the same input 2.
 
-The panel's UI files changed in 123 commits from 3 to 15 December. From 12 to 15 December the reference gained 5
-entries, lost none, and 2 help texts changed. The same prototype could not read the panel of 8 December: it uses names
-inside the panel's code that did not exist yet. So it must live in the repo and be tested with the panel.
+## Sources
 
-1. A test regenerates `controls/` and fails when it differs, with the command to run.
-2. A test checks each `name` in backticks in the hand-written files against the reference (`check_names.py`; it
-   passes on the samples). It catches renamed and removed controls.
-3. Neither catches a step that became wrong while its names stayed. While writing the samples, one sentence said a single
-   setting could only be reset with all the others; the code has a reset button per setting, and only reading the code
-   found it. So a change to a tool's behaviour includes its how-to, and a reviewer tries the steps.
+- **Anthropic, skill authoring best practices:** an overview that points to files read when needed, links one level
+  deep, tests written before the long text.
+- **SideFX, Houdini 22 help, "Documenting your assets":** summary, overview, parameters by tab. The first paragraph of a
+  parameter's help is its tooltip: one text for both, as here.
 
-## What the whole panel would take
-
-- Generator: from prototype to tool with its test. Missing states: several locks, a group, an orphan, density / mask /
-  effect layers selected, the Shell tool, Paint. Tree rows, eyes and sliders without a label are not listed yet.
-- About 15 to 20 how-tos by a rough count of the tools (Detect and Update regions, groups, density layers, masks,
-  paint, each kind of effect, draw lock, shells, root area and overlap, shading, motion and bones, publish, shot).
-- Each how-to checked step by step against the code or in Houdini.
-
-## Found on the way (tool texts, not changed)
-
-- **The tilt ring.** The tooltips of Edit points (`spine.py:47`), the T / R / E shortcut (`spine.py:96`) and the panel's Tilt
-  field (`spine.py:57`) say the ring tilts. The rings show only in Section mode (`grooming_points_state.py:1075`).
-- **Input numbers.** The Anim tooltip counts inputs from 1 ("animated hair mesh wired into input 3"); Motion's counts the same
-  input from 0 ("animated rig mesh (input 2)") and then says "animated scalp (input 4)", which counts from 1.
-
-A guide made from these texts repeats them, so they are best fixed in the code.
-
-## Not tested
-
-- Any agent, with or without a guide: no scores, no measured tokens or turns. Token figures are characters / 4.
-- Whether an agent opens the right file from the index, the one real risk of the recommended form. If it does
-  not, fall back to one page: the same files joined.
-- The samples on screen, in Houdini or with Machimi. Steps were checked against the code only.
-- An artist reading it.
+Both read from copies on this PC; the web versions were not checked.

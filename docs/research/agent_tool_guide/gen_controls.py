@@ -16,6 +16,7 @@ from pathlib import Path
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 sys.path[:0] = [os.getcwd(), str(Path("tests").resolve())]
 
+from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLabel, QLineEdit, QAbstractSlider,  # noqa: E402
                                QWidget)
 
@@ -24,7 +25,7 @@ PLACES = (("NodeRow", "Top line (node)"), ("RestAnim", "Top bar"), ("TopBar", "T
           ("FolderTabs", "Properties column: tabs"), ("PropsPane", "Properties column"), ("TreePane", "LOCKS tree"))
 MENU_ROWS = ("Motion", "Side")     # rows whose value is a menu: the row says it, the menu itself is skipped
 KINDS = {"QCheckBox": "checkbox", "QLineEdit": "field", "QPushButton": "button", "QToolButton": "button"}
-stats = {"controls": 0, "no_tip": [], "no_name": []}
+stats = {"controls": 0, "skipped": [], "no_tip": [], "no_name": []}
 
 
 def clean(text: str) -> str:
@@ -50,6 +51,10 @@ def place_of(w) -> str:
 
 def controls(ui) -> list[tuple[str, str, str, str]]:
     out = []
+    top = lambda w: w.mapTo(ui, QPoint(0, w.height() // 2)).y()  # noqa: E731
+    # OVERLAP, LOOK, SHOT ...: the words beside a control whose own words repeat ("Add", "Reset")
+    heads = sorted((top(x), clean(x.text())) for x in ui.findChildren(QLabel)
+                   if x.isVisibleTo(ui) and place_of(x) == "Properties column" and clean(x.text()).isupper())
     for w in ui.findChildren(QWidget):
         if not w.isVisibleTo(ui):
             continue
@@ -68,18 +73,24 @@ def controls(ui) -> list[tuple[str, str, str, str]]:
             if name in MENU_ROWS:
                 continue
         else:
+            if isinstance(w, QLineEdit) and place_of(w) != "Properties column":
+                stats["skipped"].append(f"field in {place_of(w)}: {clean(w.toolTip())[:40]}")
             continue                       # sliders and fields: said by their row's label
         tip = tip_of(w, name)
         if not w.isEnabled():
             kind += ", greyed in this state"
         if not name and not tip:
+            stats["skipped"].append(f"{type(w).__name__} in {place_of(w)}")
             continue
         stats["controls"] += 1
         if not tip:
             stats["no_tip"].append(name)
         if not name:
             stats["no_name"].append(tip[:60])
-        out.append((place_of(w), name or "(no name)", kind, tip))
+        place = place_of(w)
+        section = [text for y, text in heads if y <= top(w)][-1:] if place == "Properties column" else []
+        place = " › ".join([place, *section])
+        out.append((place, name or "(no name)", kind, tip))
     return out
 
 
@@ -204,4 +215,5 @@ if __name__ == "__main__":
         (folder / f"{name}.md").write_text(text + "\n", encoding="utf-8", newline="\n")
         print(f"{name}.md: {len(text)} characters")
     print(f"{stats['controls']} panel controls; no help: {len(stats['no_tip'])} {stats['no_tip']};"
-          f" no name: {len(stats['no_name'])} {stats['no_name']}")
+          f" no name: {len(stats['no_name'])} {stats['no_name']};"
+          f" left out: {sorted(set(stats['skipped']))}")
