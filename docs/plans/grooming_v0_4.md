@@ -3155,3 +3155,8 @@ user's look in the GUI.
   Options: A the mesh (and the guide) opens to the root oval at the root, hair unchanged (the lead's pick); B the root
   area narrows to the card's own root width, hair roots bunch up and cover less skin. The user: A ("ok làm đi").
   Rig mesh stays as on main until the user is asked. Trạng thái: ◐ 157, branch claude/grooming-mesh-root-follows-hair.
+
+- **2026-12-15, a guide for agents (asked by the user through Machimi's lead, session 001).** One text that people read and
+  Machimi's agent uses to lead them on the panel. The user doubted a list of specific tasks, then asked for a session to
+  find the form an agent grasps fastest. Trạng thái: ◐ 158 (study and samples only); the user picks the form, then the
+  guide is written.
