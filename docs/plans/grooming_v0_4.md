@@ -3225,4 +3225,5 @@ user's look in the GUI.
   rechecked in the GUI; left: the Rest | Anim switch is stale after a run. The user's picks
   ("Chốt cả hai"): selected rows in the tool's blue (A); on a shot's node the primary goes to the Shot page instead of Publish.
   Both, the guide and the changelog are in #173
-  (7deda050, out of draft; pytest 3243 passed); the lead's last GUI look passes. ○ waits for the user's word to merge. Not checked: a Karma render, a real shot, a long range.
+  (7deda050, out of draft; pytest 3243 passed); the lead's last GUI look passes. ✅ merged a9c9ce56 (the user: "Merge đi").
+  F1-F6 are all in main. Left to prove: a Karma render and a real shot. Not checked: a Karma render, a real shot, a long range.
