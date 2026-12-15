@@ -236,10 +236,12 @@ class EffectsMixin:
             out["replaced"].pop(e.id, None)
         return out
 
-    def inherited_words(self, data: model.GroomData, owner: tuple) -> str:
-        """The quiet line under a row: "+ 2 from All locks", "+ 1 from All locks, Clump replaced"."""
+    def inherited_words(self, data: model.GroomData, owner: tuple, brief: bool = False) -> str:
+        """The quiet line under a row: "+ 2 from All locks", "+ 1 from All locks, Clump replaced". `brief`: what runs
+        comes alone when a whole row above is replaced ("+ 1 from hair_bang"), else "Clump replaced": the full line was cut
+        in a docked panel and is the note's tooltip."""
         facts = self.effect_facts(data, owner)
-        parts = []
+        parts, gone_parts = [], []
         sources: list[tuple] = []
         for e in data.added_effects():
             if (e in facts["runs"] or e.id in facts["replaced"]) and e.owner() not in sources:
@@ -251,8 +253,8 @@ class EffectsMixin:
             if n:
                 parts.append(f"+ {n} from {name}" + (f", {', '.join(gone)} replaced" if gone else ""))
             else:
-                parts.append(f"{', '.join(gone)} from {name} replaced")
-        return "; ".join(parts)
+                gone_parts.append(', '.join(gone) + ("" if brief else f" from {name}") + " replaced")
+        return "; ".join(parts if brief and parts else parts + gone_parts)
 
     def _replaces(self, data: model.GroomData) -> dict[int, dict[int, list[int]]]:
         """{effect: {effect it replaces: the locks where it does}} over the groom."""
@@ -604,15 +606,27 @@ class EffectsMixin:
             if sizes[k] >= sizes[k - 1] - 1e-12:
                 out.append(f"Level {k + 1} ({sizes[k] * u:.2f} cm) is not smaller than level {k} ({sizes[k - 1] * u:.2f}"
                            f" cm): it nests in level {k}'s clumps and gives fewer clumps. Make each level smaller.")
-        below = [x for x in data.effects[:data.effects.index(e)] if x.kind == "clump" and x.on and x.params.get("levels")]
-        if below and sizes:
-            prev = below[-1]
+        for prev in self._clumps_before(data, e) if sizes else ():
             finest = float(prev.params["levels"][-1]["size"])
             if sizes[0] >= finest - 1e-12:
                 out.append(f"Level 1 ({sizes[0] * u:.2f} cm) is not smaller than {prev.name}'s finest level"
                            f" ({finest * u:.2f} cm), which runs before it: it nests in those clumps and gives fewer."
                            f" Make it smaller, or move it under {prev.name}.")
+                break
         out += self._clump_over_lock(data, e, sizes)
+        return out
+
+    def _clumps_before(self, data: model.GroomData, e: fx.Effect) -> list[fx.Effect]:
+        """The Clumps whose clumps this one nests in: on each lock it runs on, the last one that runs there before it. One
+        it replaces, or one on other locks, never does."""
+        out: list[fx.Effect] = []
+        for i in data.locks_of(e.owner()):
+            run = data.effects_on(i)
+            if e.id not in run:
+                continue
+            before = [x for x in map(data.effect, run[:run.index(e.id)]) if x.kind == "clump" and x.params.get("levels")]
+            if before and before[-1] not in out:
+                out.append(before[-1])
         return out
 
     def _clump_over_lock(self, data: model.GroomData, e: fx.Effect, sizes: list[float]) -> list[str]:
@@ -1067,6 +1081,19 @@ class EffectsMixin:
         """"Make own": a copy on the selected row in place of the one that reaches it from above."""
         return self.effects_copy_to(effect_id)
 
+    def _lost_words(self, data: model.GroomData, old: tuple, new: tuple) -> str:
+        """"; hair_bang's 20 locks lose it": whose locks no longer have an effect moved from `old` to `new`."""
+        had = data.locks_of(old)
+        lost = sorted(set(had) - set(data.locks_of(new)))
+        n = len(lost)
+        if not n:
+            return ""
+        if old[0] == "locks":
+            return f"; {data.lock(lost[0]).name} loses it" if n == 1 else f"; the {n} locks it was on lose it"
+        other = "other " if n < len(had) else ""
+        whose = f"the {other}" if old[0] == "all" else f"{self.owner_name(data, old)}'s {other}"
+        return f"; {whose}{n} lock{'s lose' if n != 1 else ' loses'} it"
+
     def effects_move_to(self, effect_id: int, row) -> bool:
         """The effect, with its masks, now lies on another row: the locks it leaves lose it."""
         put = self._fx_call("effects_rehome")
@@ -1075,7 +1102,7 @@ class EffectsMixin:
         if put is None or e is None or e.base:
             return False
         owner = self._row_owner(data, row)
-        lost = set(data.locks_of(e.owner())) - set(data.locks_of(owner))
+        lost = self._lost_words(data, e.owner(), owner)
         ids = self._fx_run(f"Move {e.name}", lambda: put(self.node, effect_id, owner))
         if ids is None:
             return False
@@ -1084,10 +1111,8 @@ class EffectsMixin:
             return False
         self._show_effect(ids[0], owner)
         data = self.data()
-        n = len(lost)
         self.view.set_message(f"Moved {e.name} to {self.owner_words(data, owner)}{self._on_what(data, ids[0])}"
-                              + (f"; {n} lock{'s' if n != 1 else ''} lose{'s' if n == 1 else ''} it" if n else "")
-                              + " (Ctrl+Z takes it back)")
+                              f"{lost} (Ctrl+Z takes it back)")
         return True
 
     def effects_duplicate(self, effect_id: int | None = None) -> int | None:
@@ -1114,7 +1139,7 @@ class EffectsMixin:
         shelf button."""
         data = self.data()
         owner = self._row_owner(data, row)
-        to = self.owner_words(data, owner)
+        to, lost = self.owner_words(data, owner), ""
         if isinstance(what, str):
             plans, text = data.plan_effect(what, owner), f"Add {ADD_LABELS[what]} to {to}"
         else:
@@ -1127,15 +1152,13 @@ class EffectsMixin:
                 if e.owner() == owner:
                     return {"ok": False, "text": f"{e.name} already lies on {self.owner_name(data, owner)}"}
                 plans = data.plan_effect(e.kind, owner, skip=e.id)
-                n = len(set(data.locks_of(e.owner())) - set(data.locks_of(owner)))
-                text = f"Move {e.name} to {self.owner_name(data, owner)}, {n} lock{'s' if n != 1 else ''}" \
-                       f" lose{'s' if n == 1 else ''} it" if n else f"Move {e.name} to {to}"
+                text, lost = f"Move {e.name} to {to}", self._lost_words(data, e.owner(), owner)
         above = next((p["above"] for p in plans if p["above"] is not None), None)
         if above is not None:
             text += f", in place of the one on {self.owner_name(data, data.effect(above).owner())}"
         elif any(p["on_top"] for p in plans):
             text += ", on top"
-        return {"ok": True, "text": text}
+        return {"ok": True, "text": text + lost}
 
     def effect_menu(self, effect_id: int) -> dict:
         """What an effect's right-click menu needs: its title, its state, whether one of its kind reaches it from above."""

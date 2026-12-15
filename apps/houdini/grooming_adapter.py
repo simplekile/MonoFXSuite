@@ -1455,7 +1455,8 @@ def lock_infos(node) -> list[LockInfo]:
         a = area.get(lid, 0.0)
         # note 49: density x its skin, no section floor (as the HDA's region_frame); the root oval for the warning. A lock
         # held to its root oval (Spread 0) grows on the oval's free skin, not on the prims it owns
-        strands = logic.lock_strands(prim.floatAttribValue("density"), ovals.get(lid, a))
+        grow = ovals.get(lid, a)
+        strands = logic.lock_strands(prim.floatAttribValue("density"), grow)
         fw, fd, _ax, _tn = root_fp.get(lid, (0.0, 0.0, None, None))
         root_cm2 = logic.oval_cm2(fw, fd, unit_cm)
         root = tuple(prim.attribValue("root"))
@@ -1469,7 +1470,8 @@ def lock_infos(node) -> list[LockInfo]:
             root=root, length=length,  # type: ignore[arg-type]
             width=sum(widths) / max(len(widths), 1), thick=sum(thicks) / max(len(thicks), 1),
             twist=twists[-1] if twists else 0.0,
-            strands=int(round(strands)), region_area_cm2=a, floating_cm2=floating.get(lid, 0.0),
+            strands=int(round(strands)), region_area_cm2=a, grow_cm2=grow,
+            floating_cm2=floating.get(lid, 0.0),
             auto_strands=int(round(strands)), root_cm2=root_cm2, few_strands=logic.few_strands(a, root_cm2),
         ))
     # density layers (v0.2a): what the network grows under them. Its automatic roots are kept by the layers'
