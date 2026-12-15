@@ -5669,14 +5669,15 @@ i[]@rig_counts = counts; i[]@rig_faces = faces; f[]@rig_vuv = vuv;
 """
 VEX_RIG_TUBES = """// W8 F3 (t220): input 2 without the faces RIG_SHOT leaves out anyway (`_build_mesh`): a face whose every corner reads
 // groom_id (0, 0) exactly, the point attribute when there is one, else the vertex one (a modelled card beside the rig
-// mesh, the body of a USD input). Helen's cards are 780,000 of the 832,000 corners RIG_TOPO listed every frame
+// mesh, the body of a USD input). Helen's cards are 780,000 of the 832,000 corners RIG_TOPO listed every frame. It marks them (`rig_card`) and a
+// Blast removes them with the points only they use (t224: removeprim here cost 68 ms a frame on sh025, ~9 now)
 int hp = haspointattrib(0, "groom_id");
 if (!hp && !hasvertexattrib(0, "groom_id")) return;
 foreach (int v; primvertices(0, @primnum)) {
     vector g = hp ? vector(point(0, "groom_id", vertexpoint(0, v))) : vector(vertex(0, "groom_id", v));
     if (g.x != 0 || g.y != 0) return;
 }
-removeprim(0, @primnum, 1);
+i@rig_card = 1;
 setdetailattrib(0, "rig_cut", 1, "max");
 """
 VEX_RIG_TUBES_POINTS = """// and, once a face went, every point no face uses, as `_build_mesh` keeps only the points of the faces it keeps
@@ -5754,41 +5755,35 @@ for (int i = 0; i < np; i++) {
 }
 i@rs_ok = 1;
 """
-VEX_SHOT_DEFORM = _VEX_RIG_FRAME + """// v0.4 W5, per frame (plan 5.5): a strand of a lock that follows its tube (input 1, RIG_SHOT: this frame's ring
-// frames) is rebuilt from the frame at each point's station, P = c + rs_a w a + rs_b d b + rs_z n, and its root zone
-// blended in from the animated scalp (input 3): scalp-carried = the root's place there + (rest P - rest root) turned
-// by the tube's frame at the root's station since rest (S-ROOT's "tube" rotation), P = mix(scalp-carried, tube,
-// rs_w). The roots are the scalp's, never the rig mesh's (its root ring sits up to 2.55 cm off the skin). A frame
-// whose scalp cannot carry the roots (RIG_SHOT's rig_scalp_ok 0: not wired, another point count, a point not a number)
-// takes the tube-carried root. A lock that does not follow a tube this frame (not matched, not in the record, its tube
-// not a number) is carried rigidly by the skin at its root (the follicle frame, input 2 rest -> input 3), or stays at
-// rest without a good scalp
-int pts[] = primpoints(0, @primnum);
-int np = len(pts);
-if (np < 1) return;
+VEX_SHOT_DEFORM_PREP = _VEX_RIG_FRAME + """// v0.4 W5, per frame (plan 5.5), the strand's part of the deform (VEX_SHOT_DEFORM does the points): a strand of a
+// lock that follows its tube (input 1, RIG_SHOT: this frame's ring frames) is rebuilt from the frame at each point's
+// station, P = c + rs_a w a + rs_b d b + rs_z n, and its root zone blended in from the animated scalp (input 3):
+// scalp-carried = the root's place there + (rest P - rest root) turned by the tube's frame at the root's station since
+// rest (S-ROOT's "tube" rotation), P = mix(scalp-carried, tube, rs_w). The roots are the scalp's, never the rig mesh's
+// (its root ring sits up to 2.55 cm off the skin). A frame whose scalp cannot carry the roots (RIG_SHOT's rig_scalp_ok
+// 0: not wired, another point count, a point not a number) takes the tube-carried root. A lock that does not follow a
+// tube this frame (not matched, not in the record, its tube not a number) is carried rigidly by the skin at its root
+// (the follicle frame, input 2 rest -> input 3), or stays at rest without a good scalp.
+// Per strand: rs_mode 0 left as it is, 1 its tube (rs_fp the tube's prim on input 1, rs_scalp, rs_Rt, rs_now), 2 the
+// skin (rs_p0, rs_p1, rs_Rf). A Modelled-mesh lock whose card is there this frame (spare input -1, ANIM_CARDS' mm_ok)
+// is left as it is: the mm branch's put (VEX_MM_PUT) replaces each of its points after (t224: 0.12 s a frame on sh025)
+i@rs_mode = 0;
+if (primvertexcount(0, @primnum) < 1) return;
+int mok[] = detail(-1, "mm_ok");
+if (i@lock_id >= 0 && i@lock_id < len(mok) && mok[i@lock_id]) return;
 int scalp = detail(1, "rig_scalp_ok", 0) && i@rs_sprim >= 0;
 int fp = i@rs_ok ? findattribval(1, "prim", "lock_id", i@lock_id) : -1;
 vector c, a, b, n; float w, d;
 if (fp >= 0) {
     int rp[] = primpoints(1, fp);
     matrix3 Rt = ident();
-    vector now = 0, root0 = v@rs_root0;
+    vector now = 0;
     if (scalp) {
         rig_frame(1, rp, f@rs_rr, c, a, b, n, w, d);
         Rt = transpose(3@rs_m0) * set(a, b, n);
         now = primuv(3, "P", i@rs_sprim, v@rs_suv);
     }
-    for (int i = 0; i < np; i++) {
-        int p = pts[i];
-        rig_frame(1, rp, point(0, "rs_r", p), c, a, b, n, w, d);
-        vector tube = c + float(point(0, "rs_a", p)) * w * a + float(point(0, "rs_b", p)) * d * b
-                      + float(point(0, "rs_z", p)) * n;
-        if (scalp) {
-            vector x = point(0, "P", p);
-            tube = lerp(now + (x - root0) * Rt, tube, float(point(0, "rs_w", p)));
-        }
-        setpointattrib(0, "P", p, tube);
-    }
+    i@rs_mode = 1; i@rs_fp = fp; i@rs_scalp = scalp; 3@rs_Rt = Rt; v@rs_now = now;
 } else if (scalp) {
     int hp = i@rs_sprim; vector huv = v@rs_suv;
     int sp[] = primpoints(2, hp);
@@ -5798,10 +5793,29 @@ if (fp >= 0) {
     vector e1 = point(3, "P", sp[1]) - point(3, "P", sp[0]); e1 = normalize(e1 - n1 * dot(e1, n1));
     matrix3 m0 = set(e0, cross(n0, e0), n0), m1 = set(e1, cross(n1, e1), n1);
     matrix3 Rf = transpose(m0) * m1;
-    for (int i = 0; i < np; i++) {
-        vector x = point(0, "P", pts[i]);
-        setpointattrib(0, "P", pts[i], p1 + (x - p0) * Rf);
+    i@rs_mode = 2; v@rs_p0 = p0; v@rs_p1 = p1; 3@rs_Rf = Rf;
+}
+"""
+VEX_SHOT_DEFORM = _VEX_RIG_FRAME + """// v0.4 W5, per frame, the points (a point wrangle: P written from a prim wrangle with setpointattrib was applied
+// point by point, 0.40 s a frame on sh025's 3.4 M points, now ~0.03 s; t224): what VEX_SHOT_DEFORM_PREP gave the
+// strand. The same operations in the same order as the prim wrangle before, so the same bits
+int pr = vertexprim(0, pointvertex(0, @ptnum));
+int mode = prim(0, "rs_mode", pr);
+if (mode == 1) {
+    int rp[] = primpoints(1, prim(0, "rs_fp", pr));
+    vector c, a, b, n; float w, d;
+    rig_frame(1, rp, f@rs_r, c, a, b, n, w, d);
+    vector tube = c + f@rs_a * w * a + f@rs_b * d * b + f@rs_z * n;
+    if (prim(0, "rs_scalp", pr)) {
+        matrix3 Rt = prim(0, "rs_Rt", pr);
+        vector now = prim(0, "rs_now", pr), root0 = prim(0, "rs_root0", pr);
+        tube = lerp(now + (v@P - root0) * Rt, tube, f@rs_w);
     }
+    v@P = tube;
+} else if (mode == 2) {
+    matrix3 Rf = prim(0, "rs_Rf", pr);
+    vector p0 = prim(0, "rs_p0", pr), p1 = prim(0, "rs_p1", pr);
+    v@P = p1 + (v@P - p0) * Rf;
 }
 """
 # v0.4 W6 (plan 5.6, P11 (a)): the sim fallback's two hooks (apps/houdini/grooming_shot.py, rules in shot.py)
@@ -5854,16 +5868,20 @@ for (int i = 0; i < np; i++) setpointattrib(0, "pin", pts[i], int(i == 0));
 SIM_WIRED_EXPR = 'if(strcmp(opinputpath("..", 4), ""), 1, 0)'
 SHOT_POINT_ATTRIBS = "rs_r rs_a rs_b rs_z rs_w"
 SHOT_PRIM_ATTRIBS = "rs_ok rs_sprim rs_suv rs_root0 rs_rr rs_m0"
+SHOT_FRAME_PRIM_ATTRIBS = "rs_mode rs_fp rs_scalp rs_Rt rs_now rs_p0 rs_p1 rs_Rf"   # VEX_SHOT_DEFORM_PREP's, per frame
 
 
-def _shot_rig_deform(sub, prefix: str, strands, rest_frames, rig_shot):
-    """`strands` bound once at rest (VEX_SHOT_BIND) and rebuilt per frame (VEX_SHOT_DEFORM); the binding attributes
-    are taken off after."""
+def _shot_rig_deform(sub, prefix: str, strands, rest_frames, rig_shot, anim_cards):
+    """`strands` bound once at rest (VEX_SHOT_BIND) and rebuilt per frame: each strand's part (VEX_SHOT_DEFORM_PREP,
+    which leaves out the Modelled-mesh locks `anim_cards` says the mm branch puts back), then its points
+    (VEX_SHOT_DEFORM); the binding and per-frame attributes are taken off after."""
     scalp = sub.node("IN_SCALP")
     bind = _wrangle(sub, prefix + "_bind", VEX_SHOT_BIND, PRIM, [strands, rest_frames, scalp])
-    deform = _wrangle(sub, prefix, VEX_SHOT_DEFORM, PRIM, [bind, rig_shot, scalp, sub.node("ANIM_SCALP")])
+    prep = _wrangle(sub, prefix + "_prep", VEX_SHOT_DEFORM_PREP, PRIM, [bind, rig_shot, scalp, sub.node("ANIM_SCALP")])
+    _spare_input(prep, 0, prep.relativePathTo(anim_cards))
+    deform = _wrangle(sub, prefix, VEX_SHOT_DEFORM, POINT, [prep, rig_shot])
     return _node(sub, "attribdelete", prefix + "_clean", [deform], ptdel=SHOT_POINT_ATTRIBS,
-                 primdel=SHOT_PRIM_ATTRIBS)
+                 primdel=SHOT_PRIM_ATTRIBS + " " + SHOT_FRAME_PRIM_ATTRIBS)
 
 
 # Motion "Modelled mesh" per lock (the user's ask, 2026-12-14; rules in tools/fx/grooming/modelled.py): a lock set so
@@ -5955,17 +5973,25 @@ for (int i = 0; i < np; i++) {
     setpointattrib(0, "P", p, lerp(now + (x - root0) * Rr, y, w));
 }
 """ % {"sb": config.PIECE_SIGMA_BINS}
-VEX_MM_PUT = """// the Modelled-mesh locks back into the rig path's strands (input 0), point for point by the strand they came from
+VEX_MM_PUT_PREP = """// the Modelled-mesh locks back into the rig path's strands (input 0), point for point by the strand they came from
 // (input 1, prim mm_src), only for a lock whose card is there this frame (input 2 ANIM_CARDS' mm_ok per lock id); any
-// other strand is left as the rig path made it
+// other strand is left as the rig path made it. Per strand the prim it takes its points from (mm_put_mp, -1 none);
+// VEX_MM_PUT copies them (t224: setpointattrib from a prim wrangle was applied point by point)
+i@mm_put_mp = -1;
 int mp = findattribval(1, "prim", "mm_src", @primnum);
 if (mp < 0) return;
 int ok[] = detail(2, "mm_ok");
 int lid = i@lock_id;
 if (lid < 0 || lid >= len(ok) || !ok[lid]) return;
-int a[] = primpoints(0, @primnum), b[] = primpoints(1, mp);
-if (len(a) != len(b)) return;
-for (int i = 0; i < len(a); i++) { vector x = point(1, "P", b[i]); setpointattrib(0, "P", a[i], x); }
+if (primvertexcount(0, @primnum) != primvertexcount(1, mp)) return;
+i@mm_put_mp = mp;
+"""
+VEX_MM_PUT = """// each point of a strand VEX_MM_PUT_PREP named takes the point at the same place on that strand of input 1
+int vt = pointvertex(0, @ptnum);
+int mp = prim(0, "mm_put_mp", vertexprim(0, vt));
+if (mp < 0) return;
+vector x = point(1, "P", primpoint(1, mp, vertexprimindex(0, vt)));
+v@P = x;
 """
 # W8 F3 (t220): mm_piece_fit fits only the pieces of the Modelled-mesh locks. `mm_piece_samples` (rest only: its inputs
 # do not change per frame) empties the windows (idx, w) of every other lock's places, so VEX_PIECE_FIT keeps its
@@ -6022,7 +6048,9 @@ def _mm_branch(sub, prefix: str, strands, rig_out, anim_cards, mm_fk):
     root = _wrangle(sub, prefix + "_root", VEX_PIECE_ROOT, PRIM, [bind, sub.node("mesh_pu"), anim_cards])
     deform = _wrangle(sub, prefix + "_deform", VEX_PIECE_DEFORM, POINT, [root, mm_fk])
     zone = _wrangle(sub, prefix + "_zone", VEX_MM_ZONE, PRIM, [deform, bind, sub.node("ANIM_SCALP"), mm_fk])
-    put = _wrangle(sub, prefix + "_put", VEX_MM_PUT, PRIM, [rig_out, zone, anim_cards])
+    put = _wrangle(sub, prefix + "_put_prep", VEX_MM_PUT_PREP, PRIM, [rig_out, zone, anim_cards])
+    put = _wrangle(sub, prefix + "_put", VEX_MM_PUT, POINT, [put, zone])
+    put = _node(sub, "attribdelete", prefix + "_put_clean", [put], primdel="mm_put_mp")
     on = _node(sub, "switch", prefix + "_on", [rig_out, put])
     on.parm("input").setExpression(MM_ON_EXPR)
     return on
@@ -6041,6 +6069,8 @@ def _shot_net(sub) -> None:
     r_pick = _node(sub, "switch", "rig_anim_packed", [sub.node("IN_ANIM"), r_polys])
     r_pick.parm("input").setExpression('detail("../anim_kind", "packed", 0)')
     tubes = _wrangle(sub, "rig_tubes_only", VEX_RIG_TUBES, PRIM, [r_pick])
+    tubes = _node(sub, "blast", "rig_tubes_cut", [tubes], group="@rig_card==1", grouptype=4)
+    tubes = _node(sub, "attribdelete", "rig_tubes_clean", [tubes], primdel="rig_card")
     tubes = _wrangle(sub, "rig_tubes_points", VEX_RIG_TUBES_POINTS, POINT, [tubes])
     topo = _wrangle(sub, "RIG_TOPO", VEX_RIG_TOPO, DETAIL, [tubes])
     rest = _node(sub, "python", "rig_rest_frames", [sub.node("RIG_MESH")])
@@ -6067,13 +6097,13 @@ def _shot_net(sub) -> None:
     rig_shot_in = sub.node("RIG_SHOT")
     rig_shot_in.setInput(3, anim_cards)
     # output 1: where the piece deform refuses the input, the rig path when it is a rig mesh, else the rest groom
-    groom = _shot_rig_deform(sub, "groom_rig", sub.node("GROOM_REST"), rest, rig_shot)
+    groom = _shot_rig_deform(sub, "groom_rig", sub.node("GROOM_REST"), rest, rig_shot, anim_cards)
     groom = _mm_branch(sub, "groom_mm", sub.node("GROOM_REST"), groom, anim_cards, mm_fk)
     g_ok = _node(sub, "switch", "groom_rig_ok", [sub.node("GROOM_REST"), groom])
     g_ok.parm("input").setExpression(is_rig)
     sub.node("groom_deform_ok").setInput(0, g_ok)
     # the display (Shot deform on): every growing lock's strands from the hair cache, coloured as the piece deform's
-    disp = _shot_rig_deform(sub, "disp_rig", sub.node("hair_cache"), rest, rig_shot)
+    disp = _shot_rig_deform(sub, "disp_rig", sub.node("hair_cache"), rest, rig_shot, anim_cards)
     disp = _mm_branch(sub, "disp_mm", sub.node("hair_cache"), disp, anim_cards, mm_fk)
     col = _wrangle(sub, "disp_rig_color", VEX_HAIR_COLOR + _vex_ghost(2, "i@lock_id", "prim"), PRIM,
                    [disp, sub.node("SPINES"), sub.node("focus")])

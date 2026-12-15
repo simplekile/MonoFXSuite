@@ -1008,6 +1008,32 @@ is an input to `rig.py`, chosen by W3's network half.
   PASS; i11 sh025 0.449 s / match 0.209, sh020 0.536 / 0.143; the new `i16_<shot>_frame_cook_modelled` (timed alone,
   frames 11-20) sh025 0.796 s, sh020 0.860 s. pytest grooming 2372 passed. No GUI test.
 
+#### W8 re-check: Modelled mesh frame cost on sh025 (fix, 2026-12-15; branch `claude/grooming-sh025-speed`, sandbox `tests/t224_sh025_speed/`)
+
+- **The finding.** The independent W8 re-check (main dad6320b) read item 16's frame at 1.245 s on sh025 (limit 1.1 s)
+  and 0.979 s on sh020, against F3's 0.80 / 0.86 s.
+- **Load or cost.** Both: main measured the same way here gave 1.37 / 1.14 / 1.07 s on sh025 and 1.08 / 1.08 / 1.10 s
+  on sh020 with the machine at 22-42 % CPU (another session's hython, a GUI Houdini), first frame ~8.5-11 s against
+  F3's 7.3 s on an idle machine. #166 (Length range) changed no node of this path. So the code was under the limit
+  only on a quiet machine.
+- **Where it went** (perfMon, sh025 f15, main ec4dc27e, 1.20 s): `groom_rig` 418 ms (the shot deform writing 3.4 M
+  points with `setpointattrib` from a prim wrangle, the 0.9 M of the Modelled-mesh locks included, which `groom_mm_put`
+  overwrites after), `mm_piece_fit` 120-165, input 2's USD unpack + hair in the scene 213, `groom_mm_put` 43-79,
+  `rig_tubes_only` 68-74 (VEX `removeprim`), RIG_SHOT 36-54, ANIM_CARDS 31-48.
+- **The fix.** The shot deform is a prim pass (per strand: which way it moves and its frames; it leaves out the
+  strands the mm branch puts back) and a point pass doing the same operations in the same order: 418 -> ~33 ms. The mm
+  put the same way: 43 -> 13 ms. `rig_tubes_only` marks the faces and a Blast removes them: 68 -> ~9 ms. Display path
+  alike.
+- **Measured** (i16's run, `accept_v04_modelled.py run --mode mixed --back --no-ref`, frames 11-20, median after the
+  first, main and this build interleaved, CPU 22-42 %): sh025 1.37 / 1.14 / 1.07 -> 0.51 / 0.62 / 0.64 s, sh020
+  1.08 / 1.08 / 1.10 -> 0.61 / 0.60 / 0.64 s. Output 1's points, frames 11-20, 3 runs a build: main itself
+  gives two variants on each shot, apart on lock 40 only (49-64 points, at most 0.0078 cm, 1-2 float steps at that
+  distance from the origin), and every run of this build is bit-equal to one of them on every frame. sh025 f15 only:
+  output 1's attribute names and the display path's `disp_rig_ok` points equal.
+- **Accept** (`accept_v04.py --only`): i11 and i16 PASS on both shots, in two runs (the first run's i16 processes
+  ended at once with no output, cause not found; i16 was run again alone). Frame median i16 0.659 / 0.452 s, i11
+  0.261 / 0.316 s (sh025 / sh020, limit 1.1 s).
+
 #### W8 F3: grooming-check after Measure (fix, 2026-12-14; branch `claude/grooming-measure-check-fix`, sandbox `tests/t218_measure_check/`)
 
 - **The finding (W8 check 146, F3, Medium; the user: fix it).** Fresh Helen (defaults, fresh Detect), at rest, Measure

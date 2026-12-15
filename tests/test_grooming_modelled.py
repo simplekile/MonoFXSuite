@@ -146,10 +146,15 @@ def test_a_packed_input_with_tubes_takes_the_rig_path_only_with_a_modelled_lock(
 
 def test_the_put_copies_only_locks_whose_card_is_there():
     src = _build_src()
+    at = src.index("VEX_MM_PUT_PREP = ")
+    prep = src[at:src.index('"""', src.index('"""', at) + 3)]
+    assert 'detail(2, "mm_ok")' in prep and 'findattribval(1, "prim", "mm_src", @primnum)' in prep
     at = src.index("VEX_MM_PUT = ")
     put = src[at:src.index('"""', src.index('"""', at) + 3)]
-    assert 'detail(2, "mm_ok")' in put and 'findattribval(1, "prim", "mm_src", @primnum)' in put
-    assert "vector x = point(1, \"P\", b[i])" in put           # typed read (VEX picks the float overload otherwise)
+    assert 'prim(0, "mm_put_mp", vertexprim(0, vt))' in put
+    assert "vector x = point(1, \"P\", primpoint(1, mp, vertexprimindex(0, vt)))" in put   # typed read
+    assert "setpointattrib(" not in prep + put                  # t224: a point wrangle writes the points
+    assert 'primdel="mm_put_mp"' in src
 
 
 # W8 F3 (t220): what makes a Modelled-mesh frame cheaper must not change it
