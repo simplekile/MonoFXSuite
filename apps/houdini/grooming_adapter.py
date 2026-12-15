@@ -77,6 +77,7 @@ ATTR_OWNER_WEIGHT = "owner_weight"   # float array per frozen point: its owners'
 ATTR_OWNER_DIV = "owner_div"         # float array per frozen point: what each owner's density is divided by (v0.4 Root area)
                                      # unevenly (Root area: Strength x mask; note 49 Overlap before it), [] = evenly
 ATTR_REGION_TOKEN = "region_token"   # detail string on the frozen split: which split this session's note 30 cache is of
+NODE_OVAL_COUNT = "oval_count"        # spines with oval_cm2: the skin a lock held to its root oval grows on (lock_infos)
 NODE_HAIR = "HAIR"                   # strands at the current density (preview or full)
 NODE_PUBLISH_USD = "PUBLISH_USD"     # usdexport SOP fed by the rest groom
 NODE_GROOM_REST = "GROOM_REST"       # output 1 "Groom" before the shot deform: every lock, full, contract attribs
@@ -1420,6 +1421,7 @@ def lock_infos(node) -> list[LockInfo]:
     geo = _cooked(node, NODE_SPINES_LOCKS)
     after = _cooked(node, NODE_SPINES)
     scalp, area, floating = _region_areas(node)
+    ovals = _oval_areas(node, after)
     infos = []
     rows: dict[int, dict] = {}
     # v0.2b: the root and length after the edit, and the drawn locks (in SPINES only)
@@ -1451,8 +1453,9 @@ def lock_infos(node) -> list[LockInfo]:
             continue
         widths, thicks, twists = table[prim.number()]
         a = area.get(lid, 0.0)
-        # note 49: density x its skin, no section floor (as the HDA's region_frame); the root oval for the warning
-        strands = logic.lock_strands(prim.floatAttribValue("density"), a)
+        # note 49: density x its skin, no section floor (as the HDA's region_frame); the root oval for the warning. A lock
+        # held to its root oval (Spread 0) grows on the oval's free skin, not on the prims it owns
+        strands = logic.lock_strands(prim.floatAttribValue("density"), ovals.get(lid, a))
         fw, fd, _ax, _tn = root_fp.get(lid, (0.0, 0.0, None, None))
         root_cm2 = logic.oval_cm2(fw, fd, unit_cm)
         root = tuple(prim.attribValue("root"))
@@ -1494,6 +1497,39 @@ def lock_infos(node) -> list[LockInfo]:
 # the same: 29 of lock_infos' 43 ms on Helen, paid on every panel refresh that reads it. The last few nodes only.
 _REGION_AREAS: dict = {}
 _REGION_AREAS_KEEP = 8
+
+
+_OVAL_AREAS: dict = {}      # session id -> (key, {lock: cm2}), the last few nodes only (as _REGION_AREAS)
+
+
+def _oval_areas(node, spines) -> dict[int, float]:
+    """Per lock held to its root oval, the skin it grows on in cm2 (`build_hda.VEX_OVAL_COUNT`, region_frame's own
+    rule); no other lock is in it. {} on a node built before the count. Kept while the split (`_region_area_key`: the
+    ovals, owners and Exclusive locks are the split's) and the locks' groups are the same: the node reads the spines, so
+    it would cook on every edit (0.7 s on Helen at the hair's own sample count)."""
+    if node.node(NODE_OVAL_COUNT) is None:
+        return {}
+
+    def now():
+        split = _region_area_key(node)
+        return None if split is None else (split, tuple(spines.primIntAttribValues(config.ATTR_LOCK_ID)),
+                                           tuple(spines.primStringAttribValues(config.ATTR_GROUP)))
+
+    key = now()
+    kept = _OVAL_AREAS.get(node.sessionId()) if key is not None else None
+    if kept is not None and kept[0] == key:
+        return kept[1]
+    geo = _cooked(node, NODE_OVAL_COUNT)
+    if geo.findPrimAttrib("oval_cm2") is None or geo.findPrimAttrib(config.ATTR_LOCK_ID) is None:
+        return {}
+    out = {lid: cm2 for lid, cm2 in zip(geo.primIntAttribValues(config.ATTR_LOCK_ID),
+                                        geo.primFloatAttribValues("oval_cm2")) if lid >= 0 and cm2 >= 0}
+    if key is not None and now() == key:        # Houdini handles Qt events mid-cook: keep only what one state gave
+        _OVAL_AREAS.pop(node.sessionId(), None)
+        _OVAL_AREAS[node.sessionId()] = (key, out)
+        while len(_OVAL_AREAS) > _REGION_AREAS_KEEP:
+            del _OVAL_AREAS[next(iter(_OVAL_AREAS))]
+    return out
 
 
 def _region_area_key(node):

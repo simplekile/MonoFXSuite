@@ -4107,5 +4107,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     several times, hairclump is not stable from run to run).
   - grooming-check: `_plain` effects (Clump, Length, Frizz not on top) count as v0.2b's work in `base_groom`; measuring
     "without" an effect that replaces another sets its opacity to 0, since off would bring the one above back.
+  - The count the panel says (`lock_infos`) for a lock held to its root oval is density x the oval's free skin (node
+    `oval_count`, `_oval_areas`), by the code region_frame grows it with (`VEX_OVAL_SAMPLES`); it was density x the prims
+    it owns (Helen: 110,195 said, 173,233 grown). Kept per split and groups, since the node reads the spines (0.7 s an
+    edit otherwise). Check: `accept_lock_counts.py`. Left: `_held_factors` (the cook's cap of 100,000 a lock) still counts
+    by prims.
   - View: `ui_shelf.py` (the buttons, the +'s menu, cell menus), `ui_stack.plan_effect_drop` (what a drop does, its tag).
     Not built: pinning kinds on the shelf, saved effects.

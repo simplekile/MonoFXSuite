@@ -44,6 +44,7 @@ from __future__ import annotations
 import glob
 import math
 import os
+import re
 import sys
 
 import hou
@@ -767,6 +768,84 @@ OVAL_SAMPLES_MIN = 400
 OVAL_SAMPLES_MAX = 12000
 OVAL_LLOYD_STEPS = 12
 
+# A Spread 0 lock's root oval sampled on the skin: the samples the lock may grow at (`opts`), the skin each stands for
+# (`opw`) and their area in cm2 (`acm`); opens the block `if (osa > 0 ...) {`, which the reader closes. Read by
+# region_frame (the hair) and by oval_count (the count the panel and grooming-check expect), so the two cannot differ.
+VEX_OVAL_SAMPLES = """    vector oc = prim(1, "oval_c", 0), oa = prim(1, "oval_a", 0), ob = prim(1, "oval_b", 0);
+    float osa = prim(1, "oval_sa", 0), osb = prim(1, "oval_sb", 0);
+    if (osa > 0 && osb > 0 && npoints(2) > 0) {
+        vector on = normalize(cross(oa, ob));
+        int me = prim(1, "lock_id", 0);
+        int takes[] = detail(3, "root_area_exclusive_locks");
+        string lg = prim(1, "group", 0);
+        int hasg = haspointattrib(2, "group");
+        int hasdiv = hasprimattrib(2, "owner_div");
+        // the Exclusive locks' ovals (Spread 0, the frozen split's root_area_oval_frames): a Share lock's sample inside
+        // one is not its own, even on a prim the rule gave it by its centre (cells ~0.16 cm against ovals 0.24 cm deep:
+        // t154 W4, hair_bang_07 kept 9 roots in hair_bang_08's Exclusive oval, 6 once its whorl roots stayed on its oval)
+        int tov[] = detail(3, "root_area_oval");
+        float tfr[] = detail(3, "root_area_oval_frames");
+        int tex[];
+        if (find(takes, me) < 0)
+            foreach (int tl; takes) { int at = find(tov, tl); if (tl != me && at >= 0 && len(tfr) >= (at + 1) * 11) append(tex, at * 11); }
+        float est = max(1.0, dens * max(sf, 1e-6) * M_PI * osa * osb * u * u);
+        float want = clamp(%(per)s * est, %(smin)s, %(smax)s);
+        float h = sqrt(M_PI * osa * osb / want);
+        int nx = int(ceil(osa / h)), ny = int(ceil(osb / h));
+        vector opts[];
+        float opw[];
+        float acm = 0;
+        for (int iy = -ny; iy <= ny; iy++) {
+            for (int ix = -nx; ix <= nx; ix++) {
+                float x = ix * h, y = iy * h;
+                if ((x / osa) * (x / osa) + (y / osb) * (y / osb) > 1) continue;
+                vector q = oc + oa * x + ob * y;
+                int p; vector uv;
+                xyzdist(2, q, p, uv);
+                if (p < 0) continue;
+                vector s = primuv(2, "P", p, uv), snn = normalize(prim_normal(2, p, uv.x, uv.y)), off = q - s;
+                if (length(off - dot(off, snn) * snn) > 0.5 * h) continue;      // past the skin's edge
+                vector d = s - oc;
+                float ox = dot(d, oa) / osa, oy = dot(d, ob) / osb, oz = dot(d, on) / max(osa, osb);
+                if (ox * ox + oy * oy + oz * oz > 1) continue;
+                int own[] = prim(2, "lock_owners", p);
+                int ok = find(own, me) >= 0;
+                if (!ok) {
+                    vector pc = primuv(2, "P", p, {0.5, 0.5, 0}) - oc;
+                    float cx = dot(pc, oa) / osa, cy = dot(pc, ob) / osb, cz = dot(pc, on) / max(osa, osb);
+                    ok = cx * cx + cy * cy + cz * cz > 1;           // a rim prim: the rule gave it by its centre
+                    // held only by Exclusive locks with an oval: the part of the prim outside their ovals is free (the
+                    // test against tex below drops what lies inside). Rejected whole, a lock under a partial cover lost
+                    // the free part of its oval on their prims (t154 gui7, Helen drawn pair 0.3 cm apart: 78 roots
+                    // where density x free area is 95)
+                    int xo = len(own) > 0 && len(tex) > 0;
+                    foreach (int o; own) if (find(takes, o) < 0 || find(tov, o) < 0) xo = 0;
+                    if (xo) ok = 1;
+                    else foreach (int o; own) if (find(takes, o) >= 0) ok = 0;   // an Exclusive lock holds it alone
+                    if (ok && hasg && lg != "" && point(2, "group", primpoint(2, p, 0)) != lg) ok = 0;
+                }
+                foreach (int b; tex) {
+                    vector ta = set(tfr[b + 3], tfr[b + 4], tfr[b + 5]), tb = set(tfr[b + 6], tfr[b + 7], tfr[b + 8]);
+                    vector dt = s - set(tfr[b], tfr[b + 1], tfr[b + 2]);
+                    float tx = dot(dt, ta) / tfr[b + 9], ty = dot(dt, tb) / tfr[b + 10];
+                    float tz = dot(dt, normalize(cross(ta, tb))) / max(tfr[b + 9], tfr[b + 10]);
+                    if (tx * tx + ty * ty + tz * tz <= 1) { ok = 0; break; }
+                }
+                if (!ok) continue;
+                float wgt = 1.0 / max(abs(dot(snn, on)), 0.2);       // the skin's area under the sample
+                // t168: what this lock's density is divided by on the prim (owner_div: stacked Exclusive locks divide
+                // their shared oval), so a sample there stands for that share of its skin; 1 elsewhere, as before
+                if (hasdiv) {
+                    float dv[] = prim(2, "owner_div", p);
+                    int at = find(own, me);
+                    if (at >= 0 && len(dv) == len(own)) wgt /= max(dv[at], 1.0);
+                }
+                append(opts, s); append(opw, wgt);
+                acm += wgt * h * h * u * u;
+            }
+        }
+"""
+
 VEX_REGION_FRAME = ("""// region frame: centroid, principal axes on the scalp, half extents
 int n = npoints(0);
 if (n == 0) return;
@@ -864,80 +943,7 @@ i@whorl = wh;
 // no Exclusive lock holds, in its group. Count = density x their area on the skin (oval_cm2); root_pick spreads the
 // roots evenly over the samples (oval_pts, oval_pw: the skin area a sample stands for).
 if (prim(1, "oval_only", 0)) {
-    vector oc = prim(1, "oval_c", 0), oa = prim(1, "oval_a", 0), ob = prim(1, "oval_b", 0);
-    float osa = prim(1, "oval_sa", 0), osb = prim(1, "oval_sb", 0);
-    if (osa > 0 && osb > 0 && npoints(2) > 0) {
-        vector on = normalize(cross(oa, ob));
-        int me = prim(1, "lock_id", 0);
-        int takes[] = detail(3, "root_area_exclusive_locks");
-        string lg = prim(1, "group", 0);
-        int hasg = haspointattrib(2, "group");
-        int hasdiv = hasprimattrib(2, "owner_div");
-        // the Exclusive locks' ovals (Spread 0, the frozen split's root_area_oval_frames): a Share lock's sample inside
-        // one is not its own, even on a prim the rule gave it by its centre (cells ~0.16 cm against ovals 0.24 cm deep:
-        // t154 W4, hair_bang_07 kept 9 roots in hair_bang_08's Exclusive oval, 6 once its whorl roots stayed on its oval)
-        int tov[] = detail(3, "root_area_oval");
-        float tfr[] = detail(3, "root_area_oval_frames");
-        int tex[];
-        if (find(takes, me) < 0)
-            foreach (int tl; takes) { int at = find(tov, tl); if (tl != me && at >= 0 && len(tfr) >= (at + 1) * 11) append(tex, at * 11); }
-        float est = max(1.0, dens * max(sf, 1e-6) * M_PI * osa * osb * u * u);
-        float want = clamp(%(per)s * est, %(smin)s, %(smax)s);
-        float h = sqrt(M_PI * osa * osb / want);
-        int nx = int(ceil(osa / h)), ny = int(ceil(osb / h));
-        vector opts[];
-        float opw[];
-        float acm = 0;
-        for (int iy = -ny; iy <= ny; iy++) {
-            for (int ix = -nx; ix <= nx; ix++) {
-                float x = ix * h, y = iy * h;
-                if ((x / osa) * (x / osa) + (y / osb) * (y / osb) > 1) continue;
-                vector q = oc + oa * x + ob * y;
-                int p; vector uv;
-                xyzdist(2, q, p, uv);
-                if (p < 0) continue;
-                vector s = primuv(2, "P", p, uv), snn = normalize(prim_normal(2, p, uv.x, uv.y)), off = q - s;
-                if (length(off - dot(off, snn) * snn) > 0.5 * h) continue;      // past the skin's edge
-                vector d = s - oc;
-                float ox = dot(d, oa) / osa, oy = dot(d, ob) / osb, oz = dot(d, on) / max(osa, osb);
-                if (ox * ox + oy * oy + oz * oz > 1) continue;
-                int own[] = prim(2, "lock_owners", p);
-                int ok = find(own, me) >= 0;
-                if (!ok) {
-                    vector pc = primuv(2, "P", p, {0.5, 0.5, 0}) - oc;
-                    float cx = dot(pc, oa) / osa, cy = dot(pc, ob) / osb, cz = dot(pc, on) / max(osa, osb);
-                    ok = cx * cx + cy * cy + cz * cz > 1;           // a rim prim: the rule gave it by its centre
-                    // held only by Exclusive locks with an oval: the part of the prim outside their ovals is free (the
-                    // test against tex below drops what lies inside). Rejected whole, a lock under a partial cover lost
-                    // the free part of its oval on their prims (t154 gui7, Helen drawn pair 0.3 cm apart: 78 roots
-                    // where density x free area is 95)
-                    int xo = len(own) > 0 && len(tex) > 0;
-                    foreach (int o; own) if (find(takes, o) < 0 || find(tov, o) < 0) xo = 0;
-                    if (xo) ok = 1;
-                    else foreach (int o; own) if (find(takes, o) >= 0) ok = 0;   // an Exclusive lock holds it alone
-                    if (ok && hasg && lg != "" && point(2, "group", primpoint(2, p, 0)) != lg) ok = 0;
-                }
-                foreach (int b; tex) {
-                    vector ta = set(tfr[b + 3], tfr[b + 4], tfr[b + 5]), tb = set(tfr[b + 6], tfr[b + 7], tfr[b + 8]);
-                    vector dt = s - set(tfr[b], tfr[b + 1], tfr[b + 2]);
-                    float tx = dot(dt, ta) / tfr[b + 9], ty = dot(dt, tb) / tfr[b + 10];
-                    float tz = dot(dt, normalize(cross(ta, tb))) / max(tfr[b + 9], tfr[b + 10]);
-                    if (tx * tx + ty * ty + tz * tz <= 1) { ok = 0; break; }
-                }
-                if (!ok) continue;
-                float wgt = 1.0 / max(abs(dot(snn, on)), 0.2);       // the skin's area under the sample
-                // t168: what this lock's density is divided by on the prim (owner_div: stacked Exclusive locks divide
-                // their shared oval), so a sample there stands for that share of its skin; 1 elsewhere, as before
-                if (hasdiv) {
-                    float dv[] = prim(2, "owner_div", p);
-                    int at = find(own, me);
-                    if (at >= 0 && len(dv) == len(own)) wgt /= max(dv[at], 1.0);
-                }
-                append(opts, s); append(opw, wgt);
-                acm += wgt * h * h * u * u;
-            }
-        }
-        if (len(opts) > 0) {
+""" + VEX_OVAL_SAMPLES + """        if (len(opts) > 0) {
             v[]@oval_pts = opts;
             f[]@oval_pw = opw;
             f@oval_cm2 = acm;
@@ -954,6 +960,19 @@ if (prim(1, "oval_only", 0)) {
 }
 """) % {"span": START_SPAN, "umax": JOIN_MAX_U, "per": OVAL_SAMPLES_PER_ROOT, "smin": OVAL_SAMPLES_MIN,
         "smax": OVAL_SAMPLES_MAX}
+
+# f@oval_cm2 per lock: the skin its roots may grow on inside its root oval (region_frame's samples, OVAL_COUNT_SAMPLES of
+# them whatever the density, so the area stays the same under a density edit), -1 for a lock that is not held to its oval.
+# Read by grooming_adapter.lock_infos only, never by the hair, and only when the split or a group changed (_oval_areas).
+OVAL_COUNT_SAMPLES = 2000
+VEX_OVAL_COUNT = """float u = chf("../unit_cm"), sf = 1.0, dens = prim(1, "density", @primnum);
+f@oval_cm2 = -1;
+if (prim(1, "oval_only", @primnum)) {
+""" + re.sub(r'prim\(1, ("\w+"), 0\)', r"prim(1, \1, @primnum)", VEX_OVAL_SAMPLES % {
+    "per": OVAL_SAMPLES_PER_ROOT, "smin": OVAL_COUNT_SAMPLES, "smax": OVAL_COUNT_SAMPLES}) + """        f@oval_cm2 = acm;
+    }
+}
+"""
 
 VEX_FP_OUT = r"""// note 49: outside a lock's root oval (region_frame's fp_*, on input g): what "distance to fp_c > fp_r" was
 int fp_out(int g; vector p) {
@@ -5424,6 +5443,7 @@ def build_network(sub) -> None:
     skeys = _wrangle(sub, "surface_keys", VEX_SURFACE_KEYS, DETAIL, [surface])
     # whorl membership from the frozen split (a prim attribute, so it is in each lock's cache key)
     wtag = _wrangle(sub, "whorl_tag", VEX_WHORL_TAG, PRIM, [guides, frozen])
+    _wrangle(sub, "oval_count", VEX_OVAL_COUNT, PRIM, [wtag, wtag, regions, frozen])   # read by lock_infos only
     # v0.3: each lock's resolved effects stack on its spine (arrays the loop reads) and its key part (fx_key)
     fx_stack = _node(sub, "python", "fx_stack", [wtag, regions])
     fx_stack.parm("python").set("from apps.houdini import grooming_fx\n"
