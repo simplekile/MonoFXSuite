@@ -76,6 +76,19 @@ SETTINGS: dict[str, Limit] = {
     "overlap_edge": _UNIT_SHARE,
     "overlap_stack": _UNIT_SHARE,
 }
+# Length in Set / Add / Subtract is a length, not a multiplier: the effect's Value and, for the base Length, each lock's
+# "Length x" setting (which it reads) take this range instead
+LENGTH_CM = Limit(0.0, 500.0, "cm", "a strand's length, or what is added or taken off: 5 m is past floor length and "
+                                    "~5 x Helen's 89.6 cm lock, as far as Multiply's 5 x reaches")
+
+
+def setting_limit(key: str, length_mode: str = "multiply") -> Limit | None:
+    """A lock setting's hard range; `length_mode`: the base Length effect's mode (`GroomData.length_mode`)."""
+    if key == "length_mult" and length_mode != "multiply":
+        return LENGTH_CM
+    return SETTINGS.get(key)
+
+
 # stored value x scale = the value the panel shows
 SETTING_SCALE: dict[str, float] = {"twist_add": 180.0 / math.pi}
 
@@ -84,9 +97,9 @@ def setting_scale(key: str) -> float:
     return SETTING_SCALE.get(key, 1.0)
 
 
-def clamp_setting(key: str, stored: float) -> float:
+def clamp_setting(key: str, stored: float, length_mode: str = "multiply") -> float:
     """A lock setting's stored value inside its hard range (a key without one: as given)."""
-    limit = SETTINGS.get(key)
+    limit = setting_limit(key, length_mode)
     if limit is None:
         return float(stored)
     s = setting_scale(key)
@@ -137,10 +150,10 @@ EFFECTS: dict[tuple[str, str], Limit] = {
     ("frizz", "random_frequency"): _EFFECT_SHARE,
     ("frizz", "tip_bias"): Limit(0.0, 4.0, why="effects.clean_params"),
     ("frizz", "value"): _EFFECT_SHARE,
-    ("length", "value"): Limit(0.0, 5.0, why="as the Length x setting"),
+    ("length", "value"): Limit(0.0, 5.0, why="Multiply's (as the Length x setting); else LENGTH_CM, effect_limit"),
     ("length", "random_min"): Limit(0.0, 5.0, why="as the Length x setting"),
     ("length", "random_max"): Limit(0.0, 5.0, why="as the Length x setting"),
-    ("length", "cull_below_cm"): Limit(0.0, 500.0, "cm", "past any strand a Length x of 5 gives"),
+    ("length", "cull_below_cm"): Limit(0.0, 500.0, "cm", "past any strand a Length x of 5 gives (LENGTH_CM)"),
     ("bend", "angle_deg"): Limit(-180.0, 180.0, "°", "half a turn either way"),
     ("bend", "start"): _EFFECT_SHARE,
 }
@@ -170,13 +183,23 @@ def clamp_tilt(radians: float) -> float:
     return radians if TILT.contains(deg) else math.radians(TILT.clamp(deg))
 
 
-def clamp_params(kind: str, params: dict, unit_cm: float | None = None) -> dict:
+def effect_limit(kind: str, name: str, mode: str | None = None) -> Limit | None:
+    """An effect parameter's hard range; `mode`: a Length's (its Value is cm in every mode but Multiply)."""
+    if (kind, name) == ("length", "value") and mode not in (None, "multiply"):
+        return LENGTH_CM
+    return EFFECTS.get((kind, name))
+
+
+def clamp_params(kind: str, params: dict, unit_cm: float | None = None, mode: str | None = None) -> dict:
     """An effect's params (a clump's levels too) inside their hard ranges; without `unit_cm` the ones stored in
-    scene units are left (`clean_params` does not know the node's unit)."""
+    scene units are left (`clean_params` does not know the node's unit). `mode`: a Length's, for `params` that hold
+    only some of them (a setter's)."""
+    mode = params.get("mode", mode)
+
     def one(name, value):
         if unit_cm is None and (kind, name) in EFFECT_SCENE_UNITS:
             return value
-        return clamp_effect(kind, name, value, unit_cm or 1.0)
+        return clamp_effect(kind, name, value, unit_cm or 1.0, mode)
 
     out = {}
     for name, value in params.items():
@@ -187,10 +210,10 @@ def clamp_params(kind: str, params: dict, unit_cm: float | None = None) -> dict:
     return out
 
 
-def clamp_effect(kind: str, name: str, stored, unit_cm: float = 1.0):
+def clamp_effect(kind: str, name: str, stored, unit_cm: float = 1.0, mode: str | None = None):
     """An effect parameter's stored number inside its hard range; anything else (a link, a choice, a key without a
     range) as given. `unit_cm`: the node's, for the two stored in scene units."""
-    limit = EFFECTS.get((kind, name))
+    limit = effect_limit(kind, name, mode)
     if limit is None or isinstance(stored, bool) or not isinstance(stored, (int, float)) or not math.isfinite(stored):
         return stored
     u = unit_cm if (kind, name) in EFFECT_SCENE_UNITS else 1.0
