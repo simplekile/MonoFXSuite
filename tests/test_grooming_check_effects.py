@@ -301,8 +301,17 @@ def test_stack_reasons_and_base_groom(qc):
     base = qc.base_groom(data)                     # v0.2b's chain: added off, Section off, Clump level 1
     assert [x.on for x in base.effects if x.kind in ("curl", "section")] == [False, False]
     data.set_effect(e.id, on=False)
-    data.locks[0].overrides["frizz"] = 0.5
-    assert qc.stack_reasons(data) == ["frizz#3 set on some lock"]
+    assert qc.stack_reasons(data) == []            # off: does nothing
+    z = data.add_effect("frizz", scope="locks", locks=[1])
+    z.params["value"] = 0.5
+    assert qc.stack_reasons(data) == [f"frizz#{z.id} set on some lock"]
+    # a Frizz on lock 1 in place of All locks': measured without it, the one above must not come back there
+    top = data.add_effect("frizz", scope="all")
+    top.params["value"] = 0.2
+    before = qc._with_effects_on(data, {top.id})
+    assert [le.id for le in before.lock_stack(1)] == [] and [le.id for le in before.lock_stack(2)] == [top.id]
+    base = qc.base_groom(data)                     # Clump, Length and Frizz stay on, as their settings did
+    assert base.effect(z.id).on and base.effect(top.id).on
 
 
 def test_one_lock_done_wrong_is_not_hidden_by_the_others(qc):

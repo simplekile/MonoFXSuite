@@ -36,7 +36,9 @@ viewport, not in the panel.
   selected it starts at the handles. Esc goes back one step, then ends the tool. A hidden lock shows no handles.
 - **Handles have two kinds of drag:** Houdini's handle (T move, R rotate, E scale), or **Section mode** (U): tilt, width
   and depth. The tilt rings show only in Section mode, and U does nothing until handles show.
-- `Length ×`, `Lock width ×` ... in Properties act on the whole lock; `Width ×` above the viewport acts on the picked
+- **Effects start empty.** You add Clump, Length, Frizz, Curl, Kink or Bend to All locks, a group or a lock. The same
+  kind lower down takes the place of the one above on those locks.
+- `Lock width ×`, `Lock depth ×` in Properties act on the whole lock; `Width ×` above the viewport acts on the picked
   handles only.
 - Each change is one undo step (Ctrl+Z).
 
@@ -74,8 +76,9 @@ How to:
 | [howto/density_layer.md](howto/density_layer.md) | more, less or no hair on a part of the scalp |
 | [howto/paint.md](howto/paint.md) | paint a mask, erase, fill, invert |
 | [howto/overlap.md](howto/overlap.md) | two locks on the same skin: Add, Blend, Split, Win |
-| [howto/clump_frizz.md](howto/clump_frizz.md) | the quick sliders |
-| [howto/effects.md](howto/effects.md) | curl, kink, bend, clump levels, their order and masks |
+| [howto/clump_frizz.md](howto/clump_frizz.md) | the two everyday looks |
+| [howto/effects.md](howto/effects.md) | add an effect; order and masks |
+| [howto/effect_levels.md](howto/effect_levels.md) | one lock different from its group; move or copy an effect; run both |
 | [howto/shading.md](howto/shading.md) | hair colour and highlight in the viewport |
 
 | Shot and publish | |

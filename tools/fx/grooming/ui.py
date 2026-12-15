@@ -112,6 +112,7 @@ from tools.fx.grooming import ui_layers as L
 from tools.fx.grooming import ui_spine as SP
 from tools.fx.grooming import ui_bones as BN
 from tools.fx.grooming import ui_effects as E
+from tools.fx.grooming import ui_shelf as SF
 from tools.fx.grooming import ui_stack as ST
 from tools.fx.grooming import ui_menubar as MB
 from tools.fx.grooming import ui_menus as MN
@@ -721,16 +722,14 @@ class _TreeHead(QWidget):
         self._row1.setContentsMargins(0, 0, 0, 0)
         self._row1.addWidget(caps)
         self._row1.addWidget(count)
-        self._row1.addStretch(1)
         self.tools = QWidget()
         self.tools_row = QHBoxLayout(self.tools)
         self.tools_row.setContentsMargins(0, 0, 0, 0)
-        self._row1.addWidget(self.tools)
+        self._row1.addWidget(self.tools, 1)     # "adds to hair_bang, Guide", at its right end
         col.addLayout(self._row1)
         self._row2 = QWidget()
         row2 = QHBoxLayout(self._row2)
         row2.setContentsMargins(0, 0, 0, 0)
-        row2.addStretch(1)
         self._row2.setVisible(False)
         col.addWidget(self._row2)
 
@@ -739,7 +738,7 @@ class _TreeHead(QWidget):
         gap = self._row1.spacing()
         m = self.contentsMargins()
         return (m.left() + m.right() + self._caps.sizeHint().width() + self._count.sizeHint().width()
-                + self.tools.sizeHint().width() + 3 * gap)   # caps, count, the stretch, the tools: three gaps
+                + self.tools.sizeHint().width() + 2 * gap)   # caps, count, the tools
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(self.one_row(), super().sizeHint().height())
@@ -761,10 +760,10 @@ class _TreeHead(QWidget):
         self._wrapped = wrap
         if wrap:
             self._row1.removeWidget(self.tools)
-            self._row2.layout().addWidget(self.tools)
+            self._row2.layout().addWidget(self.tools, 1)
         else:
             self._row2.layout().removeWidget(self.tools)
-            self._row1.addWidget(self.tools)
+            self._row1.addWidget(self.tools, 1)
         self._row2.setVisible(wrap)
 
 
@@ -1100,6 +1099,9 @@ class _RowDelegate(QStyledItemDelegate):
         if row.get("kind") in ST.CELL_ROW_KINDS:   # A5: the row's Skin and Guide cells instead of its icon
             r.setLeft(ST.paint_cells(self._tree, painter, option.rect, index, row))
             icon = None
+            if ST.has_plus(self._tree, index, row):
+                ST.paint_plus(self._tree, painter, option.rect)
+                r.setRight(ST.plus_rect(z, option.rect).left() - z.px(4))
         if isinstance(icon, QIcon) and not icon.isNull():
             icon.paint(painter, QRect(r.left(), r.center().y() - size // 2, size, size))
             r.setLeft(r.left() + size + z.px(7))
@@ -1112,6 +1114,13 @@ class _RowDelegate(QStyledItemDelegate):
         mode = Qt.TextElideMode.ElideLeft if row.get("kind") in (SEL_LOCKS, SEL_GROUP) else Qt.TextElideMode.ElideRight
         text = painter.fontMetrics().elidedText(str(index.data() or ""), mode, max(0, r.width()))
         painter.drawText(r, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+        if row.get("after"):     # t231: "replaces All locks", quiet, after an effect's name
+            r.setLeft(r.left() + painter.fontMetrics().horizontalAdvance(text) + z.px(8))
+            if r.width() >= z.px(48):
+                painter.setFont(z.font("small"))
+                painter.setPen(self._readable(QColor(TEXT_LABEL), index))
+                painter.drawText(r, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                                 painter.fontMetrics().elidedText(row["after"], Qt.TextElideMode.ElideRight, r.width()))
 
     def _readable(self, color: QColor, index) -> QColor:
         """t174 (the user's "Theo Houdini": the selection is the theme's amber in Houdini): on a selected row a dimmed
@@ -1597,9 +1606,10 @@ class _LayerTree(QTreeWidget):
         self._dragging = True
         self.viewport().update()
         try:
-            drag.exec(Qt.DropAction.MoveAction)
+            drag.exec(Qt.DropAction.MoveAction | Qt.DropAction.CopyAction, Qt.DropAction.MoveAction)
         finally:
             self._dragging = False
+            SF.show_tag(self, QPoint(), "")
             self.viewport().update()
 
     def drawRow(self, painter, option, index) -> None:  # noqa: N802
@@ -1619,22 +1629,38 @@ class _LayerTree(QTreeWidget):
             self._painting = None
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
-        if event.source() is self:
+        if event.source() is self or ST.dragged_kind(event):
             event.acceptProposedAction()
         else:
             event.ignore()
 
+    def _effect_plan(self, event) -> dict | None:
+        """The plan of an effect's drag (or a shelf button's) at the mouse; Ctrl copies."""
+        copy = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        return ST.plan_effect_drop(self, event.position().toPoint(), copy, ST.dragged_kind(event))
+
+    def _scroll_at_edge(self, y: int) -> None:
+        """Keep the tree scrolling near its edges while dragging."""
+        bar, edge = self.verticalScrollBar(), self.z.px(24)
+        if y < edge:
+            bar.setValue(bar.value() - bar.singleStep())
+        elif y > self.viewport().height() - edge:
+            bar.setValue(bar.value() + bar.singleStep())
+
     def dragMoveEvent(self, event) -> None:  # noqa: N802
-        if ST.dragged_effect(self) is not None:   # A5: an effect inside its own stack
-            plan = ST.plan_effect_drop(self, event.position().toPoint())
-            if plan is None:
+        if ST.dragged_kind(event) or ST.dragged_effect(self) is not None:   # t231: an effect, onto any row
+            pos = event.position().toPoint()
+            plan = self._effect_plan(event)
+            if plan is None or not plan["ok"]:
                 self._drop_rect = None
                 event.ignore()
             else:
-                _eid, _i, rect, above = plan
-                y = rect.top() if above else rect.bottom() + 1
-                self._drop_rect, self._drop_line = QRect(rect.left(), y, rect.width(), 0), True
-                event.acceptProposedAction()
+                self._drop_rect, self._drop_line = plan["rect"], plan["line"]
+                moves = plan["fire"][0] in ("effects_move", "effects_move_to")
+                event.setDropAction(Qt.DropAction.MoveAction if moves else Qt.DropAction.CopyAction)
+                event.accept()
+            SF.show_tag(self, pos, plan["text"] if plan else "")     # a refusal says why too
+            self._scroll_at_edge(pos.y())
             self.viewport().update()
             return
         plan, _t, _w = self._plan(event)
@@ -1644,29 +1670,24 @@ class _LayerTree(QTreeWidget):
         else:
             event.ignore()
             self._ui._drop_hint("" if plan in (None, "Already there") else plan)
-        # keep the tree scrolling near its edges while dragging
-        y = event.position().toPoint().y()
-        bar = self.verticalScrollBar()
-        edge = self.z.px(24)
-        if y < edge:
-            bar.setValue(bar.value() - bar.singleStep())
-        elif y > self.viewport().height() - edge:
-            bar.setValue(bar.value() + bar.singleStep())
+        self._scroll_at_edge(event.position().toPoint().y())
 
     def dragLeaveEvent(self, event) -> None:  # noqa: N802
         self._drop_rect = None
         self._ui._drop_hint("")
+        SF.show_tag(self, QPoint(), "")
         self.viewport().update()
 
     def dropEvent(self, event) -> None:  # noqa: N802
-        if ST.dragged_effect(self) is not None:
-            plan = ST.plan_effect_drop(self, event.position().toPoint())
+        if ST.dragged_kind(event) or ST.dragged_effect(self) is not None:
+            plan = self._effect_plan(event)
             self._drop_rect = None
+            SF.show_tag(self, QPoint(), "")
             self.viewport().update()
             event.setDropAction(Qt.DropAction.IgnoreAction)
             event.accept()
-            if plan is not None:
-                QTimer.singleShot(0, lambda: self._ui._fire("effects_move", plan[0], plan[1]))
+            if plan is not None and plan["ok"]:
+                QTimer.singleShot(0, lambda: self._ui._fire(*plan["fire"]))
             return
         plan, target, where = self._plan(event)
         dragged = self._dragged()
@@ -1709,7 +1730,8 @@ IN_PLACE_KEYS = ("settings", "advanced")
 # P1 (t200, the lag audit t199): keys whose widgets a refresh also sets in place while their parts stay the same (the
 # same fact names, measured cells, effect rows: `GroomingUI._in_place_shape`): the head, the checkboxes line, the
 # Measured and Effects tabs
-IN_PLACE_PARTS = ("title", "subtitle", "details", "state", "measured", "attribs", "effects_here")
+IN_PLACE_PARTS = ("title", "subtitle", "details", "state", "measured", "attribs", "effects_here",
+                  "effects_name", "effects_words", "effects_none_at_all")
 
 
 def label_width(z: Sz, compact: bool) -> int:
@@ -2332,7 +2354,6 @@ class GroomingUI(QWidget):
         again.activated.connect(lambda: SHT.page(self) == "shot" and self._fire("shot_reread"))
         SP.install_keys(self)
         MN.install_keys(self)   # t147: Ctrl+D
-        SP.install_tree_tools(self)
         self._apply_size(refresh=False)
 
     # =====================================================================
@@ -2341,7 +2362,7 @@ class GroomingUI(QWidget):
 
     def _apply_size(self, refresh: bool = True) -> None:
         z = self.z
-        self.setStyleSheet(_sheet(z) + SP.sheet(z) + E.sheet(z) + BN.sheet(z) + SHT.sheet(z))
+        self.setStyleSheet(_sheet(z) + SP.sheet(z) + E.sheet(z) + SF.sheet(z) + BN.sheet(z) + SHT.sheet(z))
         self.setMinimumSize(z.px(260), z.px(480))   # A5 look B: a docked pane may go tight (TIGHT_PX)
         if not self._docked and not self.isVisible():
             self.resize(z.px(1100), z.px(800))
@@ -2734,11 +2755,11 @@ class GroomingUI(QWidget):
         lay.addWidget(SHL.build_shells(self))   # D2: hair shells, above LOCKS (mockup A of t185)
         self._count_label = _FitLabel("small")
         head = _TreeHead(_label("LOCKS", "caps"), self._count_label)
-        L.build_tree_tools(self, head.tools_row)
-        E.build_tools(self, head.tools_row)   # A5: the Guide cell's tools, shown while a Guide cell is picked
+        head.tools_row.addWidget(ST.build_on_line(self))   # "adds to hair_bang, Guide", Solo off
         lay.addWidget(head)
         self._tree_head = head
-        lay.addWidget(ST.build_on_line(self))   # "on hair_back_05 › Guide", Solo off
+        lay.addWidget(SF.build_shelf(self))     # t231 (mockup D): what can be added to the picked cell
+        L.update_tree_tools(self, {})
 
         self._filter = QLineEdit()
         self._filter.setPlaceholderText("Filter: name, or new, check, hidden, edited, drawn, own, excluded")
@@ -3226,6 +3247,8 @@ class GroomingUI(QWidget):
             text = QFontMetrics(item.font(COL_NAME)).horizontalAdvance(item.text(COL_NAME))
             row = item.data(COL_NAME, ROLE_ROW) or {}
             icon = ST.cells_width(z, row) if row.get("kind") in ST.CELL_ROW_KINDS else z.px(16 + 12)   # A5: two cells
+            if row.get("kind") in ST.CELL_ROW_KINDS:
+                icon += max(24, z.px(ST.PLUS_PX)) + z.px(6)      # its + (t231) never cuts the name
             best = max(best, depth * tree.indentation() + icon + text)
             todo += [(item.child(k), depth + 1) for k in range(item.childCount())]
         header = tree.header()
@@ -3769,7 +3792,6 @@ class GroomingUI(QWidget):
     def set_selection(self, selection: tuple[str, tuple]) -> None:
         kind, ids = selection
         self._last_selection = (kind, tuple(ids))
-        ST.note_owner(self)
         E.set_selection(self, selection)
         if ST.set_selection(self, selection):   # A5: the effect's row in the picked row's Guide stack
             return
@@ -3868,10 +3890,8 @@ class GroomingUI(QWidget):
             self._last_selection = (props["kind"], ids)
         elif props.get("kind"):
             self._last_selection = None
-        ST.note_owner(self)
         L.show_row_bar(self, props)
         L.update_tree_tools(self, props)
-        SP.update_tree_tools(self, props)
         if self._settings_open:   # the settings page stays until Back or another selection
             self._in_place = False   # nothing was set in place: _settle_props leaves the page alone
             return
@@ -3973,8 +3993,8 @@ class GroomingUI(QWidget):
                         pl.addWidget(self._overlap_row)
                 pl.addWidget(setting_row(s))
             if props.get("section_row"):
-                pl.addWidget(self._section_head("Look", SECTION_CAPTIONS["look"], lw))
-            E.lock_extras(self, props, lay=pl, parts=("section",))   # the Cross-section row
+                pl.addWidget(self._section_head("Shape", SECTION_CAPTIONS["look"], lw))
+            E.lock_extras(self, props, lay=pl, parts=("section",))   # Section shape, Tilt
             if props.get("motion_row"):   # v0.4 W6: a lock's Motion; not in `_setting_rows` (a change rebuilds)
                 pl.addWidget(self._section_head("Shot", SECTION_CAPTIONS.get("shot", ""), lw))
                 motion_row = _SettingRow(
@@ -4003,10 +4023,10 @@ class GroomingUI(QWidget):
             pl.addWidget(self._measured_box(props["measured"], parts["measured"]))
             parts["attribs"] = self._attribs_line(props, pl)
             pages["measured"] = w
-        if props.get("effects_here"):
+        if "effects_here" in props:
             w, pl = page()
             parts["effects"] = E.lock_extras(self, props, lay=pl, parts=("effects",))   # Effects on this lock
-            counts["effects"] = str(len(props["effects_here"]))
+            counts["effects"] = str(len(props["effects_here"]) or "")
             pages["effects"] = w
         if props.get("advanced"):   # Root spread, Max reach where a level sets its own
             w, pl = page()
@@ -4089,7 +4109,7 @@ class GroomingUI(QWidget):
         if key == "attribs":        # its line is on the Measured tab
             return bool(v) and bool(p.get("measured"))
         if key == "effects_here":
-            return [(r["id"], r["effect"], r["name"]) for r in v or []] + [E.effects_head(p)] if v else []
+            return E.effects_shape(p)
         if key == "state":          # the checkboxes line: made again when it changes (`_parts_in_place`)
             return bool(v)
         return None                 # the title: one label
@@ -4137,8 +4157,10 @@ class GroomingUI(QWidget):
             put(label, _breakable(value))
         if parts.get("attribs") is not None:
             put(parts["attribs"], self._attribs_text(props))
-        for (button, why), r in zip(parts.get("effects") or (), props.get("effects_here") or ()):
-            E.effect_flags(self, button, why, r)
+        for (button, why, value), r in zip(parts.get("effects") or (), props.get("effects_here") or ()):
+            E.effect_flags(self, button, why, value, r)
+        if props.get("effects_name") != old.get("effects_name") and not props.get("effects_empty"):
+            E.name_effects(self, props.get("effects_name", ""))
         if parts.get("more") is not None:
             put(parts["more"], self._more_words([s for s in props["settings"] if s.get("section") == "more"]))
         self._props_tabs.set_count("settings", self._settings_count(props))
@@ -4328,6 +4350,13 @@ class GroomingUI(QWidget):
         """The More line: the settings it folds, and how many are set here."""
         n_set = sum(1 for s in rows if s.get("resettable") and not s.get("mixed"))
         return ", ".join(s["label"] for s in rows) + (f"  ({n_set} set here)" if n_set else "")
+
+    def cell_tab(self, cell: str) -> None:
+        """A Guide cell picked: Properties open on its effects; a Skin cell: back to the settings (its density)."""
+        if cell == "guide":
+            self.set_props_tab("effects")
+        elif self._props_tab == "effects":
+            self.set_props_tab("settings")
 
     def set_props_tab(self, key: str) -> None:
         """Open one of Properties' folder tabs (view state, saved in the panel prefs; nothing is rebuilt)."""
@@ -4872,6 +4901,10 @@ class GroomingUI(QWidget):
         item = self._tree.itemAt(pos)
         if item is None:
             return
+        cell = ST.cell_at(self._tree, item, pos)
+        if cell is not None:      # t231 (the user): a cell's right click is what can be added there
+            SF.open_cell_menu(self, item.data(COL_NAME, ROLE_ROW), cell, self._tree.viewport().mapToGlobal(pos))
+            return
         menu = self._menu()
         self._fill_row_menu(item, menu)
         if not menu.isEmpty():
@@ -4881,7 +4914,7 @@ class GroomingUI(QWidget):
         """A row's menu: its right click, and the menu bar's Locks menu for the current row."""
         z = self.z
         row = item.data(COL_NAME, ROLE_ROW)
-        if ST.menu(self, row, menu):   # A5: an effect, its mask, Lock tilt
+        if ST.menu(self, row, menu):   # A5: an effect, its mask
             return
         if row["kind"] == SEL_LAYER:
             L.layer_menu(self, row, menu)

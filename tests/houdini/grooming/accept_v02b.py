@@ -2077,7 +2077,7 @@ def t3_cross_section():
     name = TILT_LOCKS[-1]
     lid = ID[name]
     data = ga.read_data(node)
-    data.lock(lid).overrides["clump"] = 0.0
+    data.put_effect("clump", ("locks", (lid,)), params={"blend": 0.0})
     ga.write_data(node, data, "accept clump 0")
     cook_all()
     u0 = dict(hair()[lid])

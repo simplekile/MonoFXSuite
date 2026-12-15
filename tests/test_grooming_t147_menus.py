@@ -96,14 +96,14 @@ def test_paste_before_copy_says_how(env) -> None:
 def test_copy_then_paste_replaces_the_targets_own_settings(env) -> None:
     adapter, view, c = env
     data = _data(adapter)
-    data.lock(3).overrides = {"frizz": 0.5}
+    data.lock(3).overrides = {"depth_mult": 0.5}
     adapter.write_data(None, data, "setup")
     adapter.writes.clear()
     assert c.copy_settings(2)
     assert c.settings_source() == "fringe_02"
     assert c.paste_settings(ctl.SEL_LOCKS, [3, 4])
     after = _data(adapter)
-    assert after.lock(3).overrides == {"clump": 0.8} and after.lock(4).overrides == {"clump": 0.8}
+    assert after.lock(3).overrides == {"width_mult": 0.8} and after.lock(4).overrides == {"width_mult": 0.8}
     assert len(adapter.writes) == 1 and "paste settings of fringe_02" in adapter.writes[0]
     assert "Pasted the settings of fringe_02 on back_01, back_02" in view.messages[-1][0]
 
@@ -112,7 +112,7 @@ def test_paste_on_a_group(env) -> None:
     adapter, view, c = env
     c.copy_settings(2)
     assert c.paste_settings(ctl.SEL_GROUP, ["back"])
-    assert _data(adapter).group("back").overrides == {"clump": 0.8}
+    assert _data(adapter).group("back").overrides == {"width_mult": 0.8}
 
 
 def test_paste_the_same_settings_writes_nothing(env) -> None:
@@ -125,8 +125,8 @@ def test_paste_the_same_settings_writes_nothing(env) -> None:
 def test_copied_settings_are_a_copy(env) -> None:
     adapter, view, c = env
     c.copy_settings(2)
-    c.settings_clip["overrides"]["clump"] = 0.1
-    assert _data(adapter).lock(2).overrides == {"clump": 0.8}
+    c.settings_clip["overrides"]["width_mult"] = 0.1
+    assert _data(adapter).lock(2).overrides == {"width_mult": 0.8}
 
 
 # ---- Move to group, New group ----

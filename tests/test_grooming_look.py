@@ -203,7 +203,7 @@ def test_icon_buttons_say_what_they_do_in_tooltip_and_accessible_name(app, prefs
         assert b.text().strip() == "", name                  # only the primary keeps words
         names[name] = b
     for want in ("Settings", "Dock", "Isolate", "X-ray (X)",
-                 "New density layer", "New paint layer", "Move up", "Move down", "Delete", "Scalp X-ray", "Fold"):
+                 "Scalp X-ray", "Fold"):
         assert want in names, want
     # v14: Detect locks / Update regions keep their words beside the icon (icon only when tight)
     for b, words in ((ui._detect_btn, "Detect locks"), (ui._split_btn, "Update regions")):
@@ -420,7 +420,8 @@ def test_buttons_are_filled_and_fields_are_not(app, prefs) -> None:
 
 
 def test_a_disabled_icon_button_looks_disabled(app, prefs) -> None:
-    """Up / Down / Delete with nothing to act on drew like the usable ones in Houdini (the user, t74)."""
+    """A button with nothing to act on drew like the usable ones in Houdini (the user, t74): the shelf's masks need a
+    density layer."""
     from tools.fx.grooming import ui_look as K
 
     adapter, ui, c, ids = _panel(app)
@@ -428,7 +429,7 @@ def test_a_disabled_icon_button_looks_disabled(app, prefs) -> None:
     for _ in range(4):
         app.processEvents()
     tools = ui._layer_tools
-    assert not tools["delete"].isEnabled() and tools["density"].isEnabled()
+    assert not tools["paint"].isEnabled() and tools["density"].isEnabled()
 
     whole = ui.grab().toImage()          # a button grabbed alone has no pane behind it
 
@@ -438,7 +439,8 @@ def test_a_disabled_icon_button_looks_disabled(app, prefs) -> None:
         return max(whole.pixelColor(int((o.x() + x) * dpr), int((o.y() + y) * dpr)).lightness()
                    for x in range(b.width()) for y in range(b.height()))
     from PySide6.QtGui import QColor
-    assert brightest(tools["delete"]) <= QColor(K.DISABLED_ICON).lightness() + 8
+    from tools.fx.grooming import ui as U
+    assert brightest(tools["paint"]) <= QColor(U.TEXT_META).lightness() + 2      # its words; its icon is darker still
     assert brightest(tools["density"]) > QColor(K.DISABLED_ICON).lightness() + 40
     ui.close()
 

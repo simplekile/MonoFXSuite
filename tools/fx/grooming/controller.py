@@ -45,9 +45,6 @@ SETTING_RANGES: dict[str, tuple[float, float]] = {
     "width_mult": (0.0, 3.0),
     "depth_mult": (0.0, 3.0),
     "twist_add": (-6.2832, 6.2832),
-    "clump": (0.0, 1.0),
-    "length_mult": (0.0, 2.0),
-    "frizz": (0.0, 1.0),
     "root_skin": (0.0, 10.0),
     "join_limit": (0.0, 1.0),
     "depth_min": (0.0, 1.0),
@@ -63,9 +60,6 @@ SETTING_LABELS: dict[str, str] = {
     "width_mult": "Lock width ×",
     "depth_mult": "Lock depth ×",
     "twist_add": "Twist +",
-    "clump": "Clump",
-    "length_mult": "Length ×",
-    "frizz": "Frizz",
     "root_skin": "Root to skin",
     "join_limit": "Latest join",
     "depth_min": "Lock depth min",
@@ -111,11 +105,11 @@ ADVANCED_SETTINGS: tuple[str, ...] = ()     # v14 (2026-12-10): the Advanced tab
 # v14 (the user's pick of v11 "A", drawn as v14, 2026-12-10): the Settings tab in sections, in this order. Shape rows
 # first, then More (folded: settings most grooms never change), then OVERLAP (Preset + Strength / Edge / Stack)
 SETTING_SECTIONS: dict[str, tuple[str, ...]] = {
-    "shape": ("density", "length_mult", "width_mult", "depth_mult", "twist_add", "clump", "frizz"),
+    "shape": ("density", "width_mult", "depth_mult", "twist_add"),
     "more": ("root_skin", "join_limit", "depth_min", "root_spread_cm"),
     "overlap": ("overlap_strength", "overlap_edge", "overlap_stack"),
 }
-SECTION_CAPTIONS: dict[str, str] = {"overlap": "where this lock meets its neighbours", "look": "in the viewport",
+SECTION_CAPTIONS: dict[str, str] = {"overlap": "where this lock meets its neighbours", "look": "the lock's own cross-section and tilt",
                                      "shot": "how the lock moves with the animation"}
 OWN_ONLY_SETTINGS: tuple[str, ...] = ()
 SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm", "root_spread_cm": "cm"}
@@ -129,9 +123,6 @@ SETTING_TIPS: dict[str, str] = {
     "depth_mult": "Multiplies the lock's measured depth (across the ribbon, square to its width). Not Hair Generate's strand "
                   "Thickness",
     "twist_add": "Degrees added to the lock's measured twist along its length",
-    "clump": "Hair Clump › Blend: 0 no clumping, 1 strands fully gathered into clumps",
-    "length_mult": "Multiplies the strands' length",
-    "frizz": "Frizz amount (as Guide Process › Frizz): random waves along each strand",
     "root_skin": "Where the lock's root floats off the skin (a mesh lying on another lock), this length of it is "
                  "bent down so its strands grow from the skin, as guides do. Locks whose root touches the skin "
                  "are never changed. 0: off",
@@ -746,7 +737,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
                 "value": value, "source": source, "source_name": self._source_name(data, source),
                 "below": self._below(data, key), "mixed": mixed, "range": SETTING_RANGES[key],
                 "resettable": any(key in lv for lv in levels), "scale": SETTING_SCALE.get(key, 1.0),
-                "tip": SETTING_TIPS.get(key, ""), "choices": SETTING_CHOICES.get(key), "limit": limits.setting_limit(key, data.length_mode()),
+                "tip": SETTING_TIPS.get(key, ""), "choices": SETTING_CHOICES.get(key), "limit": limits.setting_limit(key),
             })
         order = [k for ks in SETTING_SECTIONS.values() for k in ks]
         settings.sort(key=lambda x: order.index(x["key"]) if x["key"] in order else len(order))
@@ -1115,12 +1106,11 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             raise KeyError(key)
         self._end_drag()
         holder: dict = {}
-        length_mode = self.data().length_mode() if key == "length_mult" else "multiply"
-        asked, value = float(value), limits.clamp_setting(key, float(value), length_mode)
+        asked, value = float(value), limits.clamp_setting(key, float(value))
         clamp_note = ""
         if value != asked:
             s = limits.setting_scale(key)
-            clamp_note = limits.said(limits.setting_limit(key, length_mode), SETTING_LABELS[key], asked * s, value * s)
+            clamp_note = limits.said(limits.setting_limit(key), SETTING_LABELS[key], asked * s, value * s)
 
         def change(data: model.GroomData):
             _own, levels = self._own_level(data)
@@ -2629,7 +2619,9 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("drawn_selected", controller.drawn_selected)
     # the effects stack (v0.3): the Effects tab, an effect's properties, Section shape
     for name in ("effects_add", "effects_duplicate", "effects_remove", "effects_move", "effects_step", "effects_set",
-                 "effects_set_param", "effects_toggle", "effects_set_scope", "effects_set_ramp", "rename_effect",
+                 "effects_set_param", "effects_toggle", "effects_set_ramp", "rename_effect", "effects_copy_to",
+                 "effects_move_to", "effects_make_own", "effects_on_top", "effect_menu", "effect_drop",
+                 "go_row", "section_back",
                  "effects_solo", "effects_solo_off", "set_influence", "effects_mask_add", "effects_mask_set", "effects_mask_remove",
                  "effects_mask_move", "section_pick", "section_set_key", "section_preset", "section_add_key",
                  "section_remove_key", "section_override", "section_reset", "section_set_points",

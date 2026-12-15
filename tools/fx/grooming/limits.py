@@ -64,10 +64,6 @@ SETTINGS: dict[str, Limit] = {
     "width_mult": Limit(0.0, 10.0, why="x the measured width; 10 x a 2 cm fringe lock is already 20 cm"),
     "depth_mult": Limit(0.0, 10.0, why="x the measured depth, as Lock width x"),
     "twist_add": Limit(-3600.0, 3600.0, "°", "ten full turns either way (the slider shows one)"),
-    "clump": _UNIT_SHARE,
-    "length_mult": Limit(0.0, 5.0, why="x the measured length: 5 x Helen's 89.6 cm lock is 4.5 m, past floor "
-                                       "length; each strand's points grow with its length"),
-    "frizz": _UNIT_SHARE,
     "root_skin": Limit(0.0, 30.0, "cm", "how much of a floating root is bent to the skin; 30 cm covers any head"),
     "join_limit": _UNIT_SHARE,
     "depth_min": _UNIT_SHARE,
@@ -76,16 +72,13 @@ SETTINGS: dict[str, Limit] = {
     "overlap_edge": _UNIT_SHARE,
     "overlap_stack": _UNIT_SHARE,
 }
-# Length in Set / Add / Subtract is a length, not a multiplier: the effect's Value and, for the base Length, each lock's
-# "Length x" setting (which it reads) take this range instead
+# Length in Set / Add / Subtract is a length, not a multiplier: the effect's Value takes this range instead
 LENGTH_CM = Limit(0.0, 500.0, "cm", "a strand's length, or what is added or taken off: 5 m is past floor length and "
                                     "~5 x Helen's 89.6 cm lock, as far as Multiply's 5 x reaches")
 
 
-def setting_limit(key: str, length_mode: str = "multiply") -> Limit | None:
-    """A lock setting's hard range; `length_mode`: the base Length effect's mode (`GroomData.length_mode`)."""
-    if key == "length_mult" and length_mode != "multiply":
-        return LENGTH_CM
+def setting_limit(key: str) -> Limit | None:
+    """A lock setting's hard range."""
     return SETTINGS.get(key)
 
 
@@ -97,9 +90,9 @@ def setting_scale(key: str) -> float:
     return SETTING_SCALE.get(key, 1.0)
 
 
-def clamp_setting(key: str, stored: float, length_mode: str = "multiply") -> float:
+def clamp_setting(key: str, stored: float) -> float:
     """A lock setting's stored value inside its hard range (a key without one: as given)."""
-    limit = setting_limit(key, length_mode)
+    limit = setting_limit(key)
     if limit is None:
         return float(stored)
     s = setting_scale(key)
@@ -151,9 +144,10 @@ EFFECTS: dict[tuple[str, str], Limit] = {
     ("frizz", "random_frequency"): _EFFECT_SHARE,
     ("frizz", "tip_bias"): Limit(0.0, 4.0, why="effects.clean_params"),
     ("frizz", "value"): _EFFECT_SHARE,
-    ("length", "value"): Limit(0.0, 5.0, why="Multiply's (as the Length x setting); else LENGTH_CM, effect_limit"),
-    ("length", "random_min"): Limit(0.0, 5.0, why="as the Length x setting"),
-    ("length", "random_max"): Limit(0.0, 5.0, why="as the Length x setting"),
+    ("length", "value"): Limit(0.0, 5.0, why="Multiply's: 5 x Helen's 89.6 cm lock is 4.5 m, past floor length; "
+                                               "each strand's points grow with it. Else LENGTH_CM, effect_limit"),
+    ("length", "random_min"): Limit(0.0, 5.0, why="as Multiply's Value"),
+    ("length", "random_max"): Limit(0.0, 5.0, why="as Multiply's Value"),
     ("length", "cull_below_cm"): Limit(0.0, 500.0, "cm", "past any strand a Length x of 5 gives (LENGTH_CM)"),
     ("bend", "angle_deg"): Limit(-180.0, 180.0, "°", "half a turn either way"),
     ("bend", "start"): _EFFECT_SHARE,

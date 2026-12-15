@@ -38,7 +38,8 @@ from apps.houdini.grooming_masks import (  # noqa: F401  (the adapter API's mask
     paint_layer, set_brush,
 )
 from apps.houdini.grooming_effects import (  # noqa: F401  (v0.3 B3: the panel's effects_* functions)
-    effects_add, effects_mask_add, effects_mask_move, effects_move, effects_network, effects_outline_add,
+    effects_add, effects_copy, effects_put, effects_rehome, effects_step, effects_mask_add, effects_mask_move,
+    effects_move, effects_network, effects_outline_add,
     effects_outline_remove, effects_outline_set, effects_remove, effects_section, effects_set, effects_solo,
     effects_solo_ids, effects_view, effects_view_id,
 )
@@ -1354,8 +1355,7 @@ def _regions_by_older_rule(node) -> bool:
 
 # what of a lock the split reads (Root area: root, oval, group, Spread, Take; `grooming_root_area` also finds a changed
 # lock by its inputs), and what moves its mesh (a shape edit anywhere along the lock: its `owner_dist` is measured again)
-_SPLIT_SETTINGS = ("root_spread_cm", "overlap_strength", "overlap_edge", "overlap_stack", "width_mult", "depth_mult",
-                   "length_mult")
+_SPLIT_SETTINGS = ("root_spread_cm", "overlap_strength", "overlap_edge", "overlap_stack", "width_mult", "depth_mult")
 _SPLIT_FIELDS = ("group", "root_flip", "excluded", "spine", "handles", "curve", "width_cm", "depth_cm", "taper",
                  "width_ramp", "depth_ramp", "tilt", "widths", "depths")
 
@@ -6693,6 +6693,8 @@ def _lock_from_record(node, rec: dict, root, label: str, verb: str) -> dict:
 
     def edit(lk):
         K = len(H)
+        if rec.get("effects_of") is not None:      # Duplicate: the effects lying on the lock itself come along
+            data.copy_lock_effects(int(rec["effects_of"]), lk.id)
         lk.tilt = logic.clean_tilts(logic.resample_tilts(rec.get("tilt") or [], K) if logic.tilted(rec.get("tilt"))
                                     else [])
         lk.widths = logic.resample_sections(rec.get("card_widths", rec.get("widths")) or [], K)
@@ -6717,7 +6719,7 @@ def duplicate_lock(node, lock_id: int) -> dict:
     its root beside the source's on the skin (1.2 x its width along the root's width axis), ONE undo step
     "Duplicate lock" with its footprint. Returns as draw_lock."""
     import numpy as np
-    rec = lock_record(node, lock_id)
+    rec = dict(lock_record(node, lock_id), effects_of=_lock_id(lock_id))
     unit = _unit(node)
     h = lock_handles(node, [_lock_id(lock_id)])[_lock_id(lock_id)]
     axis = np.asarray(h["axes"][1], dtype=float)
@@ -7164,6 +7166,7 @@ def spines_from_publish(data: model.GroomData, published: model.GroomData) -> tu
                 lk.group = out.groups[0].id if out.groups else DEFAULT_GROUP
             out.locks.append(lk)
             out.note_ids()
+            out.copy_lock_effects(p.id, lk.id, published)
             got["drawn"].append(lk.name)
         elif p.edited or p.handles is not None:
             lk = by_name.get(p.name)
@@ -7333,7 +7336,8 @@ __all__ = [
     "draw_lock", "pen_lock", "set_drawn", "drawn_ramp", "set_drawn_ramp", "delete_drawn_locks", "edited_ids", "drawn_ids", "hair_wired", "scalp_wired", "animated_scalp", "current_frame",
     "import_spines", "spines_from_publish", "spine_record", "NODE_SPINES_MEASURED", "NODE_MESH_CARRIED",
     # v0.3 effects stack, the panel's part (B3; apps/houdini/grooming_effects.py)
-    "effects_add", "effects_remove", "effects_move", "effects_set", "effects_mask_add", "effects_mask_move",
+    "effects_add", "effects_copy", "effects_put", "effects_rehome", "effects_step", "effects_remove", "effects_move",
+    "effects_set", "effects_mask_add", "effects_mask_move",
     "effects_section", "effects_outline_add", "effects_outline_set", "effects_outline_remove",
     "effects_solo", "effects_solo_ids", "effects_view", "effects_view_id", "effects_network",
     # v0.3 W2C: the scalp's grid and a new scalp (apps/houdini/grooming_scalp.py; notes 33 / 36 / 37)

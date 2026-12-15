@@ -9,7 +9,7 @@ B1 contract block). The pure packing is `tools/fx/grooming/effects_net.py`.
             effects have no mask writes nothing: SCALP_REGIONS is the geometry it was.
   fx_stack  (between whorl_tag and lock_keys / groom_keys): per keyed spine the lock's resolved stack as arrays
             (effects_net.pack_lock) and `fx_key`, the effects' part of its cache key. With effects soloed (the
-            hidden view parm `fx_solo`, never published) the display runs the base effects and the soloed ones
+            hidden view parm `fx_solo`, never published) the display runs the soloed ones and the lock's own shape
             (`solo_view`) and the Groom output the whole stack (`gfx_*`, swapped in by cook_lock_keys(groom=True)).
 """
 
@@ -68,10 +68,9 @@ def solo_ids(node) -> tuple[int, ...]:
 
 
 def solo_view(ids) -> tuple[int, ...]:
-    """The effects the display runs while `ids` are soloed: those and every base effect (the lock's own settings:
-    Section shape, Clump, Lock tilt, Length, Frizz). Solo hides the OTHER ADDED effects, so a lock whose only added
-    effect is a soloed one keeps its key and regrows nothing (t109 round 2: solo with the base effects off regrew all
-    61 Helen locks, 3.1 s). No solo: ()."""
+    """The effects the display runs while `ids` are soloed: those and the lock's own shape (Section shape, Lock tilt).
+    Solo hides every other effect, so a lock whose only effect is a soloed one keeps its key and regrows nothing (t109
+    round 2). No solo: ()."""
     if not ids:
         return ()
     return tuple(sorted(set(int(i) for i in ids) | set(config.EFFECT_BASE_IDS.values())))
@@ -110,7 +109,7 @@ def cook_fx_read(sop) -> None:
     masked = [eid for eid in masked if data.effect(eid) is not None]
     if not masked:
         return
-    md = gm.read_masks(top, scalp=geo)
+    md = gm.read_masks(top, scalp=geo, layers=data.masks)
     tables = gm._region_tables(top, geo)
     out: dict[str, dict[str, str]] = {}
     for eid in masked:
@@ -155,7 +154,7 @@ def lock_arrays(data: model.GroomData, lock_id: int, unit_cm: float, layers: dic
     # the stack under the top effect (B2 round 8): with 2 effects or more its strands are kept (LockCache "under:"), so
     # an edit of the top effect loads them and runs that effect alone
     # W3: one effect has one too, the strands before any effect (config.FX_NO_EFFECT_KEY): adding the first effect on top
-    # of the base Clump, or editing it, then loads them instead of growing the lock again
+    # of it, or editing it, then loads them instead of growing the lock again
     row["fx_pkey"] = (effects_net.stack_key(reach[:-1], digests) or config.FX_NO_EFFECT_KEY) if reach else ""
     return row, effects_net.stack_key(stack, digests)
 

@@ -186,6 +186,11 @@ def run_recook():
     names = ids_by_name()
     pick = [names[n] for n in ("hair_back_05", "hair_bang_11", "hair_base_07")]
     R["pick"] = pick
+    d = data()
+    if hasattr(d, "put_effect") and not d.added_effects():     # --fresh, schema 20: what a new groom had before
+        for kind in ("clump", "length", "frizz"):
+            d.put_effect(kind, ("all",))
+        write(d, "the three old base effects")
     cook(cold=True)
     node.cook(force=True)
     base = per_lock()
@@ -212,6 +217,7 @@ def run_recook():
         d.remove_effect(d.effects[-1].id)
         write(d, "remove")
     now = step("kink_alone_removed", now, drop_last)
+    had = {e.id for e in data().effects}       # the scene's own (schema 20: its Clump, Length and Frizz too)
     now = step("length_alone_1lock", now, add("length", scope="locks", locks=pick[:1], params={"value": 0.7}))
     now = step("length_alone_removed", now, drop_last)
     now = step("curl_add_3locks", now, add("curl", scope="locks", locks=pick))
@@ -248,13 +254,13 @@ def run_recook():
     def remove_all():
         d = data()
         for e in list(d.effects):
-            if not e.base:
+            if e.id not in had:
                 d.remove_effect(e.id)
         write(d, "remove")
     now = step("remove_all", now, remove_all)
     R["back_to_base"] = {"changed_vs_base": sorted(k for k in now if now[k] != base.get(k))}
     # a base effect's number: a scope "all" edit recooks every lock
-    fz = data().base_effect("frizz").id
+    fz = next(e.id for e in data().effects if e.kind == "frizz" and e.scope == "all")
     now = step("base_frizz_amplitude_all", now, setp(fz, params={"amplitude": 0.005}))
     step("base_frizz_back", now, setp(fz, params={"amplitude": config.LEGACY_EFFECT_PARMS["frizz_amp"]}))
     R["back_to_base_2"] = {"changed_vs_base": sorted(k for k, v in per_lock().items() if v != base.get(k))}
@@ -642,7 +648,13 @@ def run_regrow():
         lid = names[name]
         for v in (0.11, 0.12, 0.13):
             d = data()
-            d.lock(lid).overrides["frizz"] = v
+            mine = [e for e in d.effects if e.kind == "frizz" and e.locks == [lid]]
+            if not hasattr(d, "put_effect"):          # a suite from before schema 20
+                d.lock(lid).overrides["frizz"] = v
+            elif mine:
+                d.set_effect(mine[0].id, params={"value": v})
+            else:
+                d.put_effect("frizz", ("locks", (lid,)), params={"value": v})
             write(d, "frizz")
             PUTS.take()
             t = time.perf_counter()

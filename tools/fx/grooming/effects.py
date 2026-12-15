@@ -470,8 +470,9 @@ def clean_profile(raw) -> dict | None:
 
 
 def default_params(kind: str, base: bool = False, legacy: dict | None = None) -> dict:
-    """The parameters a new effect of `kind` starts with. A base effect links the lock settings ("setting:<key>")
-    and takes the v0.2b node parms' values (`legacy`, config.LEGACY_EFFECT_PARMS by default)."""
+    """The parameters a new effect of `kind` starts with (`legacy`: the v0.2b node parms' values,
+    config.LEGACY_EFFECT_PARMS by default). Section shape links the lock's `section` setting; `base` is not read."""
+    del base
     lg = dict(config.LEGACY_EFFECT_PARMS)
     lg.update(legacy or {})
     if kind == "section":
@@ -480,14 +481,14 @@ def default_params(kind: str, base: bool = False, legacy: dict | None = None) ->
         return {}
     if kind == "clump":
         return {"levels": [{"size": float(lg["clump_size"]), "tightness": 0.5, "profile": None}],
-                "blend": LINK + "clump" if base else 1.0, "stray_amount": 1.0, "stray_rate": 0.0,
+                "blend": 1.0, "stray_amount": 1.0, "stray_rate": 0.0,
                 "preserve_length": True, "crossover": 0.0}
     if kind == "length":
-        return {"mode": "multiply", "method": "cut", "value": LINK + "length_mult" if base else 1.0,
+        return {"mode": "multiply", "method": "cut", "value": 1.0,
                 "random_min": 1.0, "random_max": 1.0, "cull_below_cm": 0.0}
     if kind == "frizz":
         return {"amplitude": float(lg["frizz_amp"]), "frequency": float(lg["frizz_freq"]),
-                "random_frequency": 0.0, "tip_bias": 1.0, "value": LINK + "frizz" if base else 1.0}
+                "random_frequency": 0.0, "tip_bias": 1.0, "value": 1.0}
     if kind == "curl":
         return {"radius_cm": 0.5, "turns_per_cm": config.CURL_TARGET_TURNS_PER_CM, "direction": "strand",
                 "axis": [0.0, 1.0, 0.0], "phase_random": 0.0, "radius_ramp": None, "turns_ramp": None}
@@ -503,19 +504,8 @@ LENGTH_MODES = ("multiply", "set", "add", "subtract")
 LENGTH_METHODS = ("cut", "scale")
 CURL_DIRECTIONS = ("strand", "axis")
 BEND_AXES = ("down", "lock_width", "lock_thick", "random")
-# settings a base effect may link, by kind and param
-LINKS: dict[tuple[str, str], str] = {("section", "value"): "section", ("clump", "blend"): "clump",
-                                     ("length", "value"): "length_mult", ("frizz", "value"): "frizz"}
-
-
-def _linked_or_num(raw, kind: str, name: str, base: bool, default, lo=None, hi=None):
-    """A param that a base effect links to a lock setting: the link (base only, its own setting), else a number."""
-    link = LINKS.get((kind, name))
-    if base:
-        return LINK + link      # a base effect always reads the lock's setting (Q3 A)
-    if isinstance(raw, str):
-        return default
-    return _num(raw, default, lo, hi)
+# the settings an effect reads, by kind and param: the lock's section shape only (schema 20)
+LINKS: dict[tuple[str, str], str] = {("section", "value"): "section"}
 
 
 def clean_params(kind: str, raw, base: bool = False) -> dict:
@@ -539,7 +529,7 @@ def _clean_params(kind: str, raw, base: bool = False) -> dict:
         lv = [_level(x, size0) for x in levels] if isinstance(levels, (list, tuple)) else []
         lo, hi = config.EFFECT_CLUMP_LEVELS
         lv = lv[:hi] if len(lv) >= lo else d["levels"]
-        return {"levels": lv, "blend": _linked_or_num(raw.get("blend"), kind, "blend", base, 1.0, 0.0, 1.0),
+        return {"levels": lv, "blend": _num(raw.get("blend"), 1.0, 0.0, 1.0),
                 "stray_amount": _num(raw.get("stray_amount"), 1.0, 0.0, 1.0),
                 "stray_rate": _num(raw.get("stray_rate"), 0.0, 0.0, 1.0),
                 "preserve_length": _bool(raw.get("preserve_length"), True),
@@ -549,7 +539,7 @@ def _clean_params(kind: str, raw, base: bool = False) -> dict:
         hi = _num(raw.get("random_max"), 1.0, 0.0)
         return {"mode": _choice(raw.get("mode"), LENGTH_MODES, "multiply"),
                 "method": _choice(raw.get("method"), LENGTH_METHODS, "cut"),
-                "value": _linked_or_num(raw.get("value"), kind, "value", base, 1.0, 0.0),
+                "value": _num(raw.get("value"), 1.0, 0.0),
                 "random_min": min(lo, hi), "random_max": max(lo, hi),
                 "cull_below_cm": _num(raw.get("cull_below_cm"), 0.0, 0.0)}
     if kind == "frizz":
@@ -557,7 +547,7 @@ def _clean_params(kind: str, raw, base: bool = False) -> dict:
                 "frequency": _num(raw.get("frequency"), d["frequency"], 0.0),
                 "random_frequency": _num(raw.get("random_frequency"), 0.0, 0.0, 1.0),
                 "tip_bias": _num(raw.get("tip_bias"), 1.0, 0.0, 4.0),
-                "value": _linked_or_num(raw.get("value"), kind, "value", base, 1.0, 0.0, 1.0)}
+                "value": _num(raw.get("value"), 1.0, 0.0, 1.0)}
     if kind == "curl":
         axis = raw.get("axis")
         try:
@@ -593,7 +583,7 @@ def _clean_params(kind: str, raw, base: bool = False) -> dict:
 # fields of a stored effect. `solo` (a view state, plan section 3) and `mask` (the plan's first sketch: the mask is the
 # MaskLayer rows naming the effect as `parent`) are known and ignored; anything else is a newer build's: refused
 EFFECT_FIELDS = ("id", "kind", "name", "on", "base", "opacity", "amount", "variation", "seed", "scope", "group",
-                 "locks", "ramp", "field", "params")
+                 "locks", "ramp", "field", "params", "on_top", "classic")
 EFFECT_IGNORED = ("solo", "mask")
 
 
@@ -606,7 +596,10 @@ class Effect:
     config.EFFECT_MASK_KINDS with `parent` = this id; none = 1 everywhere), `ramp` along the strand, `field` (Q4: no
     field in v0.3; the slot is kept), `amount` (share of strands, a random pick per strand and `seed`), `opacity`.
     `variation`: random spread of the strength per strand. The Lock tilt row (kind "tilt") is always on and carries
-    no influence."""
+    no influence.
+    `on_top` (schema 20): off, the effect replaces one of its kind lying higher up (All locks < group < lock) on the
+    locks it takes (`running`); on, both run. `classic`: a Length converted from a base one of schema 19, which keeps that
+    arithmetic (v0.2b's cut), so an old groom keeps its hair."""
     id: int
     kind: str
     name: str = ""
@@ -622,6 +615,21 @@ class Effect:
     ramp: dict | None = None
     field: dict | None = None
     params: dict = _field(default_factory=dict)
+    on_top: bool = False
+    classic: bool = False
+
+    @property
+    def level(self) -> int:
+        """How specific the row it lies on is: 0 All locks, 1 a group, 2 locks."""
+        return LEVELS.get(self.scope, 0)
+
+    def owner(self) -> tuple:
+        """The row (or rows) it lies on as one value: ("all",), ("group", id), ("locks", (ids))."""
+        if self.scope == "group":
+            return ("group", self.group)
+        if self.scope == "locks":
+            return ("locks", tuple(self.locks))
+        return ("all",)
 
     def applies(self, lock_id: int, group_id: str) -> bool:
         """The lock is in the effect's scope (whatever `on` says)."""
@@ -641,9 +649,24 @@ def base_effect(kind: str, legacy: dict | None = None) -> Effect:
                   params=default_params(kind, True, legacy))
 
 
+LEVELS: dict[str, int] = {"all": 0, "group": 1, "locks": 2}
+
+
+def running(effects, lock_id: int, group_id: str) -> list[Effect]:
+    """The effects of `effects` (bottom first) that are on and lie on a row the lock is under, without the replaced ones:
+    of the plain effects of one kind only those on the lowest row run (its lock, else its group, else All locks), the
+    ones above them are replaced there. An effect with `on_top` always runs and replaces nothing. One that is off does
+    not count; one whose numbers do nothing does (a Clump of 0 on a lock is how that lock gets none)."""
+    here = [e for e in effects if e.on and e.applies(lock_id, group_id)]
+    low: dict[str, int] = {}
+    for e in here:
+        if not e.base and not e.on_top:
+            low[e.kind] = max(low.get(e.kind, 0), e.level)
+    return [e for e in here if e.base or e.on_top or e.level == low[e.kind]]
+
+
 def base_stack(legacy: dict | None = None) -> list[Effect]:
-    """The stack of a new scene and of a migrated one (plan section 4: Clump, Lock tilt, then Length and Frizz,
-    today's order), with Section shape pinned under them (Q12)."""
+    """The stack of a new groom: no effect, only the lock's own shape (Section shape at the bottom, Q12, Lock tilt)."""
     return [base_effect(k, legacy) for k in config.EFFECT_BASE_ORDER]
 
 
@@ -711,7 +734,9 @@ def clean_effect(raw) -> Effect | None:
                scope=_choice(raw.get("scope"), config.MASK_SCOPES, "all"),
                group=raw.get("group") if isinstance(raw.get("group"), str) else "",
                locks=clean_locks(raw.get("locks")), ramp=clean_ramp(raw.get("ramp")), field=fld,
-               params=clean_params(kind, raw.get("params"), base))
+               params=clean_params(kind, raw.get("params"), base),
+               on_top=not base and _bool(raw.get("on_top"), False),
+               classic=kind == "length" and _bool(raw.get("classic"), False))
     return tidy(e)
 
 
@@ -794,12 +819,15 @@ class LockEffect:
     ramp: dict | None
     field: dict | None
     masked: bool        # it has mask rows: its layer is read per strand root, and over the lock's region for the key
+    classic: bool = False
 
     def digest(self) -> str:
         """Its part of the lock's key (S3 rule 3): kind, params as resolved, opacity, ramp, amount / variation /
         seed, field. Not its name, solo, Show influence or scope (scope only decides whether the lock has a part)."""
         keyed = {"kind": self.kind, "params": self.params, "opacity": self.opacity, "amount": self.amount,
                  "variation": self.variation, "seed": self.seed, "ramp": self.ramp, "field": self.field}
+        if self.classic:
+            keyed["classic"] = True
         text = json.dumps(keyed, sort_keys=True, separators=(",", ":"))
         return hashlib.blake2b(text.encode(), digest_size=8).hexdigest()
 
@@ -1011,7 +1039,7 @@ def cleaned_note(cleaned) -> str:
 
 __all__ = [
     "cleaned_fields", "SetResult", "NewId", "cleaned_note",
-    "Effect", "LockEffect", "NewerEffect", "base_effect", "base_stack", "clean_effect", "clean_effects",
+    "Effect", "LEVELS", "running", "LockEffect", "NewerEffect", "base_effect", "base_stack", "clean_effect", "clean_effects",
     "normalize_effects", "check_known", "unknown_fields", "clean_params", "default_params", "clean_ramp", "ramp_at",
     "influence", "clean_key", "clean_section", "section_auto", "section_is_auto", "section_refs", "outline_problem",
     "star_shaped", "table", "box_table", "key_table", "section_tables", "table_at", "r_at", "area", "cum_area",

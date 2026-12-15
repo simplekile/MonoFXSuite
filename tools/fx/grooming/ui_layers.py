@@ -166,41 +166,16 @@ def expand_layers(ui, collapsed: set) -> None:
 # ---------------------------------------------------------------------------
 # Tree tools (the head of the tree) and the row bar above the tree
 # ---------------------------------------------------------------------------
-def build_tree_tools(ui, head: QHBoxLayout) -> None:
-    def tool(icon: str, tip: str, event: str, *args) -> QToolButton:
-        b = ui._icon_button(icon, tip)
-        b.clicked.connect(lambda: ui._fire(event, *args))
-        head.addWidget(b)
-        return b
-
-    caps = _ui()._label("LAYER", "caps")   # v14: what the tools beside it act on (EFFECT on a Guide cell)
-    caps.setToolTip("These tools act on the picked cell's stack: its density layers (Skin) or effects (Guide)")
-    head.addWidget(caps)
-    ui._tools_caps = caps
-    ui._layer_tools = {
-        "density": tool("layers", "New density layer: on the selected row (All locks, a group, one lock)",
-                        "add_density_layer"),
-        "paint": tool("plus", "New paint layer: in the selected density layer's mask (a fill layer: right click)",
-                      "add_mask_layer", "paint"),
-        "up": tool("chevron-up", "Move up: the layer (the upper layer wins)", "move_layer", True),
-        "down": tool("chevron-down", "Move down: the layer", "move_layer", False),
-        "delete": tool("trash", "Delete: the layer (Del); a density layer goes with its mask. Ctrl+Z brings it back",
-                       "delete_layer"),
-    }
-    update_tree_tools(ui, {})
-
-
 def update_tree_tools(ui, props: dict) -> None:
+    """The shelf's Skin buttons: a mask goes on the density layer picked; a density layer on one row at a time."""
     tools = getattr(ui, "_layer_tools", None)
     if not tools:
         return
     layer = props.get("layer") if props.get("kind") == SEL_LAYER else None
     kind = layer["layer"] if layer else None
-    tools["paint"].setEnabled(kind in config.MASK_PARENT_KINDS + ("paint", "fill"))
-    for name in ("up", "down", "delete"):
+    for name in ("paint", "fill"):
         tools[name].setEnabled(kind in config.MASK_PARENT_KINDS + ("paint", "fill"))
-    one = not (props.get("kind") == "locks" and len(props.get("state", {}).get("ids", ())) > 1)
-    tools["density"].setEnabled(one)
+    tools["density"].setEnabled(not (props.get("kind") == "locks" and len(props.get("state", {}).get("ids", ())) > 1))
 
 
 class _RowBar(QWidget):
@@ -966,5 +941,5 @@ def close_settings(ui) -> None:
         ui.show_properties(ui._props)
 
 
-__all__ = ["add_layers", "expand_layers", "build_paint_strip", "build_row_bar", "build_tree_tools", "layer_menu", "layer_props",
+__all__ = ["add_layers", "expand_layers", "build_paint_strip", "build_row_bar", "layer_menu", "layer_props",
            "make_layer_item", "set_paint_state", "show_row_bar", "show_settings", "update_tree_tools"]

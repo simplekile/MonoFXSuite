@@ -22,11 +22,11 @@ def _data() -> GroomData:
         groups=[Group(id="fringe", name="Fringe", color=(0.9, 0.4, 0.4)), Group(id="back", name="Back")],
         locks=[
             Lock(id=1, name="fringe_01", group="fringe"),
-            Lock(id=2, name="fringe_02", group="fringe", overrides={"clump": 0.8}),
+            Lock(id=2, name="fringe_02", group="fringe", overrides={"width_mult": 0.8}),
             Lock(id=3, name="back_01", group="back", match="unsure"),
             Lock(id=4, name="back_02", group="back", match="new"),
         ],
-        orphans=[Orphan(id=9, name="back_old", group="back", overrides={"frizz": 0.3})],
+        orphans=[Orphan(id=9, name="back_old", group="back", overrides={"depth_mult": 0.3})],
     )
 
 
@@ -219,7 +219,7 @@ def test_lock_edit_is_one_write_with_the_lock_override(env) -> None:
     assert len(adapter.writes) == 1
     data = adapter.read_data(None)
     assert data.lock(1).overrides == {"density": 220.0}
-    assert data.lock(2).overrides == {"clump": 0.8}  # other locks untouched
+    assert data.lock(2).overrides == {"width_mult": 0.8}  # other locks untouched
     s = _setting(view, "density")
     assert (s["value"], s["source"], s["resettable"]) == (220.0, "lock", True)
 
@@ -227,22 +227,22 @@ def test_lock_edit_is_one_write_with_the_lock_override(env) -> None:
 def test_edit_on_several_locks_is_one_write(env) -> None:
     adapter, _view, c = env
     c.select_locks([1, 3])
-    c.set_value("frizz", 0.5)
+    c.set_value("depth_mult", 0.5)
     data = adapter.read_data(None)
     assert len(adapter.writes) == 1
-    assert data.lock(1).overrides["frizz"] == data.lock(3).overrides["frizz"] == 0.5
+    assert data.lock(1).overrides["depth_mult"] == data.lock(3).overrides["depth_mult"] == 0.5
 
 
 def test_reset_removes_the_override(env) -> None:
     adapter, view, c = env
     c.select_locks([2])
-    assert _setting(view, "clump")["source"] == "lock"
-    c.reset_value("clump")
+    assert _setting(view, "width_mult")["source"] == "lock"
+    c.reset_value("width_mult")
     assert adapter.read_data(None).lock(2).overrides == {}
-    s = _setting(view, "clump")
+    s = _setting(view, "width_mult")
     assert s["source"] == "builtin" and not s["resettable"]
     assert len(adapter.writes) == 1
-    c.reset_value("clump")  # nothing to reset: no write
+    c.reset_value("width_mult")  # nothing to reset: no write
     assert len(adapter.writes) == 1
 
 
@@ -250,24 +250,24 @@ def test_group_edit_applies_to_its_locks(env) -> None:
     adapter, view, c = env
     c.select_group("fringe")
     assert sorted(adapter.selected[-1]) == [1, 2]
-    c.set_value("clump", 0.2)
+    c.set_value("width_mult", 0.2)
     data = adapter.read_data(None)
     assert len(adapter.writes) == 1
-    assert data.group("fringe").overrides == {"clump": 0.2}
-    assert data.resolve(1)["clump"] == 0.2 and data.source_of(1, "clump") == "group"
-    assert data.resolve(2)["clump"] == 0.8  # its own override still wins
-    assert data.resolve(3)["clump"] == 0.2  # other group: built-in
-    assert _setting(view, "clump")["source"] == "group"
+    assert data.group("fringe").overrides == {"width_mult": 0.2}
+    assert data.resolve(1)["width_mult"] == 0.2 and data.source_of(1, "width_mult") == "group"
+    assert data.resolve(2)["width_mult"] == 0.8  # its own override still wins
+    assert data.resolve(3)["width_mult"] == 1.0  # other group: built-in
+    assert _setting(view, "width_mult")["source"] == "group"
 
 
 def test_defaults_edit_and_mixed_source(env) -> None:
     adapter, view, c = env
     c.select(ctl.SEL_DEFAULTS)
-    c.set_value("length_mult", 1.3)
-    assert adapter.read_data(None).defaults == {"length_mult": 1.3}
+    c.set_value("twist_add", 1.3)
+    assert adapter.read_data(None).defaults == {"twist_add": 1.3}
     c.select_locks([1, 2])
-    assert _setting(view, "clump")["source"] == "mixed"
-    assert _setting(view, "length_mult")["source"] == "defaults"
+    assert _setting(view, "width_mult")["source"] == "mixed"
+    assert _setting(view, "twist_add")["source"] == "defaults"
 
 
 def test_tree_rows_badges_and_orphans(env) -> None:
@@ -303,7 +303,7 @@ def test_confirm_and_reassign_orphan(env) -> None:
     assert data.orphans == []
     # the lock keeps its own (hair-mesh) name, so the next Detect still matches it by name
     old_name = env[0].read_data(None).lock(4).name
-    assert (data.lock(4).overrides, data.lock(4).match) == ({"frizz": 0.3}, "ok")
+    assert (data.lock(4).overrides, data.lock(4).match) == ({"depth_mult": 0.3}, "ok")
     assert data.lock(4).name != "back_old" and data.lock(4).name == old_name
     assert len(adapter.writes) == 2
     assert view.selection == (ctl.SEL_LOCKS, (4,))
@@ -324,7 +324,7 @@ def test_reassigning_an_orphan_carries_the_density_layers_it_owned(env) -> None:
     assert data.mask(mine.id).locks == [4] and data.mask(both.id).locks == [3, 4]
     assert data.mask(everyone.id).locks == [] and data.mask(everyone.id).scope == "all"
     assert data.mask(mine.id).applies(4, data.lock(4).group) and not data.mask(mine.id).applies(9, "")
-    assert data.lock(4).overrides == {"frizz": 0.3} and data.orphans == []
+    assert data.lock(4).overrides == {"depth_mult": 0.3} and data.orphans == []
     assert "with its 2 density layers" in view.messages[-1][0]
 
 
@@ -446,11 +446,11 @@ def test_shelf_node_prefers_found_then_creates() -> None:
 def test_several_locks_with_different_values_show_mixed(env) -> None:
     _adapter, view, c = env
     c.select_locks([1, 2])
-    clump = _setting(view, "clump")
+    clump = _setting(view, "width_mult")
     assert clump["mixed"] and clump["source"] == "mixed"
     assert not _setting(view, "density")["mixed"]
-    c.set_value("clump", 0.4)  # an edit sets all of them
-    assert not _setting(view, "clump")["mixed"]
+    c.set_value("width_mult", 0.4)  # an edit sets all of them
+    assert not _setting(view, "width_mult")["mixed"]
 
 
 def test_measured_values_are_in_cm(env) -> None:
@@ -572,8 +572,8 @@ def test_a_change_and_its_cook_show_the_loading_line(env) -> None:
     view.set_busy = lambda what: seen.append(what)
     adapter.cook_display = lambda node: seen.append("cook")
     c.select_locks([1])
-    c.set_value("clump", 0.4)
-    assert seen[-3:] == ["Clump on fringe_01", "cook", None]         # cooked inside, the line cleared after
+    c.set_value("width_mult", 0.4)
+    assert seen[-3:] == ["Lock width × on fringe_01", "cook", None]         # cooked inside, the line cleared after
     c.toggle_isolate()
     assert seen[seen.index("Isolate") + 1] == "cook" and seen[-1] is None
 
@@ -848,15 +848,15 @@ def test_a_drag_shows_the_real_strand_count_up_to_the_budget(env, monkeypatch) -
     adapter, view, c = env
     adapter.deform = (True, False)
     c.select_locks([1])                            # 1000 strands (FakeAdapter.lock_infos)
-    c.preview_value("clump", 0.5)
+    c.preview_value("width_mult", 0.5)
     assert adapter.light == [1] and adapter.drag_factor == 1.0
-    c.set_value("clump", 0.5)
+    c.set_value("width_mult", 0.5)
     monkeypatch.setattr(ctl.config, "DRAG_STRAND_BUDGET", 1500)
     monkeypatch.setattr(ctl.logic.config, "DRAG_STRAND_BUDGET", 1500)
     c.select_group("back")                         # 2 x 1000 strands, over the budget
-    c.preview_value("clump", 0.6)
+    c.preview_value("width_mult", 0.6)
     assert adapter.drag_factor < 1.0 and "showing 1 in" in view.messages[-1][0]
-    c.set_value("clump", 0.6)
+    c.set_value("width_mult", 0.6)
     c.select_locks([1])
     c.preview_value("density", 300.0)              # density 150 -> 300 doubles its strands: 2000
     assert adapter.drag_factor < 1.0
@@ -878,7 +878,7 @@ def test_a_density_drag_parses_its_origin_once_a_tick(env, monkeypatch) -> None:
     monkeypatch.setattr(GroomData, "from_json", classmethod(lambda cls, *a, **k: parsed.append(1) or real(cls, *a, **k)))
     assert c._drag_strands(data, [3, 4], "density", 300.0) == 1000 * 300 / 100 + 1000 * 300 / 200
     assert len(parsed) == 1
-    assert c._drag_strands(data, [1, 2, 3, 4], "clump", 0.5) == 4000 and len(parsed) == 1
+    assert c._drag_strands(data, [1, 2, 3, 4], "width_mult", 0.5) == 4000 and len(parsed) == 1
     c._drag_origin = None                          # no drag origin: the data's own density
     assert c._drag_strands(data, [3, 4], "density", 300.0) == 2000 and len(parsed) == 1
 
@@ -955,19 +955,19 @@ def test_drop_reorders_and_moves_locks_between_groups(env) -> None:
     data = adapter.read_data(None)
     assert [lk.id for lk in data.locks if lk.group == "fringe"] == [2, 1]
     assert not data.regions_stale and "Reordered" in view.messages[-1][0]
-    # two locks into Back, which sets clump 0.5: fringe_01 takes it, fringe_02 keeps its own 0.8
+    # two locks into Back, which sets Lock width × 0.5: fringe_01 takes it, fringe_02 keeps its own 0.8
     c.select_group("back")
-    c.set_value("clump", 0.5)
+    c.set_value("width_mult", 0.5)
     c.select_locks([1, 2])
     writes = len(adapter.writes)
     assert c.drop([(L, 1), (L, 2)], (G, "back"), ctl.DROP_ON)
     assert len(adapter.writes) == writes + 1  # one undo step
     data = adapter.read_data(None)
     assert [lk.id for lk in data.locks if lk.group == "back"] == [3, 4, 2, 1]
-    assert data.resolve(2)["clump"] == 0.8 and data.resolve(1)["clump"] == 0.5
+    assert data.resolve(2)["width_mult"] == 0.8 and data.resolve(1)["width_mult"] == 0.5
     assert data.regions_stale
     text = view.messages[-1][0]
-    assert "Moved 2 locks to Back" in text and "Clump" in text and "regions out of date" in text
+    assert "Moved 2 locks to Back" in text and "Lock width" in text and "regions out of date" in text
     assert view.selection == (L, (1, 2))
     # just below a group row: first in it
     assert c.drop([(L, 4)], (G, "fringe"), ctl.DROP_BELOW)
@@ -1061,17 +1061,17 @@ def test_rows_show_mixed_reset_only_when_set_here_and_drag_is_one_write(app, pre
     c.select_locks([1, 2])
     app.processEvents()
     rows = {r.key: r for r in ui._props_widget.findChildren(_SettingRow)}
-    assert rows["clump"].field.text() == "" and rows["clump"].field.placeholderText() == "mixed"
+    assert rows["width_mult"].field.text() == "" and rows["width_mult"].field.placeholderText() == "mixed"
     assert rows["density"].field.text() == "150"
     assert rows["density"].reset_actions() == []  # inherited: no reset
     c.select_locks([2])
     app.processEvents()
     rows = {r.key: r for r in ui._props_widget.findChildren(_SettingRow)}
     # W1 (note 23): no source words or reset icon on the row; Reset is the row's right-click menu, the source a tooltip
-    assert [t for t, _fn in rows["clump"].reset_actions()] == ["Reset to inherited"]
+    assert [t for t, _fn in rows["width_mult"].reset_actions()] == ["Reset to inherited"]
     assert "Inherited from tool default" in rows["density"].field.toolTip()
     # A drag: many value changes while the handle is down, one write on release
-    slider = rows["frizz"].slider
+    slider = rows["depth_mult"].slider
     slider.setSliderDown(True)
     for v in (100, 200, 300, 400):
         slider.setValue(v)
@@ -1081,8 +1081,8 @@ def test_rows_show_mixed_reset_only_when_set_here_and_drag_is_one_write(app, pre
     assert len(adapter.writes) == 1
     app.processEvents()
     rows = {r.key: r for r in ui._props_widget.findChildren(_SettingRow)}
-    rows["clump"].reset_actions()[0][1]()       # the right-click's Reset: one write
-    assert len(adapter.writes) == 2 and "reset Clump" in adapter.writes[-1]
+    rows["width_mult"].reset_actions()[0][1]()       # the right-click's Reset: one write
+    assert len(adapter.writes) == 2 and "reset Lock width ×" in adapter.writes[-1]
     ui.close()
 
 
@@ -1291,7 +1291,7 @@ def test_labels_name_the_lock_not_the_strand_and_twist_is_in_degrees(env) -> Non
     rows = {s["key"]: s for s in view.props["settings"]}
     assert rows["width_mult"]["label"] == "Lock width ×" and rows["depth_mult"]["label"] == "Lock depth ×"
     assert rows["twist_add"]["unit"] == "°" and abs(rows["twist_add"]["scale"] - 180 / math.pi) < 1e-9
-    assert "Hair Clump" in rows["clump"]["tip"]
+    assert "measured width" in rows["width_mult"]["tip"]
     c.set_value("twist_add", math.radians(30))
     assert view.messages[-1][0].startswith("Twist + = 30°")
     assert ctl.DISPLAY_LABELS["hair"] == "Hair" and ctl.DISPLAY_LABELS["guide"] == "Guides"
@@ -1316,15 +1316,15 @@ def test_properties_say_what_the_viewport_does_with_the_selection(env) -> None:
 def test_source_names_the_level_it_inherits_from(env) -> None:
     adapter, view, c = env
     c.select_group("fringe")
-    c.set_value("clump", 0.5)
+    c.set_value("width_mult", 0.5)
     c.select_locks([1])
     rows = {r["key"]: r for r in view.props["settings"]}
-    assert rows["clump"]["source_name"] == "Fringe"           # the group's name
+    assert rows["width_mult"]["source_name"] == "Fringe"           # the group's name
     assert rows["density"]["source_name"] == "tool default"
     c.select(ctl.SEL_DEFAULTS)
-    c.set_value("frizz", 0.1)
+    c.set_value("depth_mult", 0.1)
     c.select_locks([1])
-    assert {r["key"]: r for r in view.props["settings"]}["frizz"]["source_name"] == "All locks"
+    assert {r["key"]: r for r in view.props["settings"]}["depth_mult"]["source_name"] == "All locks"
     assert view.tree[0]["name"] == "All locks" and "edited" in view.tree[0]["badges"]
 
 
@@ -1334,12 +1334,12 @@ def test_parent_levels_say_whether_the_levels_below_follow(env) -> None:
     adapter, view, c = env
     c.select(ctl.SEL_DEFAULTS)
     rows = {r["key"]: r for r in view.props["settings"]}
-    assert rows["clump"]["below"]["locks"] == ["fringe_02"]          # fringe_02 sets its own clump
+    assert rows["width_mult"]["below"]["locks"] == ["fringe_02"]          # fringe_02 sets its own clump
     assert rows["density"]["below"] == {"groups": [], "locks": [], "total": 6}
-    c.set_value("clump", 0.4)
+    c.set_value("width_mult", 0.4)
     assert "fringe_02 keep their own" in view.messages[-1][0]
     c.select_group("back")
-    assert {r["key"]: r for r in view.props["settings"]}["clump"]["below"]["locks"] == []
+    assert {r["key"]: r for r in view.props["settings"]}["width_mult"]["below"]["locks"] == []
     c.select_locks([1])
     assert view.props["settings"][0]["below"] is None                 # nothing below a lock
 
@@ -1351,10 +1351,10 @@ def test_a_parent_edit_names_the_levels_below_from_the_data_just_shown(env, monk
     real = c._below
     monkeypatch.setattr(c, "_below", lambda data, key: seen.append(data) or real(data, key))
     c.select(ctl.SEL_DEFAULTS)
-    c.set_value("clump", 0.4)
+    c.set_value("width_mult", 0.4)
     assert seen[-1] is c._data and "fringe_02 keep their own" in view.messages[-1][0]
     c.select_group("fringe")
-    c.set_value("clump", 0.5)
+    c.set_value("width_mult", 0.5)
     assert seen[-1] is c._data and "fringe_02 keep their own" in view.messages[-1][0]
 
 

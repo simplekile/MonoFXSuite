@@ -30,7 +30,7 @@ def _schema17() -> dict:
 
 def test_schema17_opens_with_the_empty_defaults():
     d = model.GroomData.from_json(json.dumps(_schema17()))
-    assert d.schema == model.SCHEMA == 19
+    assert d.schema == model.SCHEMA == 20
     assert all(lk.motion == config.MOTION_RIG_MESH for lk in d.locks)
     assert d.rig is None and d.rig_pending == []
     assert d.lock(1).overrides == {"width_mult": 1.2}
@@ -40,8 +40,9 @@ def test_schema17_opens_with_the_empty_defaults():
 def test_migrate_17_only_changes_the_number():
     raw = _schema17()
     out = model.migrate(json.loads(json.dumps(raw)))
-    assert out["schema"] == 19
-    assert {k: v for k, v in out.items() if k != "schema"} == {k: v for k, v in raw.items() if k != "schema"}
+    assert out["schema"] == 20
+    moved = ("schema", "effects")           # schema 20: the base Clump becomes an effect (test_grooming_empty_stack)
+    assert {k: v for k, v in out.items() if k not in moved} == {k: v for k, v in raw.items() if k not in moved}
 
 
 def test_unset_v04_fields_are_not_written():

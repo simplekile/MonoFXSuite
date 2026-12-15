@@ -519,18 +519,19 @@ CURVE_SAMPLES = 40
 
 # ---- v0.3 effects stack (docs/plans/grooming_v0_3.md; B1 contract block there; tools/fx/grooming/effects.py) ----
 # `groom_data` schema 8 adds `effects` (the stack, bottom = first applied) and `sections` (drawn section outlines).
-# Kinds of effect. The BASE effects are always in the stack, one each, with fixed ids, never removed: Section shape
-# (pinned at the bottom, Q12), Clump, Lock tilt (the fixed row: never off, carries no influence), Length, Frizz
-# (Q3: today's per-lock clump / length_mult / frizz settings drive them through "setting:<key>" links).
+# Kinds of effect. Two are the lock's own shape, kept in `effects` with fixed ids and never shown as effects (Properties,
+# Shape has them): Section shape (pinned at the bottom, Q12; it reads the lock's `section` setting) and Lock tilt (never
+# off, carries no influence). Every other effect is one the artist added: a new groom has none (the user, 2026-12-16;
+# until schema 19 Clump, Length and Frizz were base effects too, ids 1-3: `stack_migrate`).
 EFFECT_KINDS: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz", "curl", "kink", "bend")
-EFFECT_BASE_KINDS: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz")
+EFFECT_BASE_KINDS: tuple[str, ...] = ("section", "tilt")
 EFFECT_ADDABLE: tuple[str, ...] = ("clump", "curl", "kink", "frizz", "length", "bend")   # the Add menu (Q2 A)
-EFFECT_BASE_IDS: dict[str, int] = {"tilt": 0, "clump": 1, "length": 2, "frizz": 3, "section": 4}
+EFFECT_BASE_IDS: dict[str, int] = {"tilt": 0, "section": 4}
 # Show influence / Color by "Influence: <effect>": hidden until v0.3.1 (the user, 2026-12-04, t113 should fix 1: the
 # HDA does not draw it yet, `effect_view` is a stub). The code stays; True brings the toggle, the row menu item and the
 # Color by entry back.
 SHOW_INFLUENCE = False
-EFFECT_BASE_ORDER: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz")   # a new / migrated stack
+EFFECT_BASE_ORDER: tuple[str, ...] = ("section", "tilt")
 EFFECT_LABELS: dict[str, str] = {"section": "Section shape", "clump": "Clump", "tilt": "Lock tilt",
                                  "length": "Length", "frizz": "Frizz", "curl": "Curl", "kink": "Kink",
                                  "bend": "Bend"}
@@ -592,6 +593,7 @@ UNDO_EFFECT: dict[str, str] = {
     "add": "MONO Grooming: Add effect",
     "remove": "MONO Grooming: Delete effect",
     "move": "MONO Grooming: Move effect",
+    "copy": "MONO Grooming: Copy effect",
     "toggle": "MONO Grooming: Effect on / off",
     "rename": "MONO Grooming: Rename effect",
     "set": "MONO Grooming: Effect settings",

@@ -2791,9 +2791,7 @@ i@lock_id = prim(1, "lock_id", 0);
 s@name = prim(1, "name", 0);
 s@group = prim(1, "group", 0);
 i@clumpid = i@lock_id;
-f@clumpblend = prim(1, "clump", 0);   // the lock's clump drives hairclump's blend
-f@length_mult = prim(1, "length_mult", 0);
-f@frizz = prim(1, "frizz", 0);
+f@clumpblend = 0;   // each Clump effect of the stack writes its own (hairclump's blend)
 """
 
 
@@ -2954,9 +2952,9 @@ float p[] = detail(1, "fx_p");
 float var;
 float w = fx_strand_w(p, i@lock_id, @primnum, point(0, "P", pts[0]), 2, var);
 if (w <= 0) return;
-// an ADDED Length (not the lock's base one): only this strand's factor here; fx_length_points places every point by
+// a Length (not a classic one, converted from an older groom): only this strand's factor here; fx_length_points places every point by
 // arc length on its own (primuvconvert), in parallel. The cut-or-extend loop below cost ~330 ns a point on a curled
-// lock's 200-point strands, 0.3 s of a 0.42 s edit (t113 should fix 3). The base Length keeps v0.2b's code (byte-equal)
+// lock's 200-point strands, 0.3 s of a 0.42 s edit (t113 should fix 3). A classic Length keeps v0.2b's code (byte-equal)
 if (p[9] < 0.5) {
     int mode = int(p[FX_P0]);
     float lm = p[FX_P0 + 2];
@@ -5569,7 +5567,7 @@ def build_network(sub) -> None:
     clump_skin = _wrangle(sub, "clump_skin", "v@rest = @P;  // hairclump wants a rest skin\n", POINT,
                           [rdens])
     # v0.3: the effects stack (S1's feedback loop over the lock's resolved stack; _effects_stack) in place of v0.2b's
-    # clump -> strand_tilt -> length_frizz, which a migrated scene's base effects run with the same numbers
+    # clump -> strand_tilt -> length_frizz, which a migrated scene's effects run with the same numbers
     stack_out, tap_under, tap_top, inner = _effects_stack(sub, tags, clump_skin, begin, cut, feed)
     hair_out = _wrangle(sub, "hair_attribs", VEX_HAIR_OUT, PRIM, [stack_out])
     # what hairgen, fit_to_lock and hairclump needed only inside the loop: dropped before the cache, so the
@@ -5637,7 +5635,7 @@ def build_network(sub) -> None:
     # ---- publish: the full hair, without display-only attributes ----
     # skinprim / skinprimuv refer to the per-lock region inside the loop, not the scalp: dropped
     pub_clean = _node(sub, "attribdelete", "publish_clean", [hair], primdel="lock_cd group_cd whorl_cd tightness clumpblend fit_s fit_t fit_u0 fit_c0 fit_root fit_blend root_at rx ry whorl_root start_root start_extra start_k start_cnt start_pos "
-                      "length_mult frizz clumpid skinprim skinprimuv path visible Cd",
+                      "clumpid skinprim skinprimuv path visible Cd",
                       ptdel="Cd tightness skinprim skinprimuv pCaptPts pCaptWeights", dtldel="gl_shadeopencurves")
     # one BasisCurves prim a lock at /groom/<group>/<lock> (usd_paths.py: the same rule for a shot's cache)
     pub_paths = _node(sub, "python", "publish_paths", [pub_clean])

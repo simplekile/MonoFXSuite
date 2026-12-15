@@ -269,6 +269,8 @@ class LayersMixin:
             if len(ids) != 1:
                 return "Select one lock (or its group) for a density layer of its own"
             return {"scope": "locks", "group": "", "locks": [ids[0]]}
+        if kind in ("effect", "effect_mask"):      # an effect picked: the row it was picked under (t231)
+            return model.owner_fields(self.add_target(data))
         return {"scope": "all", "group": "", "locks": []}
 
     def add_density_layer(self) -> int | None:

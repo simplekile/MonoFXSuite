@@ -2,7 +2,7 @@
 
 What shows when a density layer or one of its mask layers is selected under a row's Skin cell.
 
-On this page: [A density layer](#a-density-layer) · [A paint layer](#a-paint-layer) · [While painting](#while-painting) · [A fill layer](#a-fill-layer) · [Right click a density layer](#right-click-a-density-layer) · [Right click a paint layer](#right-click-a-paint-layer) · [Right click a fill layer](#right-click-a-fill-layer)
+On this page: [A density layer](#a-density-layer) · [A paint layer](#a-paint-layer) · [While painting](#while-painting) · [A fill layer](#a-fill-layer) · [Right click a density layer](#right-click-a-density-layer) · [Right click a paint layer](#right-click-a-paint-layer) · [Right click a fill layer](#right-click-a-fill-layer) · [Right click a Skin cell](#right-click-a-skin-cell)
 
 ## A density layer
 
@@ -88,3 +88,11 @@ On this page: [A density layer](#a-density-layer) · [A paint layer](#a-paint-la
 | **Move down** (Right click) |  |
 | **Rename** (Right click, F2) |  |
 | **Delete** (Right click, Del) |  |
+
+## Right click a Skin cell
+
+| Control | What it does |
+|---|---|
+| **Add density** (Right click, roots per cm²) |  |
+| **Add paint mask** (Right click, on a density layer) |  |
+| **Add fill mask** (Right click, on a density layer) |  |

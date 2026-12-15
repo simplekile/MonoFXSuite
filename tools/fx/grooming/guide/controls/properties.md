@@ -2,7 +2,7 @@
 
 What can be set on the selected lock, group or All locks. Empty until a row is selected in the LOCKS tree.
 
-On this page: [Properties](#properties) · [Properties › tabs](#properties--tabs) · [Properties › OVERLAP](#properties--overlap) · [Properties › LOOK](#properties--look) · [Properties › SHOT](#properties--shot) · [A row with its own value](#a-row-with-its-own-value) · [Several locks](#several-locks) · [A drawn lock](#a-drawn-lock) · [A group](#a-group) · [A missing lock](#a-missing-lock) · [Effects tab › Properties](#effects-tab--properties) · [Shading tab › Properties](#shading-tab--properties) · [Shading tab › Properties › HAIR](#shading-tab--properties--hair) · [Shading tab › Properties › MATERIAL](#shading-tab--properties--material)
+On this page: [Properties](#properties) · [Properties › tabs](#properties--tabs) · [Properties › OVERLAP](#properties--overlap) · [Properties › SHAPE](#properties--shape) · [Properties › SHOT](#properties--shot) · [A row with its own value](#a-row-with-its-own-value) · [Several locks](#several-locks) · [A drawn lock](#a-drawn-lock) · [A group](#a-group) · [A missing lock](#a-missing-lock) · [Shading tab › Properties](#shading-tab--properties) · [Shading tab › Properties › HAIR](#shading-tab--properties--hair) · [Shading tab › Properties › MATERIAL](#shading-tab--properties--material)
 
 ## Properties
 
@@ -13,12 +13,9 @@ On this page: [Properties](#properties) · [Properties › tabs](#properties--ta
 | **Exclude from hair** (checkbox) | No hair for this piece (an accessory, a floating strand); mesh and guide still show |
 | **Reset shape** (button) | Back to the measured spine (a drawn lock: the curve as drawn); one undo step |
 | **Density** (slider and field) | Strands per cm² of skin (Hair Generate › Density); where locks overlap, their densities add unless the overlap row (Strength / Edge / Stack) shares it |
-| **Length ×** (slider and field) | Multiplies the strands' length |
 | **Lock width ×** (slider and field) | Multiplies the lock's measured width (its hair mesh piece). Not the strand thickness |
 | **Lock depth ×** (slider and field) | Multiplies the lock's measured depth (across the ribbon, square to its width). Not Hair Generate's strand Thickness |
 | **Twist +** (slider and field) | Degrees added to the lock's measured twist along its length |
-| **Clump** (slider and field) | Hair Clump › Blend: 0 no clumping, 1 strands fully gathered into clumps |
-| **Frizz** (slider and field) | Frizz amount (as Guide Process › Frizz): random waves along each strand |
 | **More** (button) | Show or hide: Root to skin, Latest join, Lock depth min, Root spread |
 | **Root to skin** (slider and field) | Where the lock's root floats off the skin (a mesh lying on another lock), this length of it is bent down so its strands grow from the skin, as guides do. Locks whose root touches the skin are never changed. 0: off |
 | **Latest join** (slider and field) | How far along the lock a strand may join it. A strand rooted past this share of the lock's length grows from the lock's root instead, so a lock hanging free past the skin it lies on gets no short strands joining it halfway. 1: off (strands join where their root is) |
@@ -46,11 +43,12 @@ On this page: [Properties](#properties) · [Properties › tabs](#properties--ta
 | **Edge** (slider and field) | 0: the overlap blends from one lock to the other; 1: it is cut by distance, each part to the stronger claim |
 | **Stack** (slider and field) | 1: on another lock that stacks too, both grow at full density (they add); 0: the overlap is shared. Between a 1 and a 0 the overlap is shared |
 
-## Properties › LOOK
+## Properties › SHAPE
 
 | Control | What it does |
 |---|---|
-| **Cross-section** (menu) | The lock's cross-section shape (Section shape effect): pick a shape, or Edit for keys along the strand. From tool default |
+| **Section shape** (menu) | The lock's cross-section shape: pick a shape, or Edit for keys along the strand. From tool default |
+| **Edit points** (button) | Each handle's tilt is set in Edit points (Enter), in the viewport |
 
 ## Properties › SHOT
 
@@ -63,7 +61,7 @@ On this page: [Properties](#properties) · [Properties › tabs](#properties--ta
 
 | Control | What it does |
 |---|---|
-| **Clump** (field) | Set here. Each value comes from the lock, else its group, else All locks, else the tool's own default. Right click: Reset |
+| **Lock width ×** (field) | Set here. Each value comes from the lock, else its group, else All locks, else the tool's own default. Right click: Reset |
 | **Reset** (button) | Take the value from the levels below again |
 
 ## Several locks
@@ -71,7 +69,7 @@ On this page: [Properties](#properties) · [Properties › tabs](#properties--ta
 | Control | What it does |
 |---|---|
 | **Hide these locks** (checkbox) | Its eye is off: not drawn, not cooked for display (Publish still writes it) |
-| **Clump** (field) | The picked locks differ. Each value comes from the lock, else its group, else All locks, else the tool's own default. Right click: Reset |
+| **Lock width ×** (field) | The picked locks differ. Each value comes from the lock, else its group, else All locks, else the tool's own default. Right click: Reset |
 
 ## A drawn lock
 
@@ -81,7 +79,6 @@ On this page: [Properties](#properties) · [Properties › tabs](#properties--ta
 | **Depth** (field) | Depth at the root, cm (the footprint follows the width: Update regions) |
 | **Tip taper** (field) | The share of the width and depth left at the tip; 0 = pointed, 1 = as wide as the root |
 | **Delete lock** (button) | Delete lock (Del): its skin goes back to its neighbours; one undo step |
-| **Delete** (icon, no words on screen) | Delete drawn lock (Del): its skin goes back to its neighbours; Ctrl+Z brings it back |
 
 ## A group
 
@@ -97,17 +94,6 @@ On this page: [Properties](#properties) · [Properties › tabs](#properties--ta
 | **the lock to give them to** (menu) |  |
 | **Give settings to** (button) | Give its settings to this lock (usually a new lock that is the same piece renamed or reshaped); the lock keeps its own settings the missing lock does not set |
 | **Delete** (button) | Forget it and its settings (Del; Ctrl+Z brings it back) |
-| **Delete** (icon, no words on screen) | Delete missing lock (Del): its settings go; Ctrl+Z brings it back |
-
-## Effects tab › Properties
-
-| Control | What it does |
-|---|---|
-| **Frizz** (button) | Open it in the lock row's Guide stack |
-| **Length** (button) | Open it in the lock row's Guide stack |
-| **Lock tilt** (button) | Open it in the lock row's Guide stack |
-| **Clump** (button) | Open it in the lock row's Guide stack |
-| **Section shape** (button) | Open it in the lock row's Guide stack |
 
 ## Shading tab › Properties
 

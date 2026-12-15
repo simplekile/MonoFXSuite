@@ -11,6 +11,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   and `howto/*.md` by hand, `controls/` made from the panel by `python tests/grooming_guide_gen.py` (no Houdini; never edit it).
   Changed a control, a tooltip or a menu: run it again, then check the how-tos that name it (`tests/test_grooming_guide.py`
   fails until then; no test sees a step that became wrong). Why this form: `docs/research/agent_tool_guide.md`.
+  A new feature needs a how-to of its own in the same PR (`howto/<task>.md` + its line in `index.md`), not only a control
+  in the lists. The generator walks the tree by `child()`: its `QTreeWidgetItemIterator` crashed the next tree change.
 - Contract for v0.1: `docs/plans/grooming_v0_1.md` (scope, data model, geometry attributes, processing
   order, adapter API). One SOP HDA `mono::grooming::0.1` built from code by `tools/fx/grooming/build_hda.py`
   into `otls/` (the suite root is the package `hpath`).
@@ -4089,3 +4091,21 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     change `shot_deform` without the switch. Any new place that shows it goes through `show_deform`.
   - Offscreen grabs of every state: `dev/grab_shot_page.py <out>`. Checks: `tests/test_grooming_shot_page.py`; hython
     `tests/houdini/grooming/accept_shot_page.py <suite> <scene> <project> <out>`.
+- The empty stack (t231, the user's pick D of four mockups, 2026-12-16; schema 20; the panel's layout is in `ui.py`'s
+  docstring, how-tos `effects.md` and `effect_levels.md`):
+  - A new groom has no effects. An effect lies on one row (`Effect.owner()`: all, a group, locks). One rule
+    (`effects.running`): the same kind lower down takes the place of the one above on those locks, unless `on_top`. One
+    that is off replaces nothing. Every reader of "what acts on this lock" goes through `running` / `lock_stack`.
+  - Adding goes through `GroomData.put_effect` (never `add_effect` from the panel): one that replaces starts with the
+    numbers of the one it replaces, so the hair does not jump; two or more of its kind above make it `on_top`.
+  - Section shape (id 4) and Lock tilt (id 0) stay in `effects` as base rows no stack shows (Properties, SHAPE); ids 1-4
+    are never given again. Lock tilt runs after a Clump (t97 should-fix 9): `_seat_tilt` moves it there when a Clump is
+    put, copied or moved over it, unless that would change a tilted lock the Clump does not reach.
+  - `clump`, `frizz`, `length_mult` are no settings any more. `stack_migrate` turns schema 19's base effects and those
+    settings into plain effects; `classic` on a Length keeps v0.2b's cut, byte for byte. Checked on a copy of the user's
+    scene and one with many per-lock values, masks and solo: each lock within the old build's own recook spread (cook
+    several times, hairclump is not stable from run to run).
+  - grooming-check: `_plain` effects (Clump, Length, Frizz not on top) count as v0.2b's work in `base_groom`; measuring
+    "without" an effect that replaces another sets its opacity to 0, since off would bring the one above back.
+  - View: `ui_shelf.py` (the buttons, the +'s menu, cell menus), `ui_stack.plan_effect_drop` (what a drop does, its tag).
+    Not built: pinning kinds on the shelf, saved effects.

@@ -221,6 +221,11 @@
     {"label": "grooming Shot page: not built / not cached on a selected row under the mouse", "fg": "#a78bfa", "bg": "#273352", "kind": "text"},
     {"label": "grooming Shot page: up to date on a selected row under the mouse", "fg": "#3ecf8e", "bg": "#273352", "kind": "text"},
     {"label": "grooming Shot page: failed on a selected row under the mouse", "fg": "#f98b8b", "bg": "#273352", "kind": "text"},
-    {"label": "grooming Shot page: the keyboard row's bar on a selected row under the mouse", "fg": "#9eaacf", "bg": "#273352", "kind": "ui"}
+    {"label": "grooming Shot page: the keyboard row's bar on a selected row under the mouse", "fg": "#9eaacf", "bg": "#273352", "kind": "ui"},
+    {"label": "grooming empty stack: shelf button words TEXT_PRIMARY on BUTTON", "fg": "#ededf0", "bg": "#25252c", "kind": "text"},
+    {"label": "grooming empty stack: shelf button words on BUTTON under the mouse", "fg": "#ededf0", "bg": "#2e2e36", "kind": "text"},
+    {"label": "grooming empty stack: shelf button icon TEXT_LABEL on BUTTON", "fg": "#a3a3ae", "bg": "#25252c", "kind": "ui"},
+    {"label": "grooming empty stack: drop tag words on BG_RAISED", "fg": "#ededf0", "bg": "#1f1f25", "kind": "text"},
+    {"label": "grooming empty stack: quiet note under an empty row TEXT_LABEL on STACK_BG", "fg": "#a3a3ae", "bg": "#1c1c21", "kind": "text"}
   ]
 }

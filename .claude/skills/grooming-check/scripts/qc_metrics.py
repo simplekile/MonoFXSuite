@@ -1886,12 +1886,18 @@ def judge_section(stations, ring_off=None):
 
 def _with_effects_on(data, on_ids):
     """A copy of the groom data whose effects are on only where their id is in `on_ids` (and were on); Lock tilt is
-    the lock's edit and always runs."""
+    the lock's edit and always runs. An effect that replaces the one of its kind above it (schema 20) goes to opacity 0
+    instead: off, it would bring the one above back on those locks."""
     from tools.fx.grooming import model
     d = model.GroomData.from_json(data.to_json())
+    replacing = {by for lk in data.locks for by in data.replaced_on(lk.id).values()}
     for e in d.effects:
-        if e.kind != "tilt":
-            e.on = bool(e.on and e.id in on_ids)
+        if e.kind == "tilt" or e.id in on_ids:
+            continue
+        if e.on and e.id in replacing:
+            e.opacity = 0.0
+        else:
+            e.on = False
     return d
 
 
@@ -2290,15 +2296,21 @@ def base_groom(data):
     locks): a measured lock runs its record, an unmeasured one today's section (Section does not run on it)."""
     from tools.fx.grooming import model
     measured = any(getattr(lk, "is_measured", False) for lk in data.locks)
-    keep = {e.id for e in data.effects if e.base and (e.kind != "section" or measured)}
+    keep = {e.id for e in data.effects if (e.base and (e.kind != "section" or measured)) or _plain(e)}
     d = _with_effects_on(data, keep)
     if measured:
         for level in [d.defaults] + [g.overrides for g in d.groups] + [lk.overrides for lk in d.locks]:
             level.pop(model.SECTION_SETTING, None)
     for e in d.effects:
-        if e.kind == "clump" and e.base and len(e.params.get("levels") or []) > 1:
+        if e.kind == "clump" and _plain(e) and len(e.params.get("levels") or []) > 1:
             e.params["levels"] = e.params["levels"][:1]
     return d
+
+
+def _plain(e):
+    """A Clump, Length or Frizz that is the lock's one of its kind: what v0.2b's settings of those names are since schema
+    20 (one `on_top` is a second one, added)."""
+    return not e.base and not e.on_top and e.kind in ("clump", "length", "frizz")
 
 
 def stack_reasons(data):
@@ -2313,16 +2325,17 @@ def stack_reasons(data):
     for e in effects:
         if not e.on or e.kind == "tilt" or e.id not in reach:
             continue
-        if not e.base:
+        if not e.base and not _plain(e):
             out.append(f"{e.kind}#{e.id} added")
         elif e.kind == "clump" and len(e.params.get("levels") or []) > 1:
             out.append(f"clump#{e.id} {len(e.params['levels'])} levels")
         elif e.kind == "section":
             out.append(f"section#{e.id} runs")
         elif e.kind in ("length", "frizz"):
-            key = "length_mult" if e.kind == "length" else "frizz"
-            neutral = 1.0 if e.kind == "length" else 0.0
-            if any(abs(float(data.resolve(lk.id).get(key, neutral)) - neutral) > 1e-6 for lk in data.locks):
+            p = e.params
+            if float(p["value"]) > 0 if e.kind == "frizz" else (
+                    p["mode"] != "multiply" or any(abs(float(p[k]) - 1.0) > 1e-6
+                                                   for k in ("value", "random_min", "random_max"))):
                 out.append(f"{e.kind}#{e.id} set on some lock")
     return out
 

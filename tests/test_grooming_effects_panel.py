@@ -141,13 +141,11 @@ def _row(view, eid) -> dict:
 # ---------------------------------------------------------------------------
 # The stack's rows
 # ---------------------------------------------------------------------------
-def test_a_new_stack_shows_the_base_rows_top_first_with_lock_tilt_as_a_divider(env) -> None:
+def test_a_new_groom_has_an_empty_stack(env) -> None:
     adapter, view, c = env
     rows, head = view.effects
-    assert [r.get("effect") for r in rows] == ["frizz", "length", "tilt", "clump", "section"]
-    assert rows[2]["kind"] == "divider"
-    assert rows[-1]["pinned"] and all(r.get("chip") == "Settings" for r in rows if r["kind"] == SEL_EFFECT)
-    assert head["count"] == 4 and head["addable"][0][0] == "clump"
+    assert rows == [] and head["count"] == 0 and head["addable"][0][0] == "clump"
+    assert head["target"] == "All locks"
 
 
 def test_add_is_one_step_on_top_and_takes_the_lock_rows_selected(env) -> None:
@@ -159,19 +157,26 @@ def test_add_is_one_step_on_top_and_takes_the_lock_rows_selected(env) -> None:
     assert _ids(view)[0] == eid and c.selection == (SEL_EFFECT, (eid,))
     e = c.data().effect(eid)
     assert (e.scope, e.group) == ("group", "back")
-    assert "added on top" in view.messages[-1][0]
+    assert view.messages[-1][0] == "Curl added on Back, 3 locks (Ctrl+Z takes it back)"
 
 
-def test_the_effects_tab_dims_what_does_not_reach_the_selected_lock(env) -> None:
+def test_the_effects_tab_lists_the_rows_own_and_what_reaches_it_from_above(env) -> None:
     adapter, view, c = env
     c.select("group", ("back",))
-    eid = c.effects_add("kink")
-    c.select("locks", (1,))           # fringe_01: Kink is scoped to Back
-    assert _row(view, eid)["reach"] is False
-    assert _row(view, config.EFFECT_BASE_IDS["clump"])["reach"] is True
-    assert view.effects[1]["reach_name"] == "fringe_01"
-    c.select(SEL_EFFECT, (eid,))     # picking an effect keeps the lock rows as the reach selection
-    assert _row(view, eid)["reach"] is False and c.reach_from == ("locks", (1,))
+    kink = c.effects_add("kink")
+    c.select("defaults")
+    frizz = c.effects_add("frizz")
+    c.effects_set_param(frizz, "value", 0.4)
+    here = lambda: [(r["id"], r["own"], r["runs"]) for r in c.properties()["effects_here"]]   # noqa: E731
+    c.select("locks", (1,))           # fringe_01: Kink lies on Back
+    assert here() == [(frizz, False, True)]
+    c.select("locks", (3,))
+    assert sorted(here()) == sorted([(frizz, False, True), (kink, False, True)])
+    own = c.effects_make_own(frizz)   # a copy on the lock in place of All locks'
+    c.select("locks", (3,))
+    rows = {r["id"]: r for r in c.properties()["effects_here"]}
+    assert rows[own]["own"] and rows[own]["runs"] and rows[own]["value"] == "0.4"
+    assert not rows[frizz]["runs"] and rows[frizz]["replaced"] and not rows[frizz]["can_own"]
 
 
 def test_toggle_opacity_and_rename_are_one_step_each_and_unchanged_writes_nothing(env) -> None:
@@ -249,35 +254,32 @@ def test_dense_curl_warns_on_its_row_and_shows_the_cost_bar(env) -> None:
     assert cost["estimated"]   # the fake has no geo_stats: points a strand estimated, and said so
 
 
-def test_drag_order_section_pinned_and_lock_tilt_moves_like_any_row(env) -> None:
+def test_order_inside_a_row_and_the_locks_own_shape_never_moves(env) -> None:
     adapter, view, c = env
     a = c.effects_add("curl")
     b = c.effects_add("kink")
     assert _ids(view)[:2] == [b, a]
     n = len(adapter.writes)
-    assert c.effects_move(a, len(c.data().effects) - 1)       # to the top
+    assert c.effects_move(a, 1)                                # to the top of the two
     assert _ids(view)[:2] == [a, b] and adapter.writes[n:] == ["MONO Grooming: Move effect: Curl"]
-    assert c.effects_move(a, 0)                                # asked under Section: lands just above it
-    assert [e.kind for e in c.data().effects][:2] == ["section", "curl"]
+    assert c.effects_step(False, a) and _ids(view)[:2] == [b, a]
+    assert not c.effects_step(False, a) and "already at the bottom" in view.messages[-1][0]
     assert not c.effects_move(config.EFFECT_BASE_IDS["section"], 3)
-    assert "stays at the bottom" in view.messages[-1][0]
-    assert c.effects_move(config.EFFECT_BASE_IDS["tilt"], len(c.data().effects) - 1)   # the divider moves too
-    assert view.effects[0][0]["kind"] == "divider"
+    assert not c.effects_move(config.EFFECT_BASE_IDS["tilt"], 1)
 
 
 def test_delete_refuses_a_base_effect_and_takes_an_effect_with_its_masks_in_one_step(env) -> None:
     adapter, view, c = env
     n = len(adapter.writes)
-    c.select(SEL_EFFECT, (config.EFFECT_BASE_IDS["clump"],))
-    assert not c.effects_remove()
-    assert len(adapter.writes) == n and "base effect" in view.messages[-1][0]
+    assert not c.effects_remove(config.EFFECT_BASE_IDS["section"])
+    assert len(adapter.writes) == n and "not an effect" in view.messages[-1][0]
     eid = c.effects_add("frizz")
     mid = c.effects_mask_add("paint", eid)
     assert c.selection == (SEL_EFFECT_MASK, (mid,)) and _row(view, eid)["masks"][0]["id"] == mid
     c.select(SEL_EFFECT, (eid,))
     n = len(adapter.writes)
     assert c.effects_remove()
-    assert adapter.writes[n:] == ["MONO Grooming: Delete effect: Frizz 2"]
+    assert adapter.writes[n:] == ["MONO Grooming: Delete effect: Frizz"]
     assert adapter.mask_data.dropped == [mid] and c.data().mask(mid) is None
 
 
@@ -387,18 +389,18 @@ def test_lock_properties_show_the_section_row_and_the_effects_on_the_lock(env) -
     adapter, view, c = env
     c.select("group", ("back",))
     eid = c.effects_add("curl")
-    c.effects_toggle(config.EFFECT_BASE_IDS["frizz"])
+    c.select("defaults")
+    frizz, clump, length = (c.effects_add(k) for k in ("frizz", "clump", "length"))
+    c.effects_toggle(frizz)
     c.select("locks", (1,))
     props = c.properties()
     assert props["section_row"]["text"] == "Auto" and props["section_row"]["source"] == "tool default"
     why = {r["name"]: r["why"] for r in props["effects_here"]}
     runs = {r["name"]: r["runs"] for r in props["effects_here"]}
-    assert why["Curl"] == "not in its scope" and not runs["Curl"]
+    assert "Curl" not in why and "Lock tilt" not in why            # Back's, and the lock's own shape: not listed
     assert why["Frizz"] == "off" and runs["Clump"]
-    assert why["Lock tilt"] == "not tilted"
-    assert why["Length"] == "its numbers move nothing here"      # Length x1: B2's network neither runs nor keys it
-    # the count the Effects tab's dimming shows (W1, defect 4): Clump, Length and Section shape are in scope and on
-    assert ("Effects", "3 of 5 reach it") in props["details"]   # v14: of how many
+    assert why["Length"] == "its numbers move nothing here"      # Length x1: the network neither runs nor keys it
+    assert props["tilt_row"]["text"] and clump and length
     c.section_open()
     assert c.selection == (SEL_EFFECT, (config.EFFECT_BASE_IDS["section"],))
     assert c.properties()["section"]["target_name"] == "fringe_01" and eid
@@ -408,12 +410,12 @@ def test_an_orphans_kept_settings_skip_its_section(env) -> None:
     adapter, view, c = env
     data = c.data()
     data.orphans.append(model.Orphan(id=9, name="gone", group="back",
-                                     overrides={"frizz": 0.3, "section": fx.section_auto()}))
+                                     overrides={"depth_mult": 0.3, "section": fx.section_auto()}))
     adapter.text = data.to_json()
     c.refresh()
     c.select("orphan", (9,))
     kept = dict(c.properties()["measured"])["Kept settings"]
-    assert kept == "Frizz 0.3, Section"
+    assert kept == "Lock depth × 0.3, Section"
 
 
 # ---------------------------------------------------------------------------
@@ -425,9 +427,8 @@ def test_adapter_functions_one_step_each_and_refusals() -> None:
     eid = adapter.effects_add(node, "curl", None, "", scope="locks", locks=[3])
     assert adapter.writes == ["MONO Grooming: Add effect: Curl"]
     assert not adapter.effects_set(node, eid, opacity=1.0)
-    assert not adapter.effects_move(node, eid, len(adapter.read_data(node).effects) - 1)   # already on top
     with pytest.raises(ValueError):
-        adapter.effects_remove(node, config.EFFECT_BASE_IDS["clump"])
+        adapter.effects_remove(node, config.EFFECT_BASE_IDS["section"])
     with pytest.raises(ValueError):
         adapter.effects_section(node, "defaults", (), {"keys": "nonsense"})
     with pytest.raises(KeyError):
@@ -477,10 +478,8 @@ def test_panel_drop_index_maps_the_visual_slot_to_the_stack(app, prefs) -> None:
         app.processEvents()
         assert ST.dragged_effect(tree)["id"] == a
         top = tree.visualItemRect(_guide_item(ui, SEL_EFFECT, b)).top()
-        n = len(c.data().effects)
-        assert ST.plan_effect_drop(tree, QPoint(60, top + 1))[:2] == (a, n - 1)    # Curl dropped over Kink: to the top
-        sec = tree.visualItemRect(_guide_item(ui, SEL_EFFECT, config.EFFECT_BASE_IDS["section"]))
-        assert ST.plan_effect_drop(tree, QPoint(60, sec.bottom() - 1))[:2] == (a, 1)   # below Section: just above it
+        plan = ST.plan_effect_drop(tree, QPoint(60, top + 1))                      # Curl dropped over Kink: to the top
+        assert plan["fire"] == ("effects_move", a, 1, ("defaults", "")) and plan["line"]
         order = [9, 8, 7, 6]   # top first
         assert ST.drop_index(order, 6, 9, True) == 3 and ST.drop_index(order, 9, 6, False) == 0
         assert ST.drop_index(order, 8, 8, True) is None
@@ -548,8 +547,7 @@ def test_panel_never_shows_the_tool_bar_or_the_strip(app, prefs) -> None:
 def test_clump_levels_that_do_not_get_smaller_are_said_not_refused(env) -> None:
     """B2 (t109): a level as large as the one it nests in gives fewer clump ids; the panel says so, the data keeps it."""
     adapter, view, c = env
-    base = config.EFFECT_BASE_IDS["clump"]
-    c.select(SEL_EFFECT, (base,))
+    base = c.effects_add("clump")
     assert not any("not smaller" in p.get("text", "") for p in c.properties()["params"])
     c.effects_set_param(base, "levels", 2)                    # a new level: half the size, fine
     assert not any("not smaller" in p.get("text", "") for p in c.properties()["params"])
@@ -558,7 +556,7 @@ def test_clump_levels_that_do_not_get_smaller_are_said_not_refused(env) -> None:
     warns = [p["text"] for p in c.properties()["params"] if p["type"] == "warn"]
     assert any(t.startswith("Level 2") and "not smaller than level 1" in t for t in warns)
     assert c.data().effect(base).params["levels"][1]["size"] == big          # kept: said, never refused
-    eid = c.effects_add("clump")                              # added on top: runs after the base Clump
+    eid = c.effects_add("clump")                              # a second on the row: runs after the first
     c.effects_set_param(eid, "levels/0/size", big * 4)
     warns = [p["text"] for p in c.properties()["params"] if p["type"] == "warn"]
     assert any("Clump's finest level" in t and "runs before it" in t for t in warns)
@@ -567,8 +565,7 @@ def test_clump_levels_that_do_not_get_smaller_are_said_not_refused(env) -> None:
 def test_a_clump_level_larger_than_its_locks_is_said(env) -> None:
     """t113 should fix 5: Clump levels of 90 cm on Helen (radius over every lock) made each lock one clump, unsaid."""
     adapter, view, c = env
-    base = config.EFFECT_BASE_IDS["clump"]
-    c.select(SEL_EFFECT, (base,))
+    base = c.effects_add("clump")
     warns = [p["text"] for p in c.properties()["params"] if p["type"] == "warn"]
     assert not any("larger than" in t for t in warns)               # the default level fits the locks
     c.effects_set_param(base, "levels/0/size", 90.0 / max(c.unit_cm, 1e-9))
@@ -619,19 +616,17 @@ def test_selecting_a_row_keeps_its_item_so_a_drag_lands(app, prefs) -> None:
         c.pick_cell("defaults", "", "guide")
         a = c.effects_add("curl")
         c.effects_add("kink")
-        c.select(SEL_EFFECT, (config.EFFECT_BASE_IDS["frizz"],))
         app.processEvents()
         item = _guide_item(ui, SEL_EFFECT, a)
         ui._fire("select", SEL_EFFECT, (a,))          # what the press does
         app.processEvents()
         assert _guide_item(ui, SEL_EFFECT, a) is item and item.isSelected()
-        assert ui._fx_tools["delete"].isEnabled()      # the tools still follow the selection
     finally:
         ui.close()
 
 
 def test_stack_rows_eye_rename_and_delete_in_the_tree(app, prefs) -> None:
-    """A5: an effect's eye toggles it (Alt solos), F2 renames an added effect (a base one is not editable), Del
+    """A5: an effect's eye toggles it (Alt solos), F2 renames it, Del
     deletes the selected effect."""
     from PySide6.QtCore import QPointF, Qt
     from PySide6.QtGui import QMouseEvent
@@ -651,8 +646,6 @@ def test_stack_rows_eye_rename_and_delete_in_the_tree(app, prefs) -> None:
         assert not c.data().effect(a).on
         item = _guide_item(ui, SEL_EFFECT, a)
         assert item.flags() & Qt.ItemFlag.ItemIsEditable
-        base = _guide_item(ui, SEL_EFFECT, config.EFFECT_BASE_IDS["frizz"])
-        assert not base.flags() & Qt.ItemFlag.ItemIsEditable
         item.setText(U.COL_NAME, "Tight curl")             # what F2 + Enter does
         app.processEvents()
         app.processEvents()

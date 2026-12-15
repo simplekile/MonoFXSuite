@@ -2,12 +2,13 @@
 
 *Makes the hair of a lock, a group or every lock longer or shorter.*
 
-Needs: the lock, the group or All locks selected in the LOCKS tree.
+Needs: the Guide cell of the lock, the group or All locks clicked in the LOCKS tree.
 
-1. Properties column, Settings tab: `Length ×`. Drag the slider or type a value. 1 = as modelled, 1.2 = 20 % longer.
+1. Click `Length`, over the tree. The effect is added to that row.
+2. Properties: `Value`. In `Mode` Multiply, 1 = as modelled, 1.2 = 20 % longer. The other modes set, add or take away
+   centimetres.
 
-Check: the name turns bold (set here).
+Check: the hair in the viewport, `Display` > Hair.
 
-- Some locks of a group did not change: they have their own value (bold on the lock), which wins over the group's.
-- Back to the inherited value: `Reset` (a turning arrow) beside the value, there only while the row has its own value.
-- All settings of the lock at once: right click its row > Reset settings.
+- Some locks of a group did not change: they have a Length of their own, which takes the place of the group's.
+- Back to the length as modelled: delete the effect (Del), or turn it off with its eye.

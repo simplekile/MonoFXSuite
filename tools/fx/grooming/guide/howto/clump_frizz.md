@@ -1,12 +1,13 @@
-# Clump or frizz a lock quickly
+# Clump or frizz hair quickly
 
-*The two everyday looks are sliders; the Effects stack is for the rest.*
+*Clump and Frizz are effects: one click adds them to a lock, a group or every lock.*
 
-Needs: the lock, the group or All locks selected.
+Needs: the Guide cell of the lock, the group or All locks clicked.
 
-1. Properties, Settings tab: `Clump`. 0 = loose strands, 1 = fully gathered.
-2. `Frizz`: random waves along each strand.
+1. `Clump`, over the tree. In Properties, `Blend`: 0 = loose strands, 1 = fully gathered.
+2. `Frizz`, over the tree. `Strength`: 0 = none, 1 = the whole `Amplitude`.
 
-Check: the name of the value turns bold (set here). Look at it with `Display` > Hair.
+Check: both show under the row. Look at them with `Display` > Hair.
 
-- Clumps of another size, several levels, stray hair: [effects.md](effects.md), effect Clump.
+- Several clump levels, stray hair, order and masks: [effects.md](effects.md).
+- One lock different from its group: [effect_levels.md](effect_levels.md).

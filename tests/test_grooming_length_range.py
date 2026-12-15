@@ -1,6 +1,6 @@
 """The Length effect's number is a multiplier in Multiply (0 to 5) and centimetres in Set / Add / Subtract (0 to 500):
 its hard range follows the mode, in the panel, in stored data and in what the network gets (#160 held all four to
-0..5, so "Set 10 cm" cut to 5 cm). The base Length reads each lock's "Length ×" setting, so that follows too."""
+0..5, so "Set 10 cm" cut to 5 cm). Since schema 20 a Length on a lock holds its own number."""
 
 from __future__ import annotations
 
@@ -13,12 +13,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from test_grooming_effects_panel import _influence_shown, app, env, prefs  # noqa: E402,F401  (pytest fixtures)
 
-from tools.fx.grooming import config, effects as fx, effects_net, limits, model  # noqa: E402
+from tools.fx.grooming import effects as fx, effects_net, limits, model  # noqa: E402
 from tools.fx.grooming import controller as ctl  # noqa: E402
-from tools.fx.grooming.effects_panel import SEL_EFFECT  # noqa: E402
 
 CM_MODES = ("set", "add", "subtract")
-BASE = config.EFFECT_BASE_IDS["length"]
 
 
 def _params(view) -> dict:
@@ -53,9 +51,6 @@ def test_multiply_keeps_its_multiplier_range(panel) -> None:
     assert c.data().effect(eid).params["value"] == 5.0
     spec = _params(view)["value"]
     assert spec["limit"].hi == 5.0 and spec["unit"] == "" and spec["range"] == (0.0, 2.0)
-    c.select(ctl.SEL_DEFAULTS)
-    c.set_value("length_mult", 10.0)
-    assert c.data().defaults["length_mult"] == 5.0
 
 
 def test_past_the_centimetre_range_is_clamped_and_said(panel) -> None:
@@ -68,18 +63,17 @@ def test_past_the_centimetre_range_is_clamped_and_said(panel) -> None:
 
 
 @pytest.mark.parametrize("mode", CM_MODES)
-def test_the_lock_setting_is_centimetres_when_the_base_length_is(panel, mode) -> None:
+def test_a_length_on_one_lock_keeps_its_centimetres(panel, mode) -> None:
     adapter, view, c = panel
-    c.effects_set_param(BASE, "mode", mode)
     c.select(ctl.SEL_DEFAULTS)
-    c.set_value("length_mult", 10.0)
-    assert c.data().defaults["length_mult"] == 10.0
-    assert model.GroomData.from_json(adapter.text).defaults["length_mult"] == 10.0
-    data = c.data()
-    assert fx.resolved_params(data.effect(BASE), data.resolve(data.locks[0].id))["value"] == 10.0
+    c.effects_add("length")
+    c.select(ctl.SEL_LOCKS, (1,))
+    eid = c.effects_add("length", params={"mode": mode, "value": 10.0})
+    data = model.GroomData.from_json(adapter.text)
+    assert [e.id for e in data.lock_stack(1)] == [eid] and data.lock_stack(1)[0].params["value"] == 10.0
 
 
-def test_back_to_multiply_brings_value_and_setting_back_and_says_so(panel) -> None:
+def test_back_to_multiply_brings_the_value_back_and_says_so(panel) -> None:
     _adapter, view, c = panel
     eid = c.effects_add("length")
     c.effects_set_param(eid, "mode", "set")
@@ -87,14 +81,6 @@ def test_back_to_multiply_brings_value_and_setting_back_and_says_so(panel) -> No
     c.effects_set_param(eid, "mode", "multiply")
     assert c.data().effect(eid).params["value"] == 5.0
     assert "value 40" in view.messages[-1][0]
-
-    c.effects_set_param(BASE, "mode", "set")
-    c.select(ctl.SEL_DEFAULTS)
-    c.set_value("length_mult", 40.0)
-    c.select(SEL_EFFECT, (BASE,))
-    c.effects_set_param(BASE, "mode", "multiply")
-    assert c.data().defaults["length_mult"] == 5.0
-    assert "length x" in view.messages[-1][0].lower()
 
 
 @pytest.mark.parametrize("mode", CM_MODES)

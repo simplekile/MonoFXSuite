@@ -14,7 +14,7 @@ from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
 from tools.fx.grooming.model import SCHEMA, GroomData, migrate
 
-BASE_ORDER = ["section", "clump", "tilt", "length", "frizz"]
+BASE_ORDER = ["section", "tilt"]
 
 # a v0.2b (schema 7) groom: per-lock and per-group clump / length / frizz, a tilted lock, a drawn lock, a density layer
 SEVEN = {
@@ -47,16 +47,12 @@ def kinds(d):
 
 def test_a_new_groom_holds_the_base_stack_with_section_shape_at_the_bottom():
     d = GroomData()
-    assert SCHEMA == 19 and kinds(d) == BASE_ORDER
-    assert all(e.base for e in d.effects) and [e.id for e in d.effects] == [4, 1, 0, 2, 3]
-    assert {e.kind: e.params for e in d.effects} == {
-        "section": {"value": "setting:section"}, "tilt": {},
-        "clump": {"levels": [{"size": 0.006, "tightness": 0.5, "profile": None}], "blend": "setting:clump",
-                  "stray_amount": 1.0, "stray_rate": 0.0, "preserve_length": True, "crossover": 0.0},
-        "length": {"mode": "multiply", "method": "cut", "value": "setting:length_mult", "random_min": 1.0,
-                   "random_max": 1.0, "cull_below_cm": 0.0},
-        "frizz": {"amplitude": 0.004, "frequency": 8.0, "random_frequency": 0.0, "tip_bias": 1.0,
-                  "value": "setting:frizz"}}
+    assert SCHEMA == 20 and kinds(d) == BASE_ORDER
+    assert all(e.base for e in d.effects) and [e.id for e in d.effects] == [4, 0]
+    assert {e.kind: e.params for e in d.effects} == {"section": {"value": "setting:section"}, "tilt": {}}
+    assert fx.default_params("clump") == {
+        "levels": [{"size": 0.006, "tightness": 0.5, "profile": None}], "blend": 1.0, "stray_amount": 1.0,
+        "stray_rate": 0.0, "preserve_length": True, "crossover": 0.0}
     assert d.effect_id_high == 4 and d.sections == [] and d.section_id_high == -1
 
 
@@ -72,7 +68,7 @@ def test_schema_8_round_trips_through_json():
     text = d.to_json()
     again = GroomData.from_json(text)
     assert again == d and again.to_json() == text
-    assert json.loads(text)["schema"] == 19
+    assert json.loads(text)["schema"] == 20
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -112,7 +108,7 @@ def test_add_remove_move_and_set_keep_the_rules_of_the_stack():
     with pytest.raises(ValueError):
         d.add_effect("tilt")
     with pytest.raises(ValueError):
-        d.remove_effect(d.base_effect("clump").id)
+        d.remove_effect(d.base_effect("section").id)
     with pytest.raises(ValueError):
         d.move_effect(d.base_effect("section").id, 3)
     with pytest.raises(KeyError):
@@ -124,8 +120,8 @@ def test_add_remove_move_and_set_keep_the_rules_of_the_stack():
     # Lock tilt stays on and carries no influence; a base effect keeps its links
     t = d.set_effect(d.base_effect("tilt").id, on=False, opacity=0.2, scope="locks", locks=[1])
     assert (t.on, t.opacity, t.scope, t.locks) == (True, 1.0, "all", [])
-    cl = d.set_effect(d.base_effect("clump").id, params={"blend": 0.9, "stray_amount": 0.3}, on=False)
-    assert cl.params["blend"] == "setting:clump" and cl.params["stray_amount"] == 0.3 and not cl.on
+    se = d.set_effect(d.base_effect("section").id, params={"value": 3}, on=False)
+    assert se.params["value"] == "setting:section" and not se.on
     k = d.set_effect(b.id, params={"amplitude_cm": -2, "frequency_x": 1.5}, amount=3, seed=-4, scope="group",
                      group="bang")
     assert (k.params["amplitude_cm"], k.params["frequency_x"], k.amount, k.seed, k.group) == (0.0, 1.5, 1.0, 0, "bang")
@@ -175,6 +171,7 @@ def test_a_missing_lock_hands_its_effects_on_and_a_deleted_drawn_lock_leaves_the
     new = d.lock(1)
     assert d.reassign_orphan(3, new.id) is not None and d.effect(e.id).locks == [1, 4]
     assert d.remove_drawn_lock(4) and d.effect(e.id).locks == [1]
+    assert d.lock(1).overrides.keys() <= {"density", "root_skin", "section", "width_mult"}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -185,8 +182,10 @@ def test_lock_stack_follows_on_opacity_amount_scope_solo_tilt_and_section():
     d = GroomData.from_json(json.dumps(SEVEN))
     k = d.add_effect("kink", scope="group", group="back")
     ids = lambda lid, solo=(): [e.id for e in d.lock_stack(lid, solo)]   # noqa: E731
-    base = [d.base_effect(x).id for x in ("clump", "length", "frizz")]
-    assert ids(1) == base and ids(3) == base + [k.id] and ids(2) == [1, 0, 2, 3, k.id]
+    for e in d.added_effects():
+        if e.id != k.id:
+            d.remove_effect(e.id)                     # the migrated ones: test_grooming_empty_stack has those
+    assert ids(1) == [] and ids(3) == [k.id] and ids(2) == [0, k.id]
     for change in ({"on": False}, {"opacity": 0.0}, {"amount": 0.0}, {"scope": "locks", "locks": [2]}):
         d.set_effect(k.id, **change)
         assert k.id not in ids(3)
@@ -199,7 +198,7 @@ def test_lock_stack_follows_on_opacity_amount_scope_solo_tilt_and_section():
     assert sec in ids(3) and d.lock_stack(3)[0].params["value"]["keys"][0]["shape"] == "box"
     d.lock(3).overrides["section"] = fx.section_auto()
     assert sec not in ids(3) and d.source_of(3, "section") == "lock"
-    assert d.effects_on(1) == [4, 1, 0, 2, 3] and k.id in d.effects_on(3)
+    assert d.effects_on(1) == [4, 0] and k.id in d.effects_on(3)
 
 
 def test_the_key_part_changes_with_what_shapes_the_hair_only():
@@ -226,8 +225,7 @@ def test_the_key_part_changes_with_what_shapes_the_hair_only():
     assert key(3) == k3
     d.move_effect(b.id, 99)
     assert key(3) == k3
-    # the lock's own setting reaches its key through the base effect's link
-    d.lock(3).overrides["frizz"] = 0.4
+    d.put_effect("frizz", ("locks", (3,)), params={"value": 0.4})
     assert key(3) != k3
     # a stack reaching nothing keeps today's key: no part
     assert fx.lock_key([]) == ""

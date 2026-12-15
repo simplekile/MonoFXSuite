@@ -229,6 +229,7 @@ def test_tight_panel_fits_a_398_px_pane_at_ui_1_5(app, prefs) -> None:  # noqa: 
     try:
         for kind, rid, cell in (("locks", 1, "skin"), ("group", "fringe", "guide"), ("defaults", "", "skin")):
             c.pick_cell(kind, rid, cell)
+            ui.set_props_tab("settings")        # a Guide cell shows the Effects tab
             app.processEvents()
             assert ui._tight
             assert ui._action_lay.direction() == QBoxLayout.Direction.TopToBottom
@@ -253,8 +254,7 @@ def test_tight_panel_fits_a_398_px_pane_at_ui_1_5(app, prefs) -> None:  # noqa: 
 
 def test_v14_stack_rows_are_checkboxes_and_the_stack_line_says_whose(app, prefs) -> None:  # noqa: F811
     """v14: a density layer's / mask's on is a checkbox (the eye is for the viewport), a mask under an off layer
-    says "its layer is off"; the line reads "Stack: <lock> › Skin" with "not the selected lock" while another row
-    is selected; NAME / STRANDS head the columns and LAYER the tools."""
+    says "its layer is off"; the head says where the shelf adds ("adds to <lock>, Skin"), following the selection."""
     from PySide6.QtWidgets import QApplication
     from tools.fx.grooming import controller as ctl
     from tools.fx.grooming import ui as U
@@ -280,11 +280,10 @@ def test_v14_stack_rows_are_checkboxes_and_the_stack_line_says_whose(app, prefs)
         assert mask.data(U.COL_EYE, U.ROLE_EYE)[:2] == ("check", U.FAINT)
         assert L.layer_parts(mask.data(U.COL_NAME, U.ROLE_ROW))[-1][0] == "its layer is off"
         assert L.layer_parts(layer.data(U.COL_NAME, U.ROLE_ROW))[-1][0] == "off"
-        assert ui._stack_on.text().startswith("Stack: ") and ui._tools_caps.text() == "LAYER"
-        assert not ui._stack_note.isVisibleTo(ui)
-        c.select_locks([1])
+        assert ui._stack_on.text() == f"adds to {data.lock(3).name}, Skin"
+        c.select_locks([1])                                   # another row: the shelf adds there
         QApplication.processEvents()
-        assert ui._stack_note.isVisibleTo(ui) and ui._stack_note.text() == "not the selected lock"
+        assert ui._stack_on.text().startswith(f"adds to {data.lock(1).name}")
         assert ui._strands_caps.text() == "STRANDS"
     finally:
         ui.close()
@@ -360,12 +359,12 @@ def test_states_mixed_set_on_some_node_error_and_shot_anim(app, prefs) -> None: 
     from tools.fx.grooming import ui_menubar as MBR
     adapter, ui, c = _panel(app)
     try:
-        c.select_locks([1, 2])            # the fake's lock 2 sets clump 0.8, lock 1 does not
+        c.select_locks([1, 2])            # the fake's lock 2 sets Lock width × 0.8, lock 1 does not
         app.processEvents()
-        clump = next(s for s in c.properties()["settings"] if s["key"] == "clump")
+        clump = next(s for s in c.properties()["settings"] if s["key"] == "width_mult")
         assert clump["mark"] == "some" and clump["set_on"] == (1, 2)
         assert ("some", "on some of them") in c.properties()["legend"]
-        row = next(r for r in ui._props_widget.findChildren(U._SettingRow) if r.key == "clump")
+        row = next(r for r in ui._props_widget.findChildren(U._SettingRow) if r.key == "width_mult")
         assert row._some.text() == "set on 1 of 2" and row._reset.isHidden()
 
         real = c.data

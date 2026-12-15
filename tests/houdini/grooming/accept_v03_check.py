@@ -69,12 +69,13 @@ def lock_id(d, name):
 def build(d) -> dict:
     """The acceptance stack on groom data `d` (in place); {kind: effect id}."""
     ids = {e.kind: e.id for e in d.effects if e.base}
+    ids["clump"] = d.put_effect("clump", ("all",))[0].id       # schema 20: a new groom has no effects
     d.lock(lock_id(d, LOCKS["section"])).overrides["section"] = {"keys": [dict(STAR, u=0.0)], "override_mesh": True}
     lv = d.effect(ids["clump"]).params["levels"]
     d.set_effect(ids["clump"], params={"levels": [dict(lv[0]), {"size": lv[0]["size"] / 2, "tightness": 0.5,
                                                                 "profile": None}]})
-    d.lock(lock_id(d, LOCKS["length"])).overrides["length_mult"] = 0.8
-    d.lock(lock_id(d, LOCKS["frizz"])).overrides["frizz"] = 0.5
+    ids["length"] = d.put_effect("length", ("locks", (lock_id(d, LOCKS["length"]),)), params={"value": 0.8})[0].id
+    ids["frizz"] = d.put_effect("frizz", ("locks", (lock_id(d, LOCKS["frizz"]),)), params={"value": 0.5})[0].id
     ids["curl"] = d.add_effect("curl", scope="locks", locks=[lock_id(d, LOCKS["curl"])],
                                params={"radius_cm": 0.5, "turns_per_cm": 0.16}).id
     # Kink at a frequency its crossings can be judged at on Helen's 0.74 cm segments (4+ points a period)
@@ -171,7 +172,7 @@ def run_stack():
         d.set_effect(e.id, params={"levels": lv})
 
     def length_088(d):
-        d.lock(lid(LOCKS["length"])).overrides["length_mult"] = 0.88
+        d.set_effect(ids["length"], params={"value": 0.88})
 
     def section_ellipse(d):
         d.lock(lid(LOCKS["section"])).overrides["section"] = {"keys": [{"u": 0.0, "shape": "ellipse"}],
