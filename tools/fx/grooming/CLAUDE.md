@@ -3915,6 +3915,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   holds strand counts to `STRANDS_PER_LOCK_MAX` / `STRANDS_PER_GROOM_MAX` (`held_factors` in `cook_lock_keys`, via
   the lock's strand factor; `LockInfo.held`), because a valid density on a large area is still millions of strands.
   `cook_lock_keys` is not covered by pytest: check a change there in hython.
+  A range in the panel follows what the number MEANS, which a choice beside it can change: Length's `value` is a factor
+  (0-5) in Multiply and cm (0-500, `LENGTH_CM`) in Set / Add / Subtract (`limits.effect_limit`), and so is every lock's
+  "Length x" setting, which the base Length reads (`limits.setting_limit` with `GroomData.length_mode`). #160 gave all
+  four modes the factor's range and Set 10 cm cut to 5. Hython check: sandbox `tests/t223_length_clamp/check_length.py`.
 - grooming-check after Measure (W8 finding F3, t218, 2026-12-14; plan block "W8 F3"; sandbox `tests/t218_measure_check/`):
   fresh Helen went 2 / 34 failing -> 10 / 49 after Measure all. Three causes in the tool, one in the check:
   - Non-rail measured locks (Loop without rails, `rail_turn` refused them; 15 on Helen) are laid out again by
