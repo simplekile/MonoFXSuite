@@ -3224,4 +3224,5 @@ user's look in the GUI.
   of it (5f129e9d: hair further from the scalp than a quarter of its size is held, a shot's node never publishes the asset),
   rechecked in the GUI; left: the Rest | Anim switch is stale after a run. The user's picks
   ("Chốt cả hai"): selected rows in the tool's blue (A); on a shot's node the primary goes to the Shot page instead of Publish.
-  ◐ 157 builds both, the guide and the changelog, then the lead's last GUI look and the user's word to merge. Not checked: a Karma render, a real shot, a long range.
+  Both, the guide and the changelog are in #173
+  (7deda050, out of draft; pytest 3243 passed); the lead's last GUI look passes. ○ waits for the user's word to merge. Not checked: a Karma render, a real shot, a long range.
