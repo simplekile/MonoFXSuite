@@ -3258,4 +3258,7 @@ user's look in the GUI.
   the acceptance still runs. In the acceptance's `check` 14
   hair measures fail against 2 on the old build; 157 suspects the test (it adds Clump at Blend 1.0, an old groom had 0.2), rerun
   going: ◐ no merge before it. PR 2 is draft #176 (979cd582): Strand root / Strand tip in mm beside Density, right in the drawn
-  strands, the publish and the shot cache on Helen. ○ The lead's GUI check of both waits for the user's yes.
+  strands, the publish and the shot cache on Helen. ✅ The lead's GUI check of both
+  (2026-12-16, the user's "Cho mở test", a copy of Helen, t232_stack_gui): menus per cell, search, shelf, drop, replace, Add on
+  top, copy, move, undo / redo and Strand root / tip are right, only the locks asked for change. ◐ 157 fixes: a Clump warns about
+  the one it replaced (`clump_size_warnings`), the Move tag's words, a cut note. Not checked: a real mouse drag, a Karma render.
