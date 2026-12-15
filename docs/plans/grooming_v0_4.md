@@ -3109,3 +3109,4 @@ under section 4 on its own branch and a handoff line in section 10.
   1.07-1.37 / 0.51-0.64 s, sh020 1.08-1.10 / 0.60-0.64 s (CPU 22-42 %). Cause: shot deform wrote 3.4 M points one by
   one per strand. pytest 3127 pass; byte-equal but lock 40, which main itself cooks two ways (0.004-0.008 cm).
   accept i11 / i16 still running. Trạng thái: ◐ 156.
+- **2026-12-15, archived 146 (the user: "Archive 146").** Its report stays on claude/grooming-w8-recheck (2bc0f6ef).
