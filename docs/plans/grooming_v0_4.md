@@ -3112,3 +3112,8 @@ under section 4 on its own branch and a handoff line in section 10.
 - **2026-12-15, archived 146 (the user: "Archive 146").** Its report stays on claude/grooming-w8-recheck (2bc0f6ef).
 - **2026-12-15, sh025 speed: the user said "Merge + reopen" before 156's PR was open.** The lead merges 156's PR once
   accept i11 / i16 pass, then reopens the test Houdini; a fail goes back to the user. Trạng thái: ◐ 156, accept chạy.
+- **2026-12-15, PR #167 sh025 speed merged (156; the user: "Merge + reopen").** Merge commit c7cc4a2b. Modelled mesh
+  frame, main / fix: sh025 1.07-1.37 / 0.51-0.64 s, sh020 1.08-1.10 / 0.60-0.64 s. pytest 3127 pass; accept i11 pass,
+  i16 14 checks pass (0.659 / 0.452 s) on a second run: the first one's processes exited with no output, main's too,
+  cause not found. Output within main's own run-to-run move (lock 40). Test Houdini reopened on c7cc4a2b (pid 80216,
+  port 8101). Left for v04_accepted: items 9 / 10 (P7). Trạng thái: ✅ sh025 speed #167 c7cc4a2b.
