@@ -26,7 +26,7 @@ from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPen, QPixmap  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLabel, QLineEdit, QWidget)  # noqa: E402
 
-PLACES = (("ShellStrip", "SHELLS › picked shell"), ("BonesStrip", "Bones strip"), ("PaintStrip", "Paint strip"),
+PLACES = (("PageBar", "Page bar"), ("ShellStrip", "SHELLS › picked shell"), ("BonesStrip", "Bones strip"), ("PaintStrip", "Paint strip"),
           ("RowBar", "Bar under the tree"), ("NodeRow", "Node line"), ("RestAnim", "Top bar"), ("TopBar", "Top bar"),
           ("ActionBar", "Bottom bar"), ("ShellsSection", "SHELLS"), ("FolderTabs", "Properties › tabs"),
           ("PropsPane", "Properties"), ("TreePane", "LOCKS tree"))   # the inner ones first

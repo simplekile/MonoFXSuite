@@ -118,6 +118,7 @@ from tools.fx.grooming import ui_menus as MN
 from tools.fx.grooming import ui_shade as SH
 from tools.fx.grooming import ui_shells as SHL
 from tools.fx.grooming import ui_nodepick as NP
+from tools.fx.grooming import ui_shot as SHT
 from tools.fx.grooming import spine as S
 from tools.fx.grooming import theme_tokens as TT
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
@@ -2236,7 +2237,17 @@ class GroomingUI(QWidget):
             self._ui_size = DEFAULT_UI_SIZE
         self.z = Sz(houdini_scale() * UI_SIZES[self._ui_size])
 
-        root = QVBoxLayout(self)
+        pages = QVBoxLayout(self)     # v0.4 F5 / F6 (the user's pick B): pages Groom | Shot, the switch over both
+        pages.setContentsMargins(0, 0, 0, 0)
+        pages.setSpacing(0)
+        pages.addWidget(SHT.build_page_bar(self))
+        pages.addWidget(_line())
+        self._groom_page = QWidget()
+        pages.addWidget(self._groom_page, 1)
+        self._shot_page = SHT.ShotPage(self)
+        self._shot_page.setVisible(False)
+        pages.addWidget(self._shot_page, 1)
+        root = QVBoxLayout(self._groom_page)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         self._narrow = False
@@ -2316,6 +2327,9 @@ class GroomingUI(QWidget):
             sc = QShortcut(QKeySequence(seq), self)
             sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             sc.activated.connect(lambda e=event: self._fire(e))
+        again = QShortcut(QKeySequence("F5"), self)     # the Shot page: read the shot again
+        again.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        again.activated.connect(lambda: SHT.page(self) == "shot" and self._fire("shot_reread"))
         SP.install_keys(self)
         MN.install_keys(self)   # t147: Ctrl+D
         SP.install_tree_tools(self)
@@ -2327,7 +2341,7 @@ class GroomingUI(QWidget):
 
     def _apply_size(self, refresh: bool = True) -> None:
         z = self.z
-        self.setStyleSheet(_sheet(z) + SP.sheet(z) + E.sheet(z) + BN.sheet(z))
+        self.setStyleSheet(_sheet(z) + SP.sheet(z) + E.sheet(z) + BN.sheet(z) + SHT.sheet(z))
         self.setMinimumSize(z.px(260), z.px(480))   # A5 look B: a docked pane may go tight (TIGHT_PX)
         if not self._docked and not self.isVisible():
             self.resize(z.px(1100), z.px(800))
@@ -2374,6 +2388,7 @@ class GroomingUI(QWidget):
         self._narrow = None   # lay out again for this size
         self._tight = None
         self._apply_layout()
+        self._shot_page.relayout()
         if refresh:
             self._fire("refresh")
 
@@ -2970,6 +2985,8 @@ class GroomingUI(QWidget):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
+        if SHT.page(self) == "shot":
+            self._shot_page.relayout()
         self._apply_layout()
         self._fit_view_bar()
         self._fit_tree()
@@ -3299,7 +3316,31 @@ class GroomingUI(QWidget):
                 return True                      # never on to Houdini's pane
         return super().event(event)
 
+    # v0.4 F5 / F6: the Shot page (ui_shot); shot_page.ShotPageMixin calls these
+    def set_page(self, key: str) -> None:
+        SHT.set_page(self, key)
+
+    def show_shot(self, data: dict) -> None:
+        SHT.show_shot(self, data)
+
+    def show_shot_selection(self, data: dict) -> None:
+        self._shot_page.show_selection(data)
+
+    def shot_message(self, text: str, kind: str = "") -> None:
+        self._shot_page.say(text, kind)
+
+    def shot_running(self, on: bool) -> None:
+        self._shot_page.running(on)
+
+    def shot_progress(self, share: float, text: str, side: str = "") -> bool:
+        return self._shot_page.progress(share, text, side)
+
+    def background(self, work: Callable[[], Any], done: Callable[[Any, Any], None]) -> None:
+        SHT.background(self, work, done)
+
     def _fire(self, event: str, *args, **kwargs) -> None:
+        if not SHT.lets_through(self, event):
+            return
         cb = self._callbacks.get(event)
         if cb is not None:
             cb(*args, **kwargs)

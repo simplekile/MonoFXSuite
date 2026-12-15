@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -194,6 +195,50 @@ def shot_info(node) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def hair_digest(node) -> str:
+    """What shapes the node's hair as one short text: its data and the settings in a lock's cache key. A setting that
+    moves with the frame is left out. Two texts differ when the hair was changed between them."""
+    still = {k: v for k, v in _groom_parms(node).items() if not node.parm(k).isTimeDependent()}
+    return hashlib.sha1((ga.data_text(node) + json.dumps(still, sort_keys=True)).encode("utf-8")).hexdigest()[:16]
+
+
+def node_state(node) -> dict:
+    """What the Shot page shows of a node `bring_in` made."""
+    info, anim, hair = shot_info(node), anim_of(node), hair_digest(node)
+    return {"path": node.path(), "root": info.get("root", ""), "groom": info.get("groom_version", ""),
+            "anim": anim.version if anim else "", "hair": hair,
+            "edited": bool(info.get("hair")) and info["hair"] != hair,
+            "locks": sum(not lk.excluded for lk in ga.view_data(node).locks)}
+
+
+def scene_nodes() -> dict:
+    """{(project, shot, instance), the first two lower case: node_state} of the nodes `bring_in` made."""
+    out = {}
+    for node in ga.find_nodes():
+        info = shot_info(node)
+        if info.get("instance"):
+            out.setdefault((info["root"].lower(), info["shot"].lower(), info["instance"]), node_state(node))
+    return out
+
+
+def scene_mark() -> tuple:
+    """Changes when the scene, or a shot's node in it, is another: cheap, the panel's poll reads it."""
+    return hou.hipFile.path(), tuple(sorted((n.path(), n.userData(USER_DATA)) for n in ga.find_nodes()
+                                            if n.userData(USER_DATA)))
+
+
+def scene_file() -> str:
+    """The scene's path, "" while it was never saved."""
+    return "" if hou.hipFile.isNewFile() else hou.hipFile.path()
+
+
+def undo_step(what: str):
+    return hou.undos.group(f"{config.HDA_LABEL}: {what}")
+
+
+STOPPED = (Cancelled, hou.OperationInterrupted)     # what a cancel raises out of bring_in and check_shot
+
+
 def find_shot_node(anim: shot_files.ShotAnim):
     """The node already made for this instance of this shot, or None."""
     for node in ga.find_nodes():
@@ -231,8 +276,8 @@ def _usd_import(net, name: str, at: tuple, path: str, prims: list[str]):
 def bring_in(anim: shot_files.ShotAnim, groom_version: str = "", set_timeline: bool = True) -> ShotResult:
     """The published groom of `anim`'s asset (the newest version a shot can use by default) on that instance: one
     object /obj/<instance>_groom with the node, its rest inputs, the anim's tubes and the animated scalp. Done again
-    for the same instance it updates that node's groom and anim in place; what is wired to its sim input stays. One
-    undo step."""
+    for the same instance it updates that node's groom and anim in place; what is wired to its sim input stays, and
+    with the same groom version so does hair changed in the shot. One undo step."""
     asset_dir = loader_logic.list_asset_dirs(Path(anim.root)).get(anim.asset) if anim.asset else None
     if asset_dir is None:
         return ShotResult(False, f"{anim.instance}: its asset is not known in {anim.root}")
@@ -282,6 +327,7 @@ def bring_in(anim: shot_files.ShotAnim, groom_version: str = "", set_timeline: b
         notes.append(f"the anim has no mesh like {source[0]}: the animated scalp is not wired")
 
     old = find_shot_node(anim)
+    same_groom = old is not None and shot_info(old).get("groom_version") == version
     with hou.undos.group(f"{config.HDA_LABEL}: {anim.instance} groom {version} into {anim.shot}"):
         net = old.parent() if old is not None else hou.node("/obj").createNode("geo", f"{anim.instance}_groom")
         if old is None:
@@ -311,11 +357,13 @@ def bring_in(anim: shot_files.ShotAnim, groom_version: str = "", set_timeline: b
         node = old if old is not None else _child(net, config.HDA_TYPE, "mono_grooming", (4, 1))
         for i, src in enumerate((rest_scalp, rest_hair, tubes, anim_scalp)):
             node.setInput(i, src)
-        _load_groom(node, data, kit, tool_dir)
+        if not same_groom:
+            _load_groom(node, data, kit, tool_dir)
         node.parm("shot_deform").set(1)
         node.setUserData(USER_DATA, json.dumps({
             "root": anim.root, "shot": anim.shot, "instance": anim.instance, "asset": anim.asset,
-            "groom_version": version, "groom": (tool_dir.parent / os.path.basename(record["usd"])).as_posix()}))
+            "groom_version": version, "groom": (tool_dir.parent / os.path.basename(record["usd"])).as_posix(),
+            "hair": shot_info(old).get("hair", "") if same_groom else hair_digest(node)}))
         node.setComment(f"{anim.shot} {anim.instance}: groom {version}, anim {anim.version}")
         node.setGenericFlag(hou.nodeFlag.DisplayComment, True)
         if old is None:
@@ -465,7 +513,7 @@ def cache_shot(node, first: int | None = None, last: int | None = None, progress
         exporter, path = ga._inner(node, NODE_CACHE_USD), node.parm(PARM_CACHE_PATH)
         staged = shot_files.StagedCache(anim.root, anim.shot, anim.instance)
         staged.open()
-        frames = list(range(a, b + 1))
+        frames, hair, started = list(range(a, b + 1)), hair_digest(node), time.perf_counter()
         with hou.undos.disabler(), _cooking():
             ga.ensure_split(node)
             strands = ga._cooked(node, ga.NODE_GROOM_REST).intrinsicValue("primitivecount")
@@ -482,7 +530,8 @@ def cache_shot(node, first: int | None = None, last: int | None = None, progress
                 _step(progress, len(frames), len(frames), "Publishing")
             finally:
                 path.set("")
-        meta = dict(strands=strands, scene=hou.hipFile.path(), node=node.path())
+        meta = dict(strands=strands, scene=hou.hipFile.path(), node=node.path(), hair=hair,
+                    seconds_per_frame=round((time.perf_counter() - started) / len(frames), 3))
         version, folder = staged.commit(frames, lambda v: shot_files.cache_meta(
             anim, v, fps, a, b, info.get("groom_version", ""), info.get("groom", ""), check.lines(), **meta))
         return CacheResult(True, f"Cached {anim.instance} {version}: {anim.shot} frames {a}-{b}, {strands:,} strands",
@@ -524,4 +573,5 @@ def _stamp(path: str, fps: float) -> None:
 
 
 __all__ = ["bring_in", "cache_shot", "check_shot", "anim_of", "shot_info", "find_shot_node", "stage_kit",
-           "ShotResult", "CacheResult", "Cancelled"]
+           "hair_digest", "node_state", "scene_nodes", "scene_mark", "scene_file", "undo_step", "STOPPED", "ShotResult",
+           "CacheResult", "Cancelled"]

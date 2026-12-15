@@ -34,6 +34,7 @@ from tools.fx.grooming.shells_panel import ShellsMixin
 from tools.fx.grooming.motion import MOTION_CHOICES, MOTION_KEY, MotionMixin
 from tools.fx.grooming.side import SIDE_CHOICES, SIDE_KEY, SideMixin
 from tools.fx.grooming.node_pick import NodePickMixin
+from tools.fx.grooming.shot_page import ShotPageMixin
 
 # How often the panel reads the viewport selection and the node's data (ms)
 SELECTION_POLL_MS = 400
@@ -253,7 +254,7 @@ def _names(names: list[str], most: int = 3) -> str:
 
 
 class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMixin,
-                      MotionMixin, SideMixin, NodePickMixin):
+                      MotionMixin, SideMixin, NodePickMixin, ShotPageMixin):
     """The panel's actions on one node. *view* gets what to show (see the module docstring)."""
 
     def __init__(self, adapter: Any, view: Any, node: Any = None) -> None:
@@ -2393,6 +2394,8 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         alive = getattr(self.view, "is_alive", None)
         if alive is not None and not alive():   # a poll queued (hdefereval) before the panel was closed
             return
+        if self.poll_shot():            # v0.4 F5 / F6: the Shot page is shown, or a run of it cooks
+            return
         if self.poll_follow():          # t212: Follows selection switched the panel to another node
             return
         if self.node is None:
@@ -2559,6 +2562,11 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("node_menu", controller.node_menu)
     ui.on("pick_node", controller.pick_node)
     ui.on("show_in_network", controller.show_in_network)
+    # v0.4 F5 / F6: the Shot page
+    for name in ("shot_page", "shot_refresh", "shot_reread", "shot_select", "shot_pick", "shot_open", "shot_check", "shot_run"):
+        ui.on(name, getattr(controller, name))
+    ui.on("shot_build", lambda: controller.shot_run(only_build=True))
+    ui.on("shot_frames", controller.shot_set_frames)
     ui.on("set_follow", controller.set_follow)
     # density layers (v0.2a)
     ui.on("add_density_layer", controller.add_density_layer)
