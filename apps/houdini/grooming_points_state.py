@@ -74,8 +74,9 @@ HL_HOVER_ALPHA = 0.18              # B7': the hovered lock's shape, white, faint
 LIVE_MESH_S = 0.03                 # B7' item 14: a mesh-only view's drag writes the handles at most this often
 GRIP_RADIUS = 5.0                  # B7': a width / thickness grip's drawable radius (~8 px at UI 1, see HANDLE_DRAW_RATIO)
 GRIP_HIT_PX = 5.0                  # a press within this (x the UI scale) of a grip takes it
-GRIP_OUT = 1.4                     # grips sit this far out of the ring (x its radius): on it, the ring's far point (where
-#                                    a ring is grabbed) was a grip, t100 GUI h2 / b6b
+GRIP_OUT = 1.4                     # a grip stands at least this far out (x the ring's radius), however small its section: on
+#                                    the ring, its far point (where a ring is grabbed) was a grip, t100 GUI h2 / b6b
+GRIP_EDGE_PX = 14.0                # t226: a grip past the viewport's edge stands this far inside it (x the UI scale)
 CARRY_FACE_ALPHA = 0.18           # t160: the dragged locks' outline while they are dragged (no cook)
 HL_PICK_ALPHA = 0.22               # B7': the picked locks' shapes, yellow (Houdini's picked colour), faint
 LINE_RGB = (0.25, 0.55, 1.0)       # Draw lock's stroke preview
@@ -568,6 +569,8 @@ class PointsTool(object):
         self._hud_sent = None       # note 26: the HUD template this state last put up (None: not known)
         self.guide_shapes: dict = {}   # t164: (lock, k) -> (made mesh key, its section shape) for the guide
         self.guide_key = None
+        self.guides_kept: tuple = (None, {})    # t226: `_section_guides` (its key, its answer)
+        self.vp_size = None         # t226: the viewport's (w, h) at the last `_matrix`
 
     # ---- entering and leaving ----
     def onEnter(self, kwargs):
@@ -630,7 +633,7 @@ class PointsTool(object):
         self.d_spine = _geo_drawable(v, G.Line, "spine", color1=_vec4(WHITE), line_width=2.5, use_cd=False)
         self.d_hover = _geo_drawable(v, G.Line, "hover", color1=_vec4(WHITE), line_width=3.0, use_cd=False)
         self.d_rings = _geo_drawable(v, G.Line, "rings", line_width=2.0)
-        # B7': width (square) and thickness (round) grips on the rings
+        # B7': width (square) and depth (round) grips, at the ends of the section guide's axes (t226)
         square = getattr(hou.drawableGeometryPointStyle, "SmoothSquare", dot)
         self.d_grip_w = _geo_drawable(v, G.Point, "grips_width", style=square, radius=GRIP_RADIUS, use_cd=True)
         self.d_grip_t = _geo_drawable(v, G.Point, "grips_thick", style=dot, radius=GRIP_RADIUS, use_cd=True)
@@ -839,7 +842,7 @@ class PointsTool(object):
                                    "root_moved": h["root_moved"], "length_cm": h["length_cm"],
                                    "tilt": list(h.get("tilt") or []), "width": list(h.get("width") or []),
                                    "thick": list(h.get("thick") or []), "name": self.names.get(lid, str(lid)),
-                                   "shares": list(h.get("shares") or []) if h.get("uneven") else [], "tip": h.get("tip")}
+                                   "shares": list(h.get("shares") or []) if h.get("uneven") else [], "tip": h.get("tip"), "depth_min": float(h.get("depth_min") or 0.0)}
             self.order = [i for i in want if i in self.locks]
             counts = {i: self.locks[i]["count"] for i in self.order}
             fitted = self.picks.fit({i: counts.get(i, 0) for i in self.picks.locks})
@@ -868,6 +871,7 @@ class PointsTool(object):
         M = pv.view_matrix(vp.cameraToModelTransform().inverted().asTupleOfTuples(),
                            vp.ndcToCameraTransform().asTupleOfTuples(), vp.viewportToNDCTransform().asTupleOfTuples())
         _x, _y, w, h = vp.size()
+        self.vp_size = (w, h)
         return (self.XF @ M if self.with_xf else M), (w, h)
 
     def _check_projection(self) -> None:
@@ -946,14 +950,24 @@ class PointsTool(object):
             pairs = [(i, k) for i, k in self.picks.handle_list() if i in self.locks]
         return pk.tip_after(self.locks[pairs[0][0]]["tip"][which], factor) if self._tips_only(pairs) else None
 
-    def _guide_factor(self, which: str, f: float) -> float:
-        """What a drag's factor does to the section shown at the picked handles: itself, a tip's new share over its
-        own."""
-        tip = self._tip_now(which, f)
-        if tip is None:
-            return f
-        i = next(i for i, _k in self.picks.handle_list() if i in self.locks)
-        return tip / max(self.locks[i]["tip"][which], 0.02)
+    def _live_shape(self, i: int, k: int, shape: dict) -> dict:
+        """The section shown at a picked handle while a width / depth drag runs: as the release will write it
+        (`_write_section`): a multiplier, a tip's new share, or nothing for a tip picked with other handles."""
+        if self.section_preview is None:
+            return shape
+        which, f = self.section_preview
+        key = "width" if which == "width" else "depth"
+        pairs = [(j, m) for j, m in self.picks.handle_list() if j in self.locks]
+        if not self._tips_only([(i, k)]):
+            size = shape[key] * f
+        elif self._tips_only(pairs):
+            share = self.locks[i]["tip"][which]
+            size = pv.tip_size(shape[key], share, pk.tip_after(share, f), shape["body"][key])
+        else:
+            return shape
+        out = {**shape, key: size}
+        out["depth"] = max(out["depth"], self.locks[i].get("depth_min", 0.0) * out["width"])    # as the network keeps it
+        return out
 
     def _write_section(self, by: dict, which: str, mul: bool = False) -> dict:
         """{lock: {handle: multiplier}} written: with only tips in it their share (a drag adds, the field sets), else
@@ -968,26 +982,31 @@ class PointsTool(object):
         return _ga().set_section(self.node, {i: ks for i, ks in body.items() if ks}, which, mul=mul)
 
     def _grips(self, M) -> dict:
-        """B7': {(lock, k, which, sign): node-space point} of the width / thickness grips on the picked handles' rings
-        (pushed out by a grip drag's preview)."""
+        """{(lock, k, which, sign): node-space point} of the width / depth grips of the picked handles, at the ends of
+        their section guide's axes (t226), so they follow its size, angle and place live (`points_view.grip_places`:
+        never nearer the handle than GRIP_OUT rings, never past the viewport's edge)."""
         out = {}
         pairs = [(i, k) for i, k in self.picks.handle_list() if i in self.locks]
         if not pairs:
             return out
         W = self.worlds()
-        centres = _np().array([W[i][k] for i, k in pairs])
-        px = pv.pixel_size(centres, M)
-        radius_px = RING_PX * config.HANDLE_PX * _ui_scale() / 2.0
-        wx = tx = 1.0
-        if self.section_preview is not None:
-            which, f = self.section_preview
-            wx, tx = (f, 1.0) if which == "width" else (1.0, f)
-        for (i, k), c, size in zip(pairs, centres, px):
-            t, a = self._frame_at(i, k)
-            for (which, sign), p in pv.grip_points(c, t, a, float(size) * radius_px * GRIP_OUT, self._tilt(i, k),
-                                                   wx, tx).items():
+        px = pv.pixel_size(_np().array([W[i][k] for i, k in pairs]), M)
+        least_px = GRIP_OUT * RING_PX * config.HANDLE_PX * _ui_scale() / 2.0
+        guides = self._section_guides(pairs)
+        for (i, k), size in zip(pairs, px):
+            g = guides.get((i, k))
+            if g is None:                   # no made mesh to read: round the handle, on its tilted axes
+                none = {"angle": 0.0, "width": 0.0, "depth": 0.0, "offset": (0.0, 0.0)}
+                g = pv.section_guide(W[i][k], *self._frame_at(i, k), none, self._tilt(i, k))
+            for (which, sign), p in pv.grip_places(W[i][k], g["centre"], g["axes"], g["half"], float(size) * least_px, M,
+                                                   self.vp_size, GRIP_EDGE_PX * _ui_scale()).items():
                 out[(i, k, which, sign)] = p
         return out
+
+    def _section_centre(self, i: int, k: int):
+        """The middle of the section guide at a handle (the handle itself without one): a grip drag is measured from it."""
+        g = self._section_guides([(i, k)]).get((i, k))
+        return self.worlds()[i][k] if g is None else g["centre"]
 
     def _grip_hit(self, M, mouse):
         np = _np()
@@ -1000,8 +1019,9 @@ class PointsTool(object):
         return keys[j] if j is not None else None
 
     def _visible_grips(self, M) -> dict:
-        """The grips that stand clear of their handle's disc on screen: an axis seen end on puts its grips on the disc
-        (t100 GUI: a lock seen face on, its thickness grips lay over the disc and took its clicks)."""
+        """The grips that stand clear of their handle's disc on screen, and of their section's centre (a drag is measured
+        from it): an axis seen end on puts its grips on the disc (t100 GUI: a lock seen face on, its thickness grips lay
+        over the disc and took its clicks)."""
         np = _np()
         grips = self._grips(M)
         if not grips:
@@ -1009,21 +1029,29 @@ class PointsTool(object):
         keys = list(grips)
         s, w, _z = pv.project(np.array([grips[g] for g in keys]), M)
         W = self.worlds()
+        guides = self._section_guides([(i, k) for i, k in self.picks.handle_list() if i in self.locks])
+        mid = {pr: guides[pr]["centre"] if pr in guides else W[pr[0]][pr[1]] for pr in {g[:2] for g in keys}}
         c, _w, _z = pv.project(np.array([W[g[0]][g[1]] for g in keys]), M)
+        m, _w, _z = pv.project(np.array([mid[g[:2]] for g in keys]), M)
         clear = config.HANDLE_PX * _ui_scale() * 0.75
-        return {g: grips[g] for g, a, b, ok in zip(keys, s, c, w) if ok > 0 and float(np.hypot(*(a - b))) > clear}
+        far = np.minimum(np.hypot(*(s - c).T), np.hypot(*(s - m).T))
+        return {g: grips[g] for g, d, ok in zip(keys, far, w) if ok > 0 and d > clear}
 
     def _frame_at(self, lid, k):
         """(tangent, width axis) of the lock's spine at its handle k (the spine point nearest the handle)."""
         np = _np()
         sp = self.spines.get(lid)
-        c = self.worlds()[lid][k]
         if sp is None or len(sp["P"]) < 2:
             W = self.worlds()[lid]
             t = W[min(k + 1, len(W) - 1)] - W[max(k - 1, 0)]
             return t, np.array([1.0, 0.0, 0.0])
-        j = int(np.argmin(np.linalg.norm(sp["P"] - c, axis=1)))
+        j = self._station(lid, k)
         return sp["tangent"][j], sp["axis"][j]
+
+    def _station(self, lid, k) -> int:
+        """The spine point nearest the lock's handle k."""
+        np = _np()
+        return int(np.argmin(np.linalg.norm(self.spines[lid]["P"] - self.worlds()[lid][k], axis=1)))
 
     def _tilt(self, lid, k) -> float:
         got = self.locks.get(lid, {}).get("tilt") or []
@@ -1287,7 +1315,7 @@ class PointsTool(object):
                     and self._section_mode():
                 M, _size = self._matrix()
                 key = (M.tobytes(), self.tilt_preview, repr(self.picks), id(self.preview), self.section_preview,
-                       repr(self.hover))
+                       repr(self.hover), self.vp_size, _ga()._SHAPES_CACHE.get("all", (None,))[0])
                 if pk.STATE.orient == "view" and key != self.ring_key and self.hdrag is None and self.cur is None:
                     self._place_handle_soon()       # B7': the View orientation follows the camera
                 if key != self.ring_key:
@@ -1324,8 +1352,9 @@ class PointsTool(object):
             _note(traceback.format_exc())
 
     def _guide_shapes(self, pairs) -> dict:
-        """t164: {(lock, k): section shape} of the picked handles, from the made mesh cut at each handle's plane
-        (`points_view.section_cut` / `section_shape`): what the cook grows there, record, factors and twist included.
+        """t164: {(lock, k): section shape} of the picked handles, from the made mesh's ring there
+        (`points_view.section_rings` / `section_shape`): what the cook grows there, record, factors and twist included; a
+        tip's holds "body" too, the lock's widest and deepest section before it (`tip_size`).
         Read again only when the made mesh cooked again and no drag runs (a drag keeps the shape and moves it with the
         handle: the made mesh has not cooked yet)."""
         dragging = (self.hdrag is not None or self.cur is not None or self.section_preview is not None
@@ -1342,12 +1371,18 @@ class PointsTool(object):
                 P, T, L = None, None, None
                 _note(traceback.format_exc())
             W = self.worlds()
+            rings = {}
+            if P is not None:
+                rings = {i: pv.section_rings(P, T[L == i], len(self.spines[i]["P"])) for i in ids if i in self.spines}
             for i, k in need:
-                shape = None
-                if P is not None:
-                    t, a = self._frame_at(i, k)
-                    cut = pv.section_cut(P, T[L == i], W[i][k], t)
-                    shape = pv.section_shape(cut, W[i][k], t, a, self._tilt(i, k))
+                shape, R = None, rings.get(i)
+                if R is not None:
+                    shape = pv.section_shape(R[self._station(i, k)], W[i][k], *self._frame_at(i, k), self._tilt(i, k))
+                    if shape is not None and self._tips_only([(i, k)]):
+                        sp = self.spines[i]
+                        before = [pv.section_shape(R[j], sp["P"][j], sp["tangent"][j], sp["axis"][j])
+                                  for j in range(int(config.TIP_BODY_FROM * (len(R) - 1) + 0.5), len(R))]
+                        shape["body"] = {x: max(b[x] for b in before) for x in ("width", "depth")}
                 self.guide_shapes[(i, k)] = (key, shape)
         out = {}
         for pr in pairs:
@@ -1355,6 +1390,25 @@ class PointsTool(object):
             if got is not None and got[1] is not None:
                 out[pr] = got[1]
         return out
+
+    def _section_guides(self, pairs) -> dict:
+        """{(lock, k): `points_view.section_guide`} of these handles as they are now, a running drag's move, size and turn
+        in it: what `_draw_guides` draws and the grips sit on. Kept until one of those changes (a tick asks three
+        times)."""
+        W = self.worlds()
+        key = self._guides_key(pairs, W)
+        if self.guides_kept[0] == key:
+            return self.guides_kept[1]
+        got = {(i, k): pv.section_guide(W[i][k], *self._frame_at(i, k), self._live_shape(i, k, shape), self._tilt(i, k)
+                                        + self.tilt_preview * self.tilt_signs.get((i, k), 1.0))
+               for (i, k), shape in self._guide_shapes(pairs).items()}
+        if len(got) == len(pairs):          # a press may ask before its shapes were read
+            self.guides_kept = (key, got)
+        return got
+
+    def _guides_key(self, pairs, W) -> tuple:
+        return (tuple(pairs), tuple(W[i][k].tobytes() for i, k in pairs), self.section_preview, self.tilt_preview,
+                tuple(self.tilt_signs.items()), _ga()._SHAPES_CACHE.get("all", (None,))[0] if pairs else None)
 
     def _draw_guides(self) -> None:
         """t164 (the user via 077: "the shape of W x D and T reflects the handle's actual size and angle"): at each
@@ -1367,23 +1421,13 @@ class PointsTool(object):
             pairs = []
             if self.node is not None and rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT:
                 pairs = [(i, k) for i, k in self.picks.handle_list() if i in self.locks]
-            wx = tx = 1.0
-            if self.section_preview is not None:
-                which, f = self.section_preview
-                f = self._guide_factor(which, f)
-                wx, tx = (f, 1.0) if which == "width" else (1.0, f)
             W = self.worlds() if pairs else {}
-            key = (repr(pairs), tuple(tuple(map(float, W[i][k])) for i, k in pairs), wx, tx, self.tilt_preview,
-                   _ga()._SHAPES_CACHE.get("all", (None,))[0] if pairs else None)
+            key = self._guides_key(pairs, W)
             if key == self.guide_key:
                 return
             self.guide_key = key
-            shapes = self._guide_shapes(pairs) if pairs else {}
             polys, cols = [], []
-            for (i, k), shape in shapes.items():
-                t, a = self._frame_at(i, k)
-                tilt = self._tilt(i, k) + self.tilt_preview * self.tilt_signs.get((i, k), 1.0)
-                g = pv.section_guide(W[i][k], t, a, shape, tilt, wx, tx)
+            for g in (self._section_guides(pairs) if pairs else {}).values():
                 polys += [list(g["ellipse"]) + [g["ellipse"][0]], g["width"]] + list(g["depth"])
                 cols += [YELLOW, YELLOW] + [GUIDE_DEPTH_RGB] * len(g["depth"])
             self.d_guide.setGeometry(self._lines(polys, colours=cols) if polys else hou.Geometry())
@@ -2514,8 +2558,7 @@ class PointsTool(object):
                 with hou.undos.disabler():
                     self.handle.show(False)
         elif c["kind"] == "section":
-            lid, k = c["hit"]
-            s, _w, _z = pv.project([self.worlds()[lid][k]], M)
+            s, _w, _z = pv.project([self._section_centre(*c["hit"])], M)
             c["centre_px"] = tuple(s[0])
         elif c["kind"] == "tilt":
             np = _np()

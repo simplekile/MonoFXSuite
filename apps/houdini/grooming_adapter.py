@@ -5523,7 +5523,7 @@ def scalp_text(drawn: int, wired: bool, anim_points: int, rest_points: int, bad_
 
 
 def _spine_rows(geo) -> dict[int, dict]:
-    """{lock id: P, tangent, axis (numpy, scene units), prim number} of a spine geometry, read in bulk."""
+    """{lock id: P, tangent, axis (numpy, scene units), prim number, depth_min} of a spine geometry, read in bulk."""
     import numpy as np
     if geo.findPrimAttrib(config.ATTR_LOCK_ID) is None:
         return {}
@@ -5536,11 +5536,12 @@ def _spine_rows(geo) -> dict[int, dict]:
     order = np.argsort(vprim, kind="stable")
     n = geo.intrinsicValue("primitivecount")
     rows = np.split(vpoint[order], np.cumsum(np.bincount(vprim, minlength=n))[:-1]) if n else []
+    dmin = geo.primFloatAttribValues("depth_min") if geo.findPrimAttrib("depth_min") is not None else [0.0] * n
     out = {}
     for k, lid in enumerate(geo.primIntAttribValues(config.ATTR_LOCK_ID)):
         if lid >= 0:
             idx = rows[k]
-            out[int(lid)] = {"P": P[idx], "tangent": T[idx], "axis": A[idx], "prim": k}
+            out[int(lid)] = {"P": P[idx], "tangent": T[idx], "axis": A[idx], "prim": k, "depth_min": dmin[k]}
     return out
 
 
@@ -5773,6 +5774,7 @@ def lock_handles(node, lock_ids: Sequence[int] | None = None) -> dict[int, dict]
             # while not set), None on any other lock
             "tip": {"width": lk.tip_share("width"), "thick": lk.tip_share("depth"), "set": bool(lk.tipped)}
             if lk.is_measured else None,
+            "depth_min": float(cooked.get("depth_min", 0.0)),     # Minimum depth, as resolved
             "shares": [float(v) for v in logic.lock_shares(lk.shares, len(H))], "uneven": bool(lk.shares)}
     return out
 
