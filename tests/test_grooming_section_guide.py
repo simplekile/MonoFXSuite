@@ -216,6 +216,10 @@ def test_a_drag_sizes_each_picked_handle_as_the_release_will_write_it():
     st = _state([tip], ("width", f))
     st.locks[1]["depth_min"] = 0.3                               # Minimum depth holds on the wider section
     assert np.allclose(_half(st, tip), (4.0, 1.2))
+    root = (1, 0)                                                # but not on the root's own section, the root oval (t227)
+    st = _state([root], ("width", f))
+    st.locks[1]["depth_min"] = 0.3
+    assert np.allclose(_half(st, root), (8.0, 1.0))
 
 
 def test_the_grips_follow_the_drag_on_the_guide_and_a_press_does_not_jump():

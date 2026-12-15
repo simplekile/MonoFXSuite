@@ -966,7 +966,8 @@ class PointsTool(object):
         else:
             return shape
         out = {**shape, key: size}
-        out["depth"] = max(out["depth"], self.locks[i].get("depth_min", 0.0) * out["width"])    # as the network keeps it
+        if k > 0:                           # Minimum depth as the network keeps it: none on the root's own section (t227)
+            out["depth"] = max(out["depth"], self.locks[i].get("depth_min", 0.0) * out["width"])
         return out
 
     def _write_section(self, by: dict, which: str, mul: bool = False) -> dict:
