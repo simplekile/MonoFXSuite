@@ -330,8 +330,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             self.view.set_overlays(dict(self.overlays))
         if node is not None and (self.overlays["scalp"] or self.overlays["source"] != "off"):
             self._draw_overlays()
-        if hasattr(self.view, "set_deform_state"):
-            self.view.set_deform_state(*self.deform_state())
+        self.show_deform()
         self.refresh_publish_version()
         self.bones_reset()   # v0.4 W3: the Bones toggle says what is drawn for this node
         self.load_notes()
@@ -1568,6 +1567,20 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         except Exception:
             return False, False
 
+    def show_deform(self) -> None:
+        """Rest | Anim as the node has it."""
+        if hasattr(self.view, "set_deform_state"):
+            self._deform_shown = (self.node, self.deform_state())
+            self.view.set_deform_state(*self._deform_shown[1])
+
+    def poll_deform(self) -> None:
+        """The Shot page, an undo or the node's own parm turned Shot deform, or an input was wired: the switch follows."""
+        now = self.deform_state()
+        if self.__dict__.get("_deform_shown") == (self.node, now):
+            return
+        self.show_deform()
+        self._say_in_viewport("anim", self.anim_words() if now == (True, True) else "")
+
     def set_shot_deform(self, on: bool) -> bool:
         """Follow the animation or stay at rest. Off while grooming: an edit then costs no deform."""
         call = getattr(self.adapter, "set_shot_deform", None)
@@ -1575,7 +1588,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             return False
         if self._run("Shot deform", lambda: call(self.node, bool(on)) or True) is None:
             return False
-        self.view.set_deform_state(*self.deform_state())
+        self.show_deform()
         problem = self._deform_problem() if on else ""
         if problem:   # the anim cannot drive this groom: say so, the hair stays at rest
             why = "" if "not finite" in problem else \
@@ -2427,6 +2440,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             self.view.set_node_error("")
         self._node_lost = False
         self._say_split_error()
+        self.poll_deform()
         if (data.to_json() != self._last_json or self._read_isolate() != self.isolated
                 or self._split_behind() != getattr(self, "split_pending", False)):   # t169f: caught up
             self.refresh(data)

@@ -8,10 +8,14 @@
 - **MONO Grooming, mesh at the root**: each lock's mesh now opens to the width and depth its hair has at the root, instead of narrowing to the card's tapered end, and the root handle's section ellipse and grips show that size. Mesh display, output 2 and the published mesh change at the root; the hair and the rig mesh do not.
 - **MONO Grooming, result line**: a long message beside the action bar's buttons now takes all the free width instead of half of it, so it is cut only when two lines really do not hold it.
 - **MONO Grooming, Publish**: each lock is now at `/groom/<group>/<lock>` in the groom USD, so a lookdev material on a group reaches all its locks, in the asset and in shots. Before writing, Publish says which groups and locks of the last publish were renamed or are gone.
+- **MONO Grooming, Shot page**: a second page of the panel (Groom | Shot) lists every character of a shot. One button brings each one's published groom onto its anim and caches it as a new version in `02_fx/groom/publish`, with progress, time left and Cancel. The list says when a newer groom or anim is out, when hair was changed after its cache, and which caches are current. Grooms published before this version must be published once more to be used in a shot.
+- **MONO Grooming, checks before a shot's cache**: a character waits for a second click when locks stay at rest, the animated scalp is not found, or the anim's hair is away from its head (a wrong anim publish; the line gives the distance). Show them in Groom selects the locks and frames them where the character stands.
+- **MONO Grooming, Publish**: refuses a node that belongs to a shot, so a shot's hair cannot become a new version of the asset.
+- **MonoFX Loader, hair without a material**: the node now says "the lookdev gives no hair a material" when the lookdev binds no prim of the groom it loads.
 - **MonoFX Loader, groom of an asset**: loads MONO Grooming's publish (`<asset>_grooming_publish`); a groom version with files but none to load is now said on the node and in the manager instead of "up to date".
 - **MonoFX Loader, hair rig tubes**: the hair rig's tubes that come in with an anim are hidden (they would render over the hair) and do not count as heavy polygons; the eye in the manager shows them.
 - **MONO Grooming, shells**: a right click on a shell opens its menu again (Edit, Rename, Duplicate, Mirror in X, Select its locks, Delete).
-- **MONO Grooming, user guide**: `tools/fx/grooming/guide/index.md`, with 25 short how-tos and a list of every control made from the panel.
+- **MONO Grooming, user guide**: `tools/fx/grooming/guide/index.md`, with 27 short how-tos and a list of every control made from the panel.
 - **MonoFX Loader**: reads publishes with the geometry at `/geo` as well as `/Geo`; the hair driver is hidden in both. Saved scenes are unchanged.
 
 ### Blender

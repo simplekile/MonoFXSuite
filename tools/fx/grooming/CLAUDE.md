@@ -4067,3 +4067,21 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   the last frame's hair again; `_cooking` forces Auto. hython has no scipy. Checks: `tests/test_grooming_shot_files.py`;
   hython `tests/houdini/grooming/accept_shot_work.py <suite> <scene> <project> <out>` (publish -> shot -> cache ->
   loader).
+- The Shot page (v0.4; `shot_page.py` Qt-free: rows, states, plan and the controller's `ShotPageMixin`; `ui_shot.py` the
+  view): the panel's second page, Groom | Shot. The project's files are read on a worker thread, the scene on the main
+  one. A run builds or updates, checks every frame, then caches, character by character; one that fails does not stop
+  the others. What a check finds holds the row for a second click; a line already seen at Build does not hold again,
+  except hair away from its head, which always does.
+  - Hair away from its head (`grooming_shot_work._Roots`, `shot_files.ROOT_OFF_SHARE` 0.25 of the rest scalp's largest
+    extent, Helen 5.5 cm): each lock's root on the anim's tube or card against the scalp point it sits on at rest. Real
+    anim measured: sh020 0.03 cm, sh025 1.64 cm (head at 37 cm a frame). A shift under the limit is not caught. Frames
+    outside the anim do not count. Why: a fixture with world-space tubes under a moved /Geo put the hair 655 m away and
+    the page said "Scalp found".
+  - A shot's node never publishes (`grooming_adapter.publish_refusal`, by the user data `SHOT_USER_DATA`): its scene may
+    lie in `04_grooming`, where Publish would write the shot's hair as the asset's next version.
+  - `locks_box` (F, Show them in Groom) follows the animated scalp's best rigid move while Shot deform is on; the rest
+    spines alone framed the origin, 340 m from the character. `bring_in` puts the playhead inside the anim's range.
+  - Rest | Anim follows the node on every poll (`controller.poll_deform`): the Shot page, an undo and the node's own parm
+    change `shot_deform` without the switch. Any new place that shows it goes through `show_deform`.
+  - Offscreen grabs of every state: `dev/grab_shot_page.py <out>`. Checks: `tests/test_grooming_shot_page.py`; hython
+    `tests/houdini/grooming/accept_shot_page.py <suite> <scene> <project> <out>`.

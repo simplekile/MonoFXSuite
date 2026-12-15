@@ -628,3 +628,19 @@ def test_show_them_in_groom_selects_the_locks_at_rest_and_frames_them(page):
     page.shot_run()
     told.clear()
     assert page.shot_open() and told == [("frame", page.node, None)]      # nothing to show: the whole groom
+
+
+def test_rest_anim_says_what_a_run_or_an_undo_left_on_the_node(panel, app):      # noqa: F811
+    adapter, ui, c = panel()
+    c.set_node(adapter.node)
+    wired = [True, False]                                   # the saved shot opened again: wired, at rest
+    adapter.deform_state = lambda node: tuple(wired)
+    ui._page_cells["groom"].click()
+    assert ui._rest_anim["rest"].isChecked() and ui._rest_anim["anim"].isEnabled()
+    ui._page_cells["shot"].click()
+    wired[1] = True                                         # Build and cache turned Shot deform on
+    ui._page_cells["groom"].click()
+    assert ui._rest_anim["anim"].isChecked() and ui._deform == (True, True)
+    wired[1] = False                                        # undone while the page is shown
+    c.poll()
+    assert ui._rest_anim["rest"].isChecked() and ui._deform == (True, False)
