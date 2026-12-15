@@ -3217,4 +3217,8 @@ user's look in the GUI.
   #172 merged 669860b8; #171 then conflicts in the changelog. Trạng thái: ✅ #171 merged f06abe61, #174 merged 54157594
   (guide pages on Publish updated); ◐ the Shot page (mockup B) works in draft #173 (5362bf74; headless on Helen,
   pytest 3230 passed); 157 fixes three points the lead saw in the grabs (a warning beside "up to date", an all-red result line,
-  state colours lost on selected rows). Waits for the user's look and their yes to a GUI check, then guide, changelog.
+  state colours lost on selected rows). GUI check (the user: "Cho mở test"; sandbox
+  `t230_shot_gui`, 5362bf74): build, cache, progress, Cancel, Esc, a newer anim and the loader reading the caches all work. Found:
+  157's test anim had the tubes 650 m from the head and the tool did not say so; nothing frames the hair after Show in Groom; Publish
+  stays the primary on a shot's node; an old lookdev on /Groom leaves new hair without a material, unsaid. Given to 157. Then the
+  user's look, guide, changelog. Not checked: a Karma render, a real shot, a long range.
