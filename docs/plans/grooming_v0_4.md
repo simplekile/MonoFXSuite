@@ -3173,4 +3173,27 @@ user's look in the GUI.
   it: `logic.pick_file` wants `<asset>_groom_publish`, the tool writes `<asset>_grooming_publish`, so with three USD files
   it returns "" (run on the function). (3) Source Asset layers the publish as it is (`/groom/<lock>`), a shot cache is
   moved to `/Groom/<lock>` (`groom_targets`): hair materials bound in the lookdev scene would miss in the shot.
-  Trạng thái: ○ chờ anh cho sửa.
+  Trạng thái: the next block replaces this list.
+
+- **2026-12-15, groom -> lookdev -> shot reviewed by running it (the user: "Xem kỹ lại, cần sửa những gì cho đúng nhất").**
+  hython on main 531b2b1a, sandbox `tests/t228_flow_review` (`flow.py`, `shot.py`, `shot2.py`, `nested.py`; W4's v003
+  publish, S-SHOT's sh025 cache, frames 5-7, the Blender-cached tubes put into the body anim). No GUI, no render, no real
+  project, no real rig with both body and tubes.
+  - Works: the tubes of a Blender anim cache move the hair (60 of 61 locks, the 61st has no tube in that file), from a
+    file of their own or among all the body's meshes; a shot cache loads as clips at `/char_Helen/Groom/<lock>`.
+  - **F1 loader, asset source:** with groom, mesh and rig USD in a version no groom loads (0 curves) and the node says
+    "up to date". The loader must know `<asset>_grooming_publish`, and say so when a version has files and none is picked.
+  - **F2 prim path:** Source Asset puts hair at `/groom/<lock>`, a shot at `/Groom/<lock>`: a material bound in lookdev
+    binds nothing in the shot (measured both ways). Publish must write under `/Groom`, as the loader's own rule says.
+  - **F3 names:** materials hang on lock names, so a renamed or new lock has none. Proposed: `/Groom/<group>/<lock>`, bound on
+    the group. Tested through the loader as it is: 20 of 20 hair_back curves take the group's material, points equal the
+    cache at frames 5 and 6. A lock override stays possible.
+  - **F4 rig tubes in lighting:** the 60 tubes come in visible, purpose default, no material, so they would render over
+    the hair. The loader should hide meshes carrying `groom_id` (by the primvar, not a name), the eye shows them again.
+  - **F5 Cache shot is missing** (P6 (a) / P13 (a)): frames with time samples, the loader's folder and name, the anim's
+    range and fps, one instance a folder, never over a version, `publish_meta.json` with the groom and anim versions.
+  - **F6 setting up a shot is by hand:** a publish holds neither the rest scalp nor the rest hair mesh, and reading it back
+    is calls in code with no button, so a shot needs the node and its inputs copied from the grooming work scene. Proposed:
+    one action that brings a groom version into a shot and wires the anim's tubes and scalp.
+  - Not needed now: a scalp UV primvar on the strands (only for hair colour from a scalp map).
+  Order: step 1 = F1-F4 (Publish + loader), step 2 = F5-F6. Trạng thái: ○ chờ anh cho làm.
