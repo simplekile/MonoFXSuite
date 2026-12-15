@@ -856,3 +856,19 @@ def test_the_hair_rigs_tubes_are_hidden_and_the_cards_beside_them_not():
     assert st["Geo/hair_rig/a"].visible and st["Geo/hair_rig"].vis_source == "shot"
     plan = {t: SubdChoice("catmullClark", "publish", None) for t in (*tubes, "/Geo/Body")}
     assert subd_polygons({t: 10 for t in plan}, plan, skip=set(tubes)) == 160
+
+
+def test_a_groom_files_layout_decides_its_root():
+    from tools.fx.anim_loader import config
+    from tools.fx.anim_loader.logic import groom_targets
+
+    new, old = config.GROOM_ROOT, config.GROOM_ROOT_OLD
+    grouped = [f"{new}/bang/a", f"{new}/back/a"]
+    assert groom_targets(grouped) == [(c, c) for c in grouped]
+    # every layout from before loads where it did: the old root, as its lookdev binds it
+    assert groom_targets([f"{new}/a", f"{new}/b"]) == [(f"{new}/a", f"{old}/a"), (f"{new}/b", f"{old}/b")]
+    for kept in ([f"{old}/Hair_Back"], [f"{old}/bang/a"]):
+        assert groom_targets(kept) == [(c, c) for c in kept]
+    mixed = [*grouped, f"{new}/flat"]                       # one prim off the layout: not MONO Grooming's file
+    assert [d for _s, d in groom_targets(mixed)] == [f"{old}/a", f"{old}/back_a", f"{old}/flat"]
+    assert groom_targets([]) == []

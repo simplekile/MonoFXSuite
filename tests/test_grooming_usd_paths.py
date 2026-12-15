@@ -1,4 +1,4 @@
-"""F2 / F3: a groom USD holds each lock at /Groom/<group>/<lock> (usd_paths.py), and Publish says which prims of the
+"""F2 / F3: a groom USD holds each lock at <root>/<group>/<lock> (usd_paths.py), and Publish says which prims of the
 last publish are renamed or gone. The export itself: hython tests/houdini/grooming/accept_publish_paths.py."""
 import json
 
@@ -77,3 +77,13 @@ def test_the_last_publish_is_read_from_its_record(tmp_path):
     (tmp_path / "v011").mkdir()
     assert up.last_published(str(tmp_path), ["v002"]) == ("v002", p)
     assert up.last_published(str(tmp_path), ["v002", "v010", "v011", "x"]) == ("v010", None)   # the older layout
+
+
+def test_the_loader_looks_where_publish_writes():
+    from tools.fx.anim_loader import config as loader
+    from tools.fx.anim_loader.logic import groom_targets
+
+    assert up.ROOT == config.GROOM_USD_ROOT == loader.GROOM_ROOT != loader.GROOM_ROOT_OLD
+    p = up.prims_of(groom([(1, "a", "g1"), (2, "a", "g2"), (3, "c", "")], [("g1", "bang"), ("g2", "back")]))
+    written = [f"{up.ROOT}/{x}" for x in p.locks.values()]
+    assert groom_targets(written) == [(w, w) for w in written]

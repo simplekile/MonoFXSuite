@@ -1,4 +1,4 @@
-"""A groom at /Groom/<group>/<lock> (MONO Grooming's Publish) from the asset to the shot, and the hair rig's tubes.
+"""A groom at <root>/<group>/<lock> (MONO Grooming's Publish) from the asset to the shot, and the hair rig's tubes.
 
 hython tests/houdini/anim_loader/accept_groom_layout.py <fake_project> <out_dir>
 
@@ -34,6 +34,8 @@ ROOT = OUT / "project"
 ASSET = ROOT / "01_assets/_characters/char_Robot"
 SHOT = ROOT / "02_shots/sh900"
 FRAMES = range(1, 25)
+NEW = config.GROOM_ROOT if hasattr(config, "GROOM_ROOT_OLD") else "/groom"  # <group>/<lock> (main: no such layout)
+OLD = getattr(config, "GROOM_ROOT_OLD", config.GROOM_ROOT)  # where every groom from before loads
 LOCKS = ("bang/a", "bang/b", "back/c")
 WANT = {"bang/a": "M_bang", "bang/b": "M_own", "back/c": "M_back"}
 TUBES = "Geo/hair_rig"
@@ -93,7 +95,7 @@ def fixture() -> None:
     uv = ASSET / "01_modelling/03_uv/publish/v001"
     uv.mkdir(parents=True)
     shutil.copy(SHOT / "01_anim/publish/v002/geo_char_Robot.usd", uv / "char_Robot_uv_publish.usd")
-    flat = {f"/Groom/{p}": i for i, p in enumerate(LOCKS)}
+    flat = {f"{NEW}/{p}": i for i, p in enumerate(LOCKS)}
     pub = ASSET / "04_grooming/publish/v001"
     write_groom(pub / "char_Robot_grooming_publish.usd", flat)
     for other in ("mesh", "rig"):
@@ -102,11 +104,11 @@ def fixture() -> None:
         st.GetRootLayer().Save()
     for v in ("v001", "v002"):  # a material on each group, one lock with its own; Karma's width on a group
         st = Usd.Stage.Open(str(ASSET / f"05_lookdev/publish/{v}/char_Robot_lookdev_publish.usd"))
-        for name, prim in (("M_bang", "/Groom/bang"), ("M_back", "/Groom/back"), ("M_own", "/Groom/bang/b"),
-                           ("M_flat", "/Groom/old")):
+        for name, prim in (("M_bang", f"{NEW}/bang"), ("M_back", f"{NEW}/back"), ("M_own", f"{NEW}/bang/b"),
+                           ("M_flat", f"{OLD}/old"), ("M_hair", f"{OLD}/grp")):
             mat = UsdShade.Material.Define(st, f"/materials/{name}")
             UsdShade.MaterialBindingAPI.Apply(st.OverridePrim(prim)).Bind(mat)
-        st.OverridePrim("/Groom/back").CreateAttribute("primvars:karma:object:width_scale",
+        st.OverridePrim(f"{NEW}/back").CreateAttribute("primvars:karma:object:width_scale",
                                                        Sdf.ValueTypeNames.Float).Set(2.0)
         st.GetRootLayer().Save()
     caches = SHOT / "02_fx/groom/publish"
@@ -115,8 +117,9 @@ def fixture() -> None:
             name = f"sh900_groom.{f:04d}.usd"
             write_groom(caches / "v003" / folder / name, flat, f)
             write_groom(caches / "v004" / folder / name, flat, f, sampled=False)
-            write_groom(caches / "v005" / folder / name, {"/groom/old": 0, "/groom/older": 1}, f)     # /groom/<lock>
-            write_groom(caches / "v006" / folder / name, {"/Groom/old": 0}, f)                        # /Groom/<name>
+            write_groom(caches / "v005" / folder / name, {f"{NEW}/old": 0, f"{NEW}/older": 1}, f)  # flat
+            write_groom(caches / "v006" / folder / name, {f"{OLD}/old": 0}, f)                    # Helen's
+            write_groom(caches / "v007" / folder / name, {f"{OLD}/grp/a": 0}, f)
     for geo in ("geo_char_Robot.usd", "geo_char_Robot_inst02.usd"):  # the rig's tubes beside modelled cards
         st = Usd.Stage.Open(str(SHOT / "01_anim/publish/v002" / geo))
         UsdGeom.Xform.Define(st, "/" + TUBES)
@@ -128,21 +131,21 @@ def fixture() -> None:
 
 
 # --- reading --------------------------------------------------------------------------------------------------------
-def groom(node, root: str, frame=1) -> dict:
-    """{path under /Groom: (material bound for render, y of the first point)} of one instance on a node's stage."""
+def groom(node, root: str, frame=1, at=None) -> dict:
+    """{path under the groom root `at`: (material bound for render, y of the first point)} of one instance on a node's stage."""
     hou.setFrame(frame)
-    out = {}
+    out, at = {}, at or NEW
     for p in node.stage().Traverse():
         path = p.GetPath().pathString
-        if p.IsA(UsdGeom.BasisCurves) and path.startswith(f"{root}/Groom/"):
+        if p.IsA(UsdGeom.BasisCurves) and path.startswith(f"{root}{at}/"):
             mat = UsdShade.MaterialBindingAPI(p).ComputeBoundMaterial(UsdShade.Tokens.full)[0]
             pts = UsdGeom.BasisCurves(p).GetPointsAttr().Get(Usd.TimeCode(frame))
-            out[path[len(root) + 7:]] = (mat.GetPrim().GetName() if mat else "", round(pts[0][1], 3) if pts else None)
+            out[path[len(root + at) + 1:]] = (mat.GetPrim().GetName() if mat else "", round(pts[0][1], 3) if pts else None)
     return out
 
 
-def bound(node, root) -> dict:
-    return {k: v[0] for k, v in groom(node, root).items()}
+def bound(node, root, at=None) -> dict:
+    return {k: v[0] for k, v in groom(node, root, at=at).items()}
 
 
 def visible(node, path, frame=1) -> bool | None:
@@ -199,33 +202,57 @@ def main():
         one.parm(config.P_USE_PRIM).set(0)
         check(f"shot {word}: Prim Name off", bound(one, "") == WANT, bound(one, ""))
         one.parm(config.P_USE_PRIM).set(1)
-    for version, want in (("v005", {"old": "M_flat", "older": ""}), ("v006", {"old": "M_flat"})):
+    for version, want in (("v005", {"old": "M_flat", "older": ""}), ("v006", {"old": "M_flat"}),
+                          ("v007", {"grp/a": "M_hair"})):
         ad.set_part_version([one], "groom", version)
-        got = {f: groom(one, "/char_Robot", f) for f in (1, 24)}
+        got = {f: groom(one, "/char_Robot", f, OLD) for f in (1, 24)}
         check(f"an older cache {version} loads as before", {k: v[0] for k, v in got[1].items()} == want
-              and all(abs(v[1] - 2.4) < 1e-3 for v in got[24].values()), got)
+              and all(abs(v[1] - 2.4) < 1e-3 for v in got[24].values()) and not groom(one, "/char_Robot"), got)
+    # one shot with both: the inspector, rules, purpose and width work on the old root as on the new one
+    ad.set_part_version([one], "groom", "v006")
+    both = net.createNode("merge", "both")
+    both.setInput(0, two)
+    both.setInput(1, one)
+    ad.set_part_version([two], "groom", "v003")
+    check("an old and a new groom in one shot", bound(both, "/char_Robot", OLD) == {"old": "M_flat"}
+          and bound(both, "/char_Robot_inst02") == WANT, (bound(both, "/char_Robot", OLD),
+                                                          bound(both, "/char_Robot_inst02")))
+    for node, root, prim in ((one, "/char_Robot", f"{OLD}/old"), (two, "/char_Robot_inst02", f"{NEW}/bang/a")):
+        row = prim[1:]
+        b.set_curves_many({node.path(): [row]}, width=1.5)
+        b.set_show(node.path(), [(row, "vis", "invisible"), (row, "purpose", "proxy")])
+        live = node.stage().GetPrimAtPath(root + prim)
+        shown = b.subd(info(b, node))[node.path()]["shown"][row]
+        check(f"rules on {prim}", live.GetAttribute("primvars:karma:object:width_scale").Get() == 1.5
+              and not visible(node, root + prim) and UsdGeom.Imageable(live).ComputePurpose() == "proxy"
+              and not shown.visible and shown.purpose == "proxy", shown)
+        b.clear_overrides(node.path(), None)
+        node.parm(config.P_VIEWPORT).set(1) if hasattr(config, "P_VIEWPORT") else node.parm("mx_viewport").set(1)
+        live = node.stage().GetPrimAtPath(root + prim)
+        check(f"Show in Viewport off on {prim}", UsdGeom.Imageable(live).ComputePurpose() == "render")
+        node.parm("mx_viewport").set(3)
     ad.set_part_version([one], "groom", "v003")
 
     # --- the inspector one level deeper
     d = b.subd(info(b, one))[one.path()]
     plan = d["curve_plan"]
-    check("curves rows are group / lock", sorted(plan) == [f"/Groom/{p}" for p in sorted(LOCKS)], sorted(plan))
-    live = {p: one.stage().GetPrimAtPath(f"/char_Robot/Groom/{p}") for p in LOCKS}
+    check("curves rows are group / lock", sorted(plan) == [f"{NEW}/{p}" for p in sorted(LOCKS)], sorted(plan))
+    live = {p: one.stage().GetPrimAtPath(f"/char_Robot{NEW}/{p}") for p in LOCKS}
     karma = {p: pv.Get() if pv.HasAuthoredValue() else None for p, pv in (
         (p, UsdGeom.PrimvarsAPI(x).FindPrimvarWithInheritance("karma:object:width_scale")) for p, x in live.items())}
-    check("a width the lookdev gives a group reads on its locks", {p: plan[f"/Groom/{p}"].width for p in LOCKS}
-          == {p: karma[p] or 1.0 for p in LOCKS} and plan["/Groom/back/c"].width_source == "lookdev",
-          {p: (plan[f"/Groom/{p}"].width, karma[p]) for p in LOCKS})
-    b.set_curves_many({one.path(): ["Groom/bang/**"]}, basis="bspline", width=1.5)
+    check("a width the lookdev gives a group reads on its locks", {p: plan[f"{NEW}/{p}"].width for p in LOCKS}
+          == {p: karma[p] or 1.0 for p in LOCKS} and plan[f"{NEW}/back/c"].width_source == "lookdev",
+          {p: (plan[f"{NEW}/{p}"].width, karma[p]) for p in LOCKS})
+    b.set_curves_many({one.path(): [f"{NEW[1:]}/bang/**"]}, basis="bspline", width=1.5)
     shape = {p: (x.GetAttribute("type").Get(), x.GetAttribute("primvars:karma:object:width_scale").Get())
-             for p, x in {p: one.stage().GetPrimAtPath(f"/char_Robot/Groom/{p}") for p in LOCKS}.items()}
+             for p, x in {p: one.stage().GetPrimAtPath(f"/char_Robot{NEW}/{p}") for p in LOCKS}.items()}
     check("a curve rule on a group reaches its locks only", shape == {"bang/a": ("cubic", 1.5), "bang/b": ("cubic", 1.5),
                                                                      "back/c": ("linear", None)}, shape)
-    b.set_show(one.path(), [("Groom/bang", "vis", "invisible"), ("Groom/back/c", "vis", "invisible")])
-    shown = {p: visible(one, f"/char_Robot/Groom/{p}") for p in LOCKS}
+    b.set_show(one.path(), [(f"{NEW[1:]}/bang", "vis", "invisible"), (f"{NEW[1:]}/back/c", "vis", "invisible")])
+    shown = {p: visible(one, f"/char_Robot{NEW}/{p}") for p in LOCKS}
     rows = b.subd(info(b, one))[one.path()]["shown"]
     check("a show rule on a group and on a lock", not any(shown.values())
-          and not rows["Groom/bang"].visible and not rows["Groom/back/c"].visible and rows["Groom/back"].visible, shown)
+          and not rows[f"{NEW[1:]}/bang"].visible and not rows[f"{NEW[1:]}/back/c"].visible and rows[f"{NEW[1:]}/back"].visible, shown)
     b.clear_overrides(one.path(), None)
 
     # --- F4: the rig's tubes

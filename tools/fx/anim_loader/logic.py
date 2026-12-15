@@ -775,11 +775,14 @@ def from_character_loader(values: dict[str, str]) -> tuple[LoaderState | None, d
 
 
 def groom_targets(curves: list[str]) -> list[tuple[str, str]]:
-    """(path in the groom cache, path under the instance) per curves prim: groom sits at /Groom/<name>, outside
-    Geo, where lookdev binds hair (the user's pick, 2026-11-17). A cache already under /Groom stays; two prims
-    with one name keep their parent's name too."""
+    """(path in the groom cache, path under the instance) per curves prim, outside the geometry, where lookdev binds
+    hair (the user's pick, 2026-11-17). The file's layout decides: every curves prim at GROOM_ROOT/<group>/<lock> is
+    MONO Grooming's and stays there; any other file goes to GROOM_ROOT_OLD/<name>, one already there stays, and two
+    prims with one name keep their parent's name too."""
+    if curves and all(c.startswith(config.GROOM_ROOT + "/") and c.count("/") == 3 for c in curves):
+        return [(c, c) for c in curves]
     out, used = [], set()
-    root = config.GROOM_ROOT + "/"
+    root = config.GROOM_ROOT_OLD + "/"
     for src in curves:
         if src.startswith(root):
             dst = src

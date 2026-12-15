@@ -1,4 +1,4 @@
-"""Where each lock's hair sits in a groom USD: /Groom/<group>/<lock>, for Publish and a shot's cache alike (no hou).
+"""Where each lock's hair sits in a groom USD: /groom/<group>/<lock>, for Publish and a shot's cache alike (no hou).
 
 Lookdev binds a material on the group and a lock may override it, so the two prims are names the artist sees, made
 valid for USD. One rule for both files, or a material bound on the asset's groom binds nothing in the shot.
@@ -15,7 +15,7 @@ from typing import Iterable
 
 from tools.fx.grooming import config
 
-ROOT = "/Groom"                 # the MonoFX Loader's GROOM_ROOT: outside Geo, where lookdev binds hair
+ROOT = config.GROOM_USD_ROOT
 NO_GROUP = "no_group"           # the group prim of the locks in no group: one prim to bind them all on
 ATTR = "usd_path"               # prim attribute the export reads: "<group>/<lock>"
 RECORD_KEY = "prims"            # in publish.json: what `prims_of` gives

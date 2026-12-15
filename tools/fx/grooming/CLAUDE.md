@@ -4033,8 +4033,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     well (up to 1,700 of 6.5 M points, 2.4e-5 cm), so compare sets of runs or points, never one hash of each build.
   - An edit's made mesh cook is main's (70 ms). Checks: `tests/test_grooming_mesh_root.py`; hython
     `tests/houdini/grooming/accept_mesh_root.py <suite> <scene> <out>` (6 of 7 fail on main). Not in the GUI.
-- The groom USD's layout (F2 / F3, 2026-12-15, `usd_paths.py`; the lead's decision): every lock is one BasisCurves
-  prim at `/Groom/<group>/<lock>`, `/Groom` the default prim, for Publish and a shot's cache alike, so lookdev binds
+- The groom USD's layout (F2 / F3, 2026-12-15, `usd_paths.py`; the user's call): every lock is one BasisCurves
+  prim at `/groom/<group>/<lock>`, `/groom` (`config.GROOM_USD_ROOT`) the default prim, for Publish and a shot's cache alike, so lookdev binds
   a material on the group and it reaches the hair in the shot. It was `/groom/<lock>` (no compatibility path: grooming
   was not in production). Names: plain ASCII (accents off, any other character `_`, a leading digit after `_`); a
   clash is settled by id, never by the tree's order: a name valid as it is keeps its prim, the others get `_2`;

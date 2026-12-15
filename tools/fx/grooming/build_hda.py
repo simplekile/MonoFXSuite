@@ -5639,7 +5639,7 @@ def build_network(sub) -> None:
     pub_clean = _node(sub, "attribdelete", "publish_clean", [hair], primdel="lock_cd group_cd whorl_cd tightness clumpblend fit_s fit_t fit_u0 fit_c0 fit_root fit_blend root_at rx ry whorl_root start_root start_extra start_k start_cnt start_pos "
                       "length_mult frizz clumpid skinprim skinprimuv path visible Cd",
                       ptdel="Cd tightness skinprim skinprimuv pCaptPts pCaptWeights", dtldel="gl_shadeopencurves")
-    # one BasisCurves prim a lock at /Groom/<group>/<lock> (usd_paths.py: the same rule for a shot's cache)
+    # one BasisCurves prim a lock at /groom/<group>/<lock> (usd_paths.py: the same rule for a shot's cache)
     pub_paths = _node(sub, "python", "publish_paths", [pub_clean])
     pub_paths.parm("python").set("from apps.houdini import grooming_adapter\n"
                                  "grooming_adapter.cook_usd_paths(hou.pwd())\n")
