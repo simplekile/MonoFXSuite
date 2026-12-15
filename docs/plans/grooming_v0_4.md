@@ -3140,4 +3140,4 @@ user's look in the GUI.
   Cause: `_guide_shapes` cuts the made mesh by the plane exactly at its end face, so `section_cut` gets only part of it;
   hidden while tips were closed (#168 shows it). Also: the ellipse is the mesh, its depth about twice the hair's (0.72-0.83
   against 0.32-0.45), and the pink ring with its width / depth grips is a fixed screen size, not the lock's. Trạng thái:
-  ○ chờ anh chọn (đề xuất: 157 sửa ellipse, đưa grip ra mép ellipse).
+  ◐ 157 (the user: "Fix both": ellipse right at the last handle, grips on the ellipse's edge).
