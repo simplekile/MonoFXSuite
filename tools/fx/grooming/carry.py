@@ -269,8 +269,9 @@ def _nearest(x, s):
     D = np.diff(s, axis=0)
     dd = np.maximum(np.sum(D * D, axis=1), 1e-20)
     ss = np.sum(s * s, axis=1)
-    for a in range(0, n, 65536):
-        q = x[a:a + 65536]
+
+    def part(a):
+        q = x[a:a + NEAR_CHUNK]
         near = np.argmin(ss[None] - 2.0 * (q @ s.T), axis=1)         # the nearest spine point, then its two segments
         best = None
         for j in (np.maximum(near - 1, 0), np.minimum(near, k - 2)):
@@ -283,8 +284,22 @@ def _nearest(x, s):
             else:
                 take = d < best[0]
                 best = (d, np.where(take, j, best[1]), np.where(take, t, best[2]))
-        seg[a:a + 65536], share[a:a + 65536] = best[1], best[2]
+        seg[a:a + NEAR_CHUNK], share[a:a + NEAR_CHUNK] = best[1], best[2]
+    side_by_side(part, range(0, n, NEAR_CHUNK))
     return seg, share
+
+
+NEAR_CHUNK = 16384
+
+
+def side_by_side(fn, items) -> list:
+    """`fn` of each item, on threads (numpy lets go of Python's lock): binding a lock's hair is what a press waits for."""
+    items = list(items)
+    if len(items) < 2:
+        return [fn(i) for i in items]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(8, len(items))) as pool:
+        return list(pool.map(fn, items))
 
 
 ROOT_HOLD = 0.2             # share of a strand over which a held root lets go (`Affines.place(hold=)`)
@@ -294,6 +309,11 @@ HAIR_POINTS = 250_000       # points of hair a drag moves each tick (one full He
 def one_in(points: int, budget: int = HAIR_POINTS) -> int:
     """N: a drag of hair with this many points draws 1 in N strands of every dragged lock."""
     return max(1, -(-int(points) // int(budget)))
+
+
+def width_gain(n: int) -> float:
+    """How much wider a strand is drawn when it stands for `n`: a thinned lock does not look bald beside the full one."""
+    return min(float(n) ** 0.5, 2.0)
 
 
 def section_profile(u, before, after, knots=None):

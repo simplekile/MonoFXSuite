@@ -6,11 +6,15 @@ the viewer state's own drag functions are called.
 
 On its own HOUDINI_USER_PREF_DIR, on the secondary monitor; it closes its Houdini itself (DRAG_KEEP=1 leaves it open). The
 scene is never saved. Writes drag_hair.json, ending with "done": true, and pictures of the viewport widget only (never the screen). Per case:
+  press_to_picture    from the press to the first moved picture read back: bind, tick, the old hair out, draw
   tick_ms, draw_ms    a tick, and the viewport's draw of it with the picture read back (so the GPU has finished)
   rest_vs_carried     how far the picture changes when the drag's drawing takes over in place (mean grey levels over
                       the pixels either covers): 0 = no flash at the press. `line`: the same with a line drawable
   release_vs_real     the same between the last picture of the drag and the first after the release
-  esc_vs_rest         after Esc: 0 = all back"""
+  release_ms, release_to_picture_ms   the write with its cook, then with the picture
+  esc_vs_rest         after Esc: 0 = all back
+Cases: one full lock, a small one, 5 and 20 locks, Shade off and on; "_X" with X on (every lock as strands), where Shade
+off leaves the old hair under the carried one; "_X_hidden" hides it there, to see which is better."""
 from __future__ import annotations
 
 import json
@@ -73,12 +77,16 @@ def far(a, b, empty):
     return round(float(np.abs(a - b)[on].mean()), 2) if on.any() else None
 
 
-def case(ga, node, gps, label, ids, shade):
+def case(ga, node, gps, label, ids, shade, x=False):
+    """`x`: every lock drawn as strands."""
     node.parm("shade").set(int(shade))
     gps.enter_points(node, ids, "edit")
+    ga.set_strands(node, ga.STRANDS_ALL if x else ids)
     node.cook()
     for _ in range(3):
         yield 400
+    ga.set_strands(node, ga.STRANDS_ALL if x else ids)      # the state's own view may have set it
+    node.cook()
     s = gps.running()
     ga.frame_locks(node, ids)
     yield 600
@@ -96,10 +104,15 @@ def case(ga, node, gps, label, ids, shade):
         t = clock()
         s._carry_start(c, list(worlds0))
         row["bind_ms"] = round(1000 * (clock() - t), 1)
+        drag(3.0, 1.0 / 24.0)
+        s._carry_tick(c)
+        s.redraw()
+        frame()
+        row[f"press_to_picture_{end}_ms"] = round(1000 * (clock() - t), 1)   # bind, tick, hide, draw, read back
         drag(3.0, 0.0)
         t = clock()
         s._carry_tick(c)
-        row["first_tick_ms"] = round(1000 * (clock() - t), 1)
+        row["tick_in_place_ms"] = round(1000 * (clock() - t), 1)
         s.redraw()
         placed, _ = frame(f"{label}_2_carried_in_place")
         hair = c["carry"].hair if c.get("carry") is not None else None
@@ -142,6 +155,8 @@ def case(ga, node, gps, label, ids, shade):
             s.redraw()
             yield 300
             continue
+        # a dragged frame while the hair under it is still the old one, and the first one after the write
+        frame(f"{label}_4_before_release")
         worlds = {i: w.copy() for i, w in s.preview.items()}
         s.cur, s.releasing = None, c
         t = clock()
@@ -152,6 +167,7 @@ def case(ga, node, gps, label, ids, shade):
         s.redraw()
         row["release_ms"] = round(1000 * (clock() - t), 1)
         real, _ = frame(f"{label}_5_released")
+        row["release_to_picture_ms"] = round(1000 * (clock() - t), 1)
         row["release_vs_real"] = far(last, real, empty)
         row["hidden_left"] = list(ga.carried_ids(node))
         hou.undos.performUndo()
@@ -194,6 +210,14 @@ def run():
         for label, ids in (("back_01", first[:1]), ("bang_02", first[1:]), ("5_locks", (first + rest)[:5]),
                            ("20_locks", (first + rest)[:20])):
             yield from case(ga, node, gps, label + tail, ids, shade)
+            if label != "bang_02":
+                yield from case(ga, node, gps, label + tail + "_X", ids, shade, x=True)
+                if not shade:
+                    can, ga.carry_can_hide = ga.carry_can_hide, lambda n: True
+                    try:
+                        yield from case(ga, node, gps, label + "_X_hidden", ids, shade, x=True)
+                    finally:
+                        ga.carry_can_hide = can
     R["state_errors"] = gps.STATS["errors"][-10:]
 
 

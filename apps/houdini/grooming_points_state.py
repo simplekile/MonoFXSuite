@@ -2756,10 +2756,12 @@ class PointsTool(object):
 
     def _carry_hair(self, dp, **move) -> None:
         """The carried hair of this tick, drawn by a SimpleDrawable (it keeps the strands' widths, colours and
-        materials); on the first tick the node leaves those locks' hair out, after ours is there."""
+        materials); on the first tick the node leaves those locks' hair out, after ours is there. With X on and Shade
+        off it stays, under ours: leaving it out stalls the press there (`adapter.carry_can_hide`)."""
         g = dp.hair.geometry(**move)
         d = self.d_carry_hair
-        if d is None:
+        first = d is None
+        if first:
             d = hou.SimpleDrawable(self.scene_viewer, g, STATE.replace(":", "_") + "_carry_hair")
             d.setDisplayMode(hou.drawableDisplayMode.CurrentViewportMode)
             d.setTransform(self.xf)
@@ -2768,11 +2770,12 @@ class PointsTool(object):
         else:
             d.setGeometry(g)
         d.show(True)
-        if not self.carry_hides:
-            self.carry_hides = set(dp.hair.locks)
-            _ga().set_carried(self.node, sorted(self.carry_hides))
-            STATS["carry_hair"] = {"locks": sorted(self.carry_hides), "strands": dp.hair.strands,
-                                   "points": len(dp.hair.P), "one_in": dp.hair.one_in}
+        if first:
+            if _ga().carry_can_hide(self.node):
+                self.carry_hides = set(dp.hair.locks)
+                _ga().set_carried(self.node, sorted(self.carry_hides))
+            STATS["carry_hair"] = {"locks": sorted(dp.hair.locks), "strands": dp.hair.strands,
+                                   "hidden": bool(self.carry_hides), "points": len(dp.hair.P), "one_in": dp.hair.one_in}
 
     def _picked_by(self, value: float) -> dict:
         """{lock: {handle: value}} of the picked handles, as a ring or grip drag writes them."""

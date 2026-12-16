@@ -2497,6 +2497,27 @@ def set_carried(node, lock_ids: Sequence[int] | None) -> None:
             p.set(text)
 
 
+def coloured_hair(node, lock_ids: Sequence[int]) -> dict:
+    """{lock: its strands in its colour} as `cook_hair_packed` last made them, from the cache; nothing is cooked."""
+    sop = node.node("hair_packed")
+    cd_attr = {1: "group_cd", 3: "whorl_cd"}.get(int(node.evalParm("color_by")), "lock_cd")
+    want, cache, out = {int(i) for i in lock_ids}, hair_cache(), {}
+    for lid, _name, _g, sp in _cached_hair(sop, with_prim=True):
+        if lid in want:
+            cd = tuple(round(c, 4) for c in sp.attribValue(cd_attr))
+            g = cache.get(node.sessionId(), lid, sp.stringAttribValue("cache_mode") + "#cd",
+                          f"{sp.stringAttribValue('cache_key')}|{cd}")
+            if g is not None:
+                out[lid] = g
+    return out
+
+
+def carry_can_hide(node) -> bool:
+    """Leaving a lock out of the display is cheap (5-20 ms). Not while every lock is drawn as strands with Shade off (X):
+    the whole groom is one geometry there, merged again at each change (0.35 s on Helen, and sent to the viewport)."""
+    return shade_on(node) or not strands_all(node)
+
+
 def carried_ids(node) -> list[int]:
     p = node.parm(PARM_CARRIED)
     return parse_isolate(p.eval()) if p is not None else []

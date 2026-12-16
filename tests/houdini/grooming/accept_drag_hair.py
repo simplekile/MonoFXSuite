@@ -207,6 +207,17 @@ for gesture in ("move", "tilt", "width", "thick"):
           not next(h for w, h in LOG[::-1] if w == "gone"), LOG[:4] + LOG[-2:], "show, [] ... gone, []")
     C.add(f"state, {gesture}: as it was after, no error", drawn() == before and len(gps.STATS["errors"]) == n_err,
           gps.STATS["errors"][n_err:], [])
+# X on, Shade off: the node's hair stays under ours (leaving it out merges the whole groom again)
+ga.set_strands(node, ga.STRANDS_ALL)
+node.cook()
+before, cur = drawn(), {}
+tool._carry_section_start(cur, ids)
+tool._carry_section(cur, "width", {i: {1: 1.5} for i in ids})
+C.add("X on, Shade off: the node's hair is left as it is", not ga.carried_ids(node) and tool.d_carry_hair is not None,
+      ga.carried_ids(node), [])
+tool._carry_clear(cur)
+node.cook()
+C.add("X on, Shade off: as it was after", drawn() == before and tool.d_carry_hair is None)
 hou.SimpleDrawable, hou.drawableDisplayMode = had
 
 # ---- the carried hair against the hair after the release ----

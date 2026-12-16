@@ -201,3 +201,7 @@ def test_the_carried_locks_are_a_view_only():
     assert body.index("d.show(True)") < body.index("set_carried")  # ours is there before theirs goes
     end = state[state.index("    def _carry_clear("):]
     assert end.index("show_again") < end.index("self.d_carry_hair.show(False)")
+
+
+def test_a_thinned_lock_is_drawn_a_little_wider_never_more_than_twice():
+    assert carry.width_gain(1) == 1.0 and 1.4 < carry.width_gain(2) < 1.5 and carry.width_gain(16) == 2.0

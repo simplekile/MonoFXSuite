@@ -110,12 +110,18 @@ def shown_hair(node, lock_ids, budget: int = carry.HAIR_POINTS):
     want = np.isin(lid, [int(i) for i in lock_ids])
     want[:len(packed)] = False
     loose = set(np.unique(lid[want]).tolist())
+    own = {} if ga.shade_on(node) or not loose else ga.coloured_hair(node, loose)
+    if loose and set(own) == loose:                  # Shade off: a lock's strands as they are, not cut out of the groom
+        want[:] = False
+        loose = set()
     parts = [packed[i].getEmbeddedGeometry() for i in map(int, lock_ids) if i in packed and i not in loose]
+    parts += [own[i] for i in map(int, lock_ids) if i in own and i not in loose]
     parts = [g for g in parts if g is not None and g.intrinsicValue("primitivecount")]
     n_loose = int(want.sum())
-    n_all = max(len(lid) - len(packed), 1)
-    points = (src.intrinsicValue("pointcount") - len(packed)) * n_loose / n_all + sum(
-        g.intrinsicValue("pointcount") for g in parts)
+    points = sum(g.intrinsicValue("pointcount") for g in parts)
+    if n_loose:
+        points += sum(g.intrinsicValue("pointcount") for i, _name, g in ga._cached_hair(node.node("hair_packed"))
+                      if int(i) in loose)
     if points <= 0:
         return None
     n = carry.one_in(int(points), budget)
@@ -125,6 +131,9 @@ def shown_hair(node, lock_ids, budget: int = carry.HAIR_POINTS):
     for g in parts:
         ids = np.frombuffer(g.primIntAttribValuesAsString("lock_id"), np.int32)
         out.merge(_thinned(g, ids, np.ones(len(ids), dtype=bool), n))
+    if n > 1 and out.findPointAttrib("width") is not None:
+        w = np.frombuffer(out.pointFloatAttribValuesAsString("width"), np.float32) * np.float32(carry.width_gain(n))
+        out.setPointFloatAttribValuesFromString("width", w.tobytes())
     return out.freeze(), n
 
 
@@ -165,15 +174,17 @@ class Hair:
         order = np.argsort(vprim, kind="stable")
         pts, of = vpoint[order], lid[vprim[order]]
         self.parts, self.counts, self.tips = [], {}, {}
+        todo = []
         for i in np.unique(lid):
             rec = spines.get(int(i))
             if rec is None:
                 continue
             idx = pts[of == i]
             at = slice(int(idx[0]), int(idx[-1]) + 1) if len(idx) and (np.diff(idx) == 1).all() else idx
-            self.parts.append((int(i), at, carry.Affines(self.P[at], rec["S"], rec["A"], counts[lid == i],
-                                                         carry.ROOT_HOLD)))
             self.counts[int(i)] = counts[lid == i]
+            todo.append((int(i), at, rec))
+        self.parts = carry.side_by_side(lambda t: (t[0], t[1], carry.Affines(
+            self.P[t[1]], t[2]["S"], t[2]["A"], self.counts[t[0]], carry.ROOT_HOLD)), todo)
         self.locks = {i for i, _at, _b in self.parts}
 
     def geometry(self, spines=None, scale=None, tilt=None, hold=(), tip=None):
@@ -363,7 +374,8 @@ def panel_preview(node, scale: dict | None) -> bool:
         if not _PANEL.get("hidden"):
             from apps.houdini import grooming_adapter as ga
             _PANEL["hidden"] = True
-            ga.set_carried(node, sorted(dp.hair.locks))
+            if ga.carry_can_hide(node):
+                ga.set_carried(node, sorted(dp.hair.locks))
     _redraw()
     return True
 

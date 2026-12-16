@@ -3049,15 +3049,19 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
       same. Order, so nothing flashes: ours drawn, then theirs out; at the release the write cooks with the parm still
       set, `show_again`, then ours goes (`self.releasing` keeps it through the write's own redraws; the panel ends the
       carry after `_edit`).
-    - Over `carry.HAIR_POINTS` 250,000 points: 1 in N of every dragged lock. Helen, a tick without the viewport's draw
-      (quiet machine, then at 76-88 % CPU): hair_back_01 (6,870 strands, all drawn) 9 / 14-20 ms; hair_bang_02 2 / 2-4 ms;
-      5 locks 1 in 5, 13 ms and 20 locks 1 in 16, 27 ms (busy only). Bound once in 25-255 ms; hidden in 5-23 ms, back in
-      4-405 ms (20 locks, Shade on, busy).
+    - Over `carry.HAIR_POINTS` 250,000 points: 1 in N of every dragged lock, only those bound; a strand standing for N
+      is drawn sqrt(N) wider, 2 x at most (`width_gain`). Helen at 20-30 % CPU, the viewport's draw not in it:
+      hair_back_01 (6,870 strands, all drawn) press 81 ms (bind 61, tick 8, hide 12), then 7-9 ms a tick; 5 locks (1 in 5)
+      66 and 7-9 ms; 20 locks (1 in 16) 99 and 11-13 ms. At 75 % CPU all of it is ~2.5 x slower. The bind runs on
+      threads (`side_by_side`), and with Shade off takes each lock's strands from the cache (`coloured_hair`).
+    - X on with Shade off: the old hair stays under the carried one (`carry_can_hide`). The whole groom is one geometry
+      there; leaving a lock out merges it again (0.10-0.32 s at the press, 0.35 s at the release; the merge verb is no
+      faster than the loop). Hiding later in the drag would only move the stall.
     - Tilt, width and depth read between the handles as the network does (`section_move`); a measured lock's tip opens by
       tip_profile's rule (`Affines.tip_open`).
     - Against the release: a tip moved 3 cm lies within 0.02 cm; a section's size within 0.1 cm; bending or moving the
-      whole lock up to 1.6 cm off at the middle's centre (the strands are dealt again there); a root moved 1 cm 0.5-1.2 cm
-      at the root; a gathered tip opened x2 shows 0.8 of the 1.7 cm it gets (Clump lets go at the release).
+      whole lock up to 1.6 cm off at the middle's centre (the strands are dealt again there); KNOWN LIMIT, accepted as a preview: a root
+      moved 1 cm is 0.5-1.2 cm off at the root (the skin is split again there); a gathered tip opened x2 shows 0.8 of the 1.7 cm it gets (Clump lets go at the release).
     - Live hair on: no carried hair, the real one is regrown live. Check: hython
       `tests/houdini/grooming/accept_drag_hair.py <suite> <scene> <out>`; draw and look: `drag_hair_gui.py` (GUI).
   - Left (measured, not built): Goat pays ~0.33 s per update whatever it decides (`parts` 0.18 s of which `masks`
