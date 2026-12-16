@@ -425,6 +425,7 @@ def test_a_disabled_icon_button_looks_disabled(app, prefs) -> None:
     from tools.fx.grooming import ui_look as K
 
     adapter, ui, c, ids = _panel(app)
+    ui.set_shelf_shown(True)
     c.select(ctl.SEL_LOCKS, (1,))
     for _ in range(4):
         app.processEvents()

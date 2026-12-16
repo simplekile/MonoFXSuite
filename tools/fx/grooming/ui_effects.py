@@ -196,6 +196,7 @@ def _head_state(ui, head: dict) -> None:
     if solo_bar is not None:
         solo_bar.setVisible(bool(head.get("solo")))
         solo_bar.setToolTip(head.get("solo_note") or "Every effect that is on runs again")
+        ui._tree_head.fit()        # with the shelf hidden the line holds Solo off alone
     set_counts(ui, effects=head.get("count", len(getattr(ui, "_fx_order", []))))
     from tools.fx.grooming import ui_shelf
     ui_shelf.set_target(ui)
@@ -1459,7 +1460,7 @@ def effect_rows(ui, props: dict, lay) -> list:
             lay.addWidget(line)
             made.append((row, why, value))
 
-    part(own_caption(name), own, "None of its own. Add one from the shelf over the tree, or the + of its row.")
+    part(own_caption(name), own, "None of its own. Add one with the + of its row, or a right click on its Guide cell.")
     if above:
         part("From the rows above", above, "")
     ui._fx_named = named

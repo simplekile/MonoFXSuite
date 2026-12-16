@@ -137,6 +137,10 @@ def _fill_tools(ui, m: QMenu) -> None:
         c = cells.get(tool, {})
         _act(m, label, key, fn=lambda _c=False, t=tool: ui._fire("set_tool", t), checkable=True,
              checked=bool(c.get("on")), enabled=not c.get("dim"), tip=c.get("tip", ""))
+    from tools.fx.grooming import ui_shells as SHL
+    m.addSeparator()     # SHELLS is hidden until a node has one: the first is made from here
+    _act(m, "Add cap", fn=lambda: ui._fire("shell_add_cap"), tip=SHL.ADD_CAP_TIP)
+    _act(m, "Add sheet", fn=lambda: ui._fire("shell_add_sheet"), tip=SHL.ADD_SHEET_TIP)
 
 
 def _fill_display(ui, m: QMenu) -> None:
@@ -171,9 +175,15 @@ def _fill_display(ui, m: QMenu) -> None:
         _act(src, label, fn=lambda _c=False, k=key: ui._fire("set_overlay", "source", k), checkable=True,
              checked=o["source"] == key, tip=SOURCE_TIPS[key] + (" (view only)" if key != "off" else ""))
     _fill_scalp_grid(ui, m)
+    m.addSeparator()     # parts of the panel, kept for this user
+    _act(m, "Shells", fn=lambda on: ui.set_shells_shown(on), checkable=True, checked=ui._shells_on, tip=SHELLS_TIP)
+    _act(m, "Effect shelf", fn=lambda on: ui.set_shelf_shown(on), checkable=True, checked=ui._shelf_on, tip=SHELF_TIP)
     _ = U
 
 
+SHELLS_TIP = "The SHELLS section over the LOCKS tree. Off, it still shows while the node has shells"
+SHELF_TIP = ("Buttons over the LOCKS tree that add to the picked cell: density and masks, or effects. Off: the + of a row, a"
+             " right click on its Skin or Guide cell, or the Effects menu")
 GRID_TIP = ("The scalp's grid for painting and regions; each level x4 polygons. Masks and regions are carried to the "
             "new grid; Update regions splits on it")
 
@@ -219,10 +229,16 @@ def _fill_effects(ui, m: QMenu) -> None:
     from tools.fx.grooming.effects_panel import ADD_LABELS
     sub = m.addMenu("Add effect")
     for kind, word in ADD_LABELS.items():
-        _act(sub, word, fn=lambda k=kind: ui._fire("effects_add", k))
+        _act(sub, word, fn=lambda _c=False, k=kind: ui._fire("effects_add", k))   # Qt hands `checked` over first
     m.addSeparator()
     _act(m, "New density layer", fn=lambda: ui._fire("add_density_layer"))
-    _act(m, "New mask layer", fn=lambda: ui._fire("add_mask_layer"))
+    from tools.fx.grooming import ui_shelf as SF
+    if ui._layer_tools["paint"].isEnabled():       # a density layer (or one of its masks) is picked: on that one
+        _act(m, "New paint mask", fn=lambda: ui._fire("add_mask_layer", "paint"))
+        _act(m, "New fill mask", fn=lambda: ui._fire("add_mask_layer", "fill"))
+    else:
+        U, item = _ui(), ui._rows.get(getattr(ui, "_stack_owner", None))
+        SF.mask_actions(ui, m, "New", item.data(U.COL_NAME, U.ROLE_ROW) if item is not None else None)
 
 
 def _fill_help(ui, m: QMenu) -> None:

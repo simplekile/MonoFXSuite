@@ -18,6 +18,8 @@ ALL, FRINGE, BACK = ("defaults", ""), ("group", "fringe"), ("group", "back")
 @pytest.fixture
 def panel(app, prefs):  # noqa: F811
     adapter, ui, c = _panel(app)
+    ui.set_shelf_shown(True)          # off by default (test_grooming_hide_shelf.py)
+    app.processEvents()
     yield adapter, ui, c
     ui.close()
 

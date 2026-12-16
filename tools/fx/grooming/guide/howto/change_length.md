@@ -2,9 +2,9 @@
 
 *Makes the hair of a lock, a group or every lock longer or shorter.*
 
-Needs: the Guide cell of the lock, the group or All locks clicked in the LOCKS tree.
+Needs: the LOCKS tree showing the lock, the group or All locks to change.
 
-1. Click `Length`, over the tree. The effect is added to that row.
+1. Right click the row's Guide cell > `Length`. The effect is added to that row.
 2. Properties: `Value`. In `Mode` Multiply, 1 = as modelled, 1.2 = 20 % longer. The other modes set, add or take away
    centimetres.
 

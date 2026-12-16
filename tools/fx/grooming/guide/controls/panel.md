@@ -1,6 +1,6 @@
 # Panel: what is always there
 
-The bars, the SHELLS section and the buttons of the LOCKS tree.
+The bars, the SHELLS section and the LOCKS tree's own controls.
 
 On this page: [Page bar](#page-bar) · [Node line](#node-line) · [Top bar](#top-bar) · [SHELLS](#shells) · [LOCKS tree](#locks-tree) · [Bottom bar](#bottom-bar) · [After Detect locks](#after-detect-locks) · [While isolated](#while-isolated) · [Bones strip](#bones-strip) · [Node settings](#node-settings)
 
@@ -41,9 +41,6 @@ On this page: [Page bar](#page-bar) · [Node line](#node-line) · [Top bar](#top
 
 | Control | What it does |
 |---|---|
-| **Density** (button) | New density layer on the row picked: its own roots per cm² |
-| **Paint mask** (button, greyed until it can act) | New paint mask on the selected density layer: where it applies |
-| **Fill mask** (button, greyed until it can act) | New fill mask on the selected density layer: one value over all the skin |
 | **Filter: name, or new, check, hidden, edited, drawn, own, excluded** (field) | Shows the locks whose name holds the text. Words: new, check (match to check), hidden, edited (shape edited), drawn, own (own settings), excluded, flipped |
 | **Collapse all** (icon, no words on screen) | The groups and every open stack |
 

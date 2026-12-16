@@ -105,8 +105,7 @@ class CellsMixin:
                                " kind added here replaces it on these locks"})
         elif not out:
             out.append({"kind": "note", "id": "none", "name": NO_EFFECT, "owner": owner, "go": None, "masks": [],
-                        "tip": "Add one from the shelf above, with the + of this row, or a right click on its Guide"
-                               " cell"})
+                        "tip": "Add one with the + of this row, or a right click on its Guide cell"})
         return out
 
     def attach_cells(self, data: model.GroomData, rows: list[dict]) -> list[dict]:

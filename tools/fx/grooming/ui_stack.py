@@ -797,7 +797,7 @@ def build_on_line(ui) -> QWidget:
     off.setToolTip("Every effect that is on runs again")
     off.setFixedHeight(max(24, z.px(24)))
     off.clicked.connect(lambda: ui._fire("effects_solo_off"))
-    h.addWidget(off)
+    h.addWidget(off, 0, Qt.AlignmentFlag.AlignRight)     # alone at the right end while the shelf is hidden
     off.setVisible(False)
     label = _on_label(ui)
     h.addWidget(label, stretch=1)

@@ -337,8 +337,9 @@ class _Strip(QWidget):
 
 
 def build_shells(ui) -> QWidget:
-    """The SHELLS section (above LOCKS): head, rows, the picked cap's properties. Hidden while the node has no shell
-    and no Cap tool is on? No: always there, so "+ Cap" is found; with no shell a one-line hint stands in the rows."""
+    """The SHELLS section (above LOCKS): head, rows, the picked cap's properties; with no shell a one-line hint stands in
+    the rows. Off by default (Display > Shells, the user 2026-12-16), yet there while the node has a shell
+    (`ui._fit_tree_top`); Tools > Add cap / Add sheet make the first one."""
     U = _ui()
     z = ui.z
     box = QWidget()
@@ -389,7 +390,7 @@ def build_shells(ui) -> QWidget:
     lay.addSpacing(z.px(6))
     lay.addWidget(U._line())   # the shells end here; LOCKS starts under the line
     ui._shell_rows, ui._shell_hint, ui._shell_props, ui._shell_add = rows, hint, props, (cap, sheet)
-    ui._shell_strip = strip
+    ui._shell_strip, ui._shells_box = strip, box
     return box
 
 
@@ -408,6 +409,8 @@ def show_shells(ui, rows: list[dict], props: list[tuple[str, str]] | None = None
     ui._shell_last_props = props
     ui._shell_props.set_rows([] if narrow else [list(r) for r in (props or [])])
     ui._shell_rows.props_tip = "\n".join(f"{k}: {v}" for k, v in (props or []))
+    if ui._shells_box.isHidden() != (not (ui._shells_on or rows)):     # the first shell came, the last one went
+        ui._fit_tree_top()
 
 
 def relayout(ui) -> None:

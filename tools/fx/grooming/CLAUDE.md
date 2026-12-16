@@ -4119,5 +4119,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     only on a lock that sets one, so any other keeps its bytes. `strand_root` -1 (`config.STRAND_ROOT_NODE`, never
     stored) = the node's parm, which the data cannot read: the panel puts the parm's value in (`node_strand_mm`, read on
     each poll). Check: `accept_strand_width.py` (viewport, Quick shade, publish, shot cache).
+  - SHELLS and the shelf are off by default (the user, 2026-12-16): Display > Shells / Effect shelf, prefs `show_shells` /
+    `show_effect_shelf`, one place decides (`ui._fit_tree_top`, which lays each level out again: hidden widgets kept the
+    old height). SHELLS still shows while the node has shells. So everything the shelf adds must be reachable without
+    it: masks by `ui_shelf.mask_actions` from the row's own layers (opening a cell's menu picks the row, so a rule on the
+    layer picked greyed them always). Texts name the + and the right click, never the shelf. GUI scripts that use the
+    shelf's buttons turn it on first (`ui.set_shelf_shown(True)`, it writes the prefs).
   - View: `ui_shelf.py` (the buttons, the +'s menu, cell menus), `ui_stack.plan_effect_drop` (what a drop does, its tag).
     Not built: pinning kinds on the shelf, saved effects.

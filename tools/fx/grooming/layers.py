@@ -295,12 +295,13 @@ class LayersMixin:
                               " layer is painted or filled: add a paint layer")
         return lid
 
-    def add_mask_layer(self, kind: str = "paint") -> int | None:
+    def add_mask_layer(self, kind: str = "paint", parent_id: int | None = None) -> int | None:
+        """A paint or fill layer in the mask of density layer `parent_id` (None: the layer picked)."""
         add = self._call("mask_add")
         if add is None or self.node is None:
             return None
         data = self.data()
-        layer = self._selected_layer(data)
+        layer = data.mask(parent_id) if parent_id is not None else self._selected_layer(data)
         parent = None
         if layer is not None and layer.kind in config.MASK_PARENT_KINDS:
             parent = layer
