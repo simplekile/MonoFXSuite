@@ -3303,10 +3303,17 @@ user's look in the GUI.
   fields and presets of Houdini's ramp, hou.Ramp's curve (not Houdini's widget embedded: one ramp a node against one a lock).
   Thickness in #179 first, then the effects' ramps in a stacked PR. #179 at 3a875511 has it (157's report: 930 ramps within
   9e-5 of a real ramp, coincident points up to 4.4e-4, pytest 3475; no gallery, value ladder or keyframes). The three preset
-  buttons over the ramp go, presets only in the gear menu as Houdini's ("Bỏ ba nút"). ✅ Done in 0f81be6d. Trạng thái: ◐ 157 the effects' ramps; ○ #179 not seen in Houdini, waits for the user's yes.
+  buttons over the ramp go, presets only in the gear menu as Houdini's ("Bỏ ba nút"). ✅ Done in 0f81be6d. Trạng thái: ◐ 157 the effects' ramps; ◐ #179 seen in Houdini
+  2026-12-16 ("Cho mở test", t237, 0f81be6d): the ramp draws, presets and a point drag work on the widget, but nothing reaches the hair:
+  `set_strand_ramp` / `reset_strand_ramp` are never wired in controller.py's `ui.on` list (the tests call the controller directly).
+  Sent to 157. Node side headless: five ramps x 4, widths as drawn (Thick middle 0.05 / 0.098 / 0.01 mm), 173,233 strands, none moved,
+  no errors. The test Houdini then crashed: the lead's script read prims from a timer during a cook, not the tool. Left: the
+  GUI run again on the fixed build (undo, reset, inheritance, pictures), on a new yes.
 - 2026-12-16, a pick stalls. The user: "khi chọn 1 lọn load bị hơi khựng, là do load UI à". Read in their window: `hair_packed` 515 ms at its last cook (the
   see-through look remakes the whole head's display), mouse handlers ~40 ms, the panel's part not measured. The user: "Sửa sau ramp": measure,
   then only the locks entering and leaving the focus. ✅ 159 measured ("cho 1 ss đo luôn"; headless, 52ae928d, note
   159_pick_stall.md): a pick costs the panel 130-145 ms and the node 6-35; 85 of it is the Side row reading 2,992 guide points one by one
   (`grooming_rig.py:125`; read in bulk 1.1 ms, same results); clearing a pick 350-435 ms, the whole head merged again. The 515 ms was not
-  reproduced; upload and draw not measured. Trạng thái: ○ 157 fixes after the ramp PRs.
+  reproduced. ✅ In the GUI too (the user to 159: "chạy thử gui", 0cf7bc7f), click to still picture, medians: none -> lock 706 ms, A -> B 388,
+  clearing 854, in the viewport 977 / 427; with the Side row fixed still 330-550: 220-490 ms pass after Python is done, not yet split.
+  Trạng thái: ○ split that part first, then 157 fixes after the ramp PRs.
