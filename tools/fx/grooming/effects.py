@@ -481,7 +481,7 @@ def default_params(kind: str, base: bool = False, legacy: dict | None = None) ->
         return {}
     if kind == "clump":
         return {"levels": [{"size": float(lg["clump_size"]), "tightness": 0.5, "profile": None}],
-                "blend": 1.0, "stray_amount": 1.0, "stray_rate": 0.0,
+                "blend": config.CLUMP_BLEND_NEW, "stray_amount": 1.0, "stray_rate": 0.0,
                 "preserve_length": True, "crossover": 0.0}
     if kind == "length":
         return {"mode": "multiply", "method": "cut", "value": 1.0,

@@ -34,7 +34,7 @@ Also the + on the row.
 |---|---|
 | **On** (button) | Click to turn it off |
 | **Move or copy to...** (button) | Put this effect on another row: All locks, a group or a lock. A drag onto the row does the same (Ctrl: a copy) |
-| **Blend** (field) | Hair Clump › Blend: 0 no clumping, 1 fully gathered |
+| **Blend** (field) | Hair Clump › Blend: 0 no clumping, 1 fully gathered. A new Clump starts at 0.2 |
 | **1** (button) | 1 clump level |
 | **2** (button) | 2 clump levels |
 | **3** (button) | 3 clump levels |

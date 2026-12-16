@@ -306,3 +306,25 @@ def test_a_copied_paint_layer_holds_its_sources_paint_until_it_has_its_own():
     assert md.a[paint.id].tolist() == [0, 1, 1, 0] and md.a[second.id].tolist() == [0, 1, 1, 0]
     gm.fill_copies(md, d.masks)
     assert md.a[first.id].tolist() == [0, 0, 0, 0]       # cleared: not filled again
+
+
+def test_a_new_clump_starts_light_and_one_that_replaces_takes_the_numbers_above():
+    """The user's pick, 2026-12-16: 0.2, the Clump every groom had."""
+    d = _data()
+    top, = d.put_effect("clump", ALL)
+    assert top.params["blend"] == 0.2
+    top.params["blend"] = 0.7
+    grp, = d.put_effect("clump", ("group", "bang"))
+    assert grp.params["blend"] == 0.7 and not grp.on_top
+    again, = d.put_effect("clump", ALL)                          # a second on the row, on top: a new one
+    assert again.on_top and again.params["blend"] == 0.2
+    moved, = d.copy_effect(top.id, ("group", "back"))
+    assert moved.params["blend"] == 0.7
+
+
+def test_a_stored_clump_without_a_blend_still_reads_one():
+    d = _data()
+    e, = d.put_effect("clump", ALL)
+    raw = json.loads(d.to_json())
+    del next(x for x in raw["effects"] if x["id"] == e.id)["params"]["blend"]
+    assert model.GroomData.from_json(json.dumps(raw)).effect(e.id).params["blend"] == 1.0

@@ -534,7 +534,8 @@ class EffectsMixin:
                                " off, every strand is moved toward the clump and their tips meet."
                                " Always off on a lock whose tip you opened (Edit points, last handle)"})
             out.insert(0, self._slider("blend", "Blend", p["blend"], (0.0, 1.0), "",
-                                       "Hair Clump › Blend: 0 no clumping, 1 fully gathered"))
+                                       "Hair Clump › Blend: 0 no clumping, 1 fully gathered."
+                                       f" A new Clump starts at {_fmt(config.CLUMP_BLEND_NEW)}"))
         elif e.kind == "curl":
             out.append(self._slider("radius_cm", "Radius", p["radius_cm"], (0.0, 3.0), "cm", "Radius of the helix"))
             out.append(self._slider("turns_per_cm", "Turns", p["turns_per_cm"], (0.0, 1.0), "/cm",
