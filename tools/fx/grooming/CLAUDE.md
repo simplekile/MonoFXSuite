@@ -4154,11 +4154,16 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     it owns (Helen: 110,195 said, 173,233 grown). Kept per split and groups, since the node reads the spines (0.7 s an
     edit otherwise). Check: `accept_lock_counts.py`. Left: `_held_factors` (the cook's cap of 100,000 a lock) still counts
     by prims.
-  - Strand width per lock (`strand_root` / `strand_tip`, mm, 2026-12-16): the loop's last wrangle `strand_width` runs
-    root to tip along hairgen's own taper (the width / Strand width it wrote: full over the first third, 0 at the tip),
-    only on a lock that sets one, so any other keeps its bytes. `strand_root` -1 (`config.STRAND_ROOT_NODE`, never
-    stored) = the node's parm, which the data cannot read: the panel puts the parm's value in (`node_strand_mm`, read on
-    each poll). Check: `accept_strand_width.py` (viewport, Quick shade, publish, shot cache).
+  - Strand width (schema 21, 2026-12-16; it replaced Strand root / Strand tip, which could not make a strand thickest in its
+    middle): `strand_thickness` (mm) x `strand_ramp` (root 0 to tip 1), each inherited All locks > group > lock by
+    itself, the ramp whole (`GroomData.resolve_strand_ramp`, never in `resolve` / `numeric`). Pure part `strand_width.py`,
+    controller `strand.py`, row `ui_strand.py`. The loop's last wrangle `strand_width` runs only on a lock that sets one, so
+    any other keeps its bytes. No ramp = hairgen's own taper read back (width / Strand width); a ramp is read at the
+    point's NUMBER / (count - 1), as hairgen tapers (by arc length it was off by up to 0.09). -1 (`config.STRAND_NODE`,
+    never stored) = the node's parm, which the data cannot read: the panel puts the parm's value in (`node_strand_mm`, read
+    on each poll). The spine carries `strand_ramp` / `strand_ramp_n`, in a lock's key only when it has a ramp. Schema 20
+    files: `strand_width.migrate` (needs the node's width: `grooming_fx.legacy_of`'s `strand_mm`). Check:
+    `accept_strand_width.py` (viewport, Quick shade, publish, shot cache, the old build's widths and edit time).
   - SHELLS and the shelf are off by default (the user, 2026-12-16): Display > Shells / Effect shelf, prefs `show_shells` /
     `show_effect_shelf`, one place decides (`ui._fit_tree_top`, which lays each level out again: hidden widgets kept the
     old height). SHELLS still shows while the node has shells. So everything the shelf adds must be reachable without

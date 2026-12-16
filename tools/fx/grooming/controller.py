@@ -19,7 +19,7 @@ import contextlib
 import math
 from typing import Any, Callable
 
-from tools.fx.grooming import config, limits, logic, model, workspace
+from tools.fx.grooming import config, limits, logic, model, strand_width, workspace
 from tools.fx.grooming import numfield
 from tools.fx.grooming.bones import BonesMixin
 from tools.fx.grooming.layers import SEL_LAYER, LayersMixin
@@ -33,6 +33,7 @@ from tools.fx.grooming.shade import ShadeMixin
 from tools.fx.grooming.shells_panel import ShellsMixin
 from tools.fx.grooming.motion import MOTION_CHOICES, MOTION_KEY, MotionMixin
 from tools.fx.grooming.side import SIDE_CHOICES, SIDE_KEY, SideMixin
+from tools.fx.grooming.strand import StrandMixin
 from tools.fx.grooming.node_pick import NodePickMixin
 from tools.fx.grooming.shot_page import ShotPageMixin
 
@@ -42,8 +43,7 @@ SELECTION_POLL_MS = 400
 # Slider range of each setting (the value itself is not clamped: a typed value outside stays)
 SETTING_RANGES: dict[str, tuple[float, float]] = {
     "density": (0.0, 400.0),
-    "strand_root": (0.0, 0.5),
-    "strand_tip": (0.0, 0.5),
+    "strand_thickness": (0.0, 0.5),
     "width_mult": (0.0, 3.0),
     "depth_mult": (0.0, 3.0),
     "twist_add": (-6.2832, 6.2832),
@@ -59,8 +59,7 @@ SETTING_RANGES: dict[str, tuple[float, float]] = {
 # the lock's measured cross-section is "Lock width" / "Lock depth" (W2B), never plain Width / Thickness.
 SETTING_LABELS: dict[str, str] = {
     "density": "Density",
-    "strand_root": "Strand root",
-    "strand_tip": "Strand tip",
+    "strand_thickness": "Thickness",
     "width_mult": "Lock width ×",
     "depth_mult": "Lock depth ×",
     "twist_add": "Twist +",
@@ -100,7 +99,7 @@ def setting_text(key: str, value: float) -> str:
     """A setting's stored value as the panel says it: a menu's word (Compete / Overlap), else the number."""
     if key in SETTING_CHOICES:
         return SETTING_CHOICES[key][choice_index(key, value)][1]
-    if key == "strand_root" and value < 0:
+    if key == "strand_thickness" and value < 0:
         return "the node's"
     return numfield.text(float(value) * SETTING_SCALE.get(key, 1.0)) + ("°" if key == "twist_add" else "")
 
@@ -111,24 +110,22 @@ ADVANCED_SETTINGS: tuple[str, ...] = ()     # v14 (2026-12-10): the Advanced tab
 # v14 (the user's pick of v11 "A", drawn as v14, 2026-12-10): the Settings tab in sections, in this order. Shape rows
 # first, then More (folded: settings most grooms never change), then OVERLAP (Preset + Strength / Edge / Stack)
 SETTING_SECTIONS: dict[str, tuple[str, ...]] = {
-    "shape": ("density", "strand_root", "strand_tip", "width_mult", "depth_mult", "twist_add"),
+    "shape": ("density", "strand_thickness", "width_mult", "depth_mult", "twist_add"),
     "more": ("root_skin", "join_limit", "depth_min", "root_spread_cm"),
     "overlap": ("overlap_strength", "overlap_edge", "overlap_stack"),
 }
 SECTION_CAPTIONS: dict[str, str] = {"overlap": "where this lock meets its neighbours", "look": "the lock's own cross-section and tilt",
                                      "shot": "how the lock moves with the animation"}
 OWN_ONLY_SETTINGS: tuple[str, ...] = ()
-SETTING_UNITS: dict[str, str] = {"density": "/cm²", "strand_root": "mm", "strand_tip": "mm", "twist_add": "°", "root_skin": "cm", "root_spread_cm": "cm"}
+SETTING_UNITS: dict[str, str] = {"density": "/cm²", "strand_thickness": "mm", "twist_add": "°", "root_skin": "cm", "root_spread_cm": "cm"}
 # Stored value x scale = the value the panel shows (twist is stored in radians, shown in degrees like the
 # measured twist)
 SETTING_SCALE: dict[str, float] = {"twist_add": 180.0 / math.pi}
 SETTING_TIPS: dict[str, str] = {
     "density": "Strands per cm² of skin (Hair Generate › Density); where locks overlap, their densities add "
                "unless the overlap row (Strength / Edge / Stack) shares it",
-    "strand_root": "How thick each strand is at its root, in mm (Hair Generate › Thickness). Set nowhere: the node's "
-                   "Strand width. Drawn in the viewport, published and cached in shots",
-    "strand_tip": "How thick each strand is at its tip, in mm. 0: it ends in a point. In between, the strand thins as "
-                  "Hair Generate thins it: slowly at first, most of it near the tip",
+    "strand_thickness": "How thick each strand is, in mm (Hair Generate › Thickness), times the Thickness ramp under it. "
+                        "Set nowhere: the node's Strand width. Drawn in the viewport, published and cached in shots",
     "width_mult": "Multiplies the lock's measured width (its hair mesh piece). Not the strand thickness",
     "depth_mult": "Multiplies the lock's measured depth (across the ribbon, square to its width). Not Hair Generate's strand "
                   "Thickness",
@@ -175,7 +172,7 @@ SPLIT_ONLY_KEYS = ("root_spread_cm", "overlap_strength", "overlap_edge", "overla
 
 # The defaults level is the tree's root group: every group sits inside it
 ALL_LOCKS = "All locks"
-NODE_STRAND_NAME = "the node's Strand width"      # where a Strand root no level sets comes from
+NODE_STRAND_NAME = "the node's Strand width"      # where a Thickness no level sets comes from
 STRAND_MM_DEFAULT = 0.1                           # that parm's default, for an adapter that cannot read it
 SOURCE_NAMES: dict[str, str] = {"defaults": ALL_LOCKS, "builtin": "tool default", "mixed": "mixed"}
 
@@ -257,7 +254,7 @@ def _names(names: list[str], most: int = 3) -> str:
 
 
 class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMixin,
-                      MotionMixin, SideMixin, NodePickMixin, ShotPageMixin):
+                      MotionMixin, SideMixin, StrandMixin, NodePickMixin, ShotPageMixin):
     """The panel's actions on one node. *view* gets what to show (see the module docstring)."""
 
     def __init__(self, adapter: Any, view: Any, node: Any = None) -> None:
@@ -679,7 +676,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         return "", []
 
     def node_strand_mm(self) -> float:
-        """The node's Strand width in mm: what Strand root shows while no level sets it."""
+        """The node's Strand width in mm: what Thickness shows while no level sets it."""
         read = getattr(self.adapter, "strand_width_mm", None)
         try:
             return float(read(self.node)) if read is not None and self.node is not None else STRAND_MM_DEFAULT
@@ -687,9 +684,9 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             return STRAND_MM_DEFAULT
 
     def _value_and_source(self, data: model.GroomData, key: str) -> tuple[float, str, bool]:
-        """`_stored_value`, with the node's Strand width in the place of a Strand root no level sets."""
+        """`_stored_value`, with the node's Strand width in the place of a Thickness no level sets."""
         value, source, mixed = self._stored_value(data, key)
-        if key == "strand_root" and value < 0:
+        if key == "strand_thickness" and value < 0:
             value = self.node_strand_mm()
         return value, source, mixed
 
@@ -742,7 +739,8 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
                         "targets": [], "orphan_ids": [o.id for o in picked]}
             o = picked[0]
             kept = ", ".join(f"{SETTING_LABELS[k]} {setting_text(k, v)}" for k, v in model.numeric(o.overrides).items()
-                             if k in SETTING_LABELS) + (", Section" if model.SECTION_SETTING in o.overrides else "")
+                             if k in SETTING_LABELS) + (", Section" if model.SECTION_SETTING in o.overrides else "") + (
+                                 f", {strand_width.RAMP_LABEL}" if model.STRAND_RAMP_SETTING in o.overrides else "")
             kept = kept.lstrip(", ") or "none"
             return {"kind": kind, "title": o.name or f"lock {o.id}",
                     "subtitle": f"Missing lock from {o.group or 'no group'}: no longer in the hair mesh",
@@ -763,7 +761,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
                 "section": section, "mark": mark, "set_on": (n_set, len(levels)) if mark == "some" else None,
                 "key": key, "label": SETTING_LABELS[key], "unit": SETTING_UNITS.get(key, ""),
                 "value": value, "source": source, "source_name": (
-                    NODE_STRAND_NAME if key == "strand_root" and source == "builtin" else self._source_name(data, source)),
+                    NODE_STRAND_NAME if key == "strand_thickness" and source == "builtin" else self._source_name(data, source)),
                 "below": self._below(data, key), "mixed": mixed, "range": SETTING_RANGES[key],
                 "resettable": any(key in lv for lv in levels), "scale": SETTING_SCALE.get(key, 1.0),
                 "tip": SETTING_TIPS.get(key, ""), "choices": SETTING_CHOICES.get(key), "limit": limits.setting_limit(key),
@@ -808,9 +806,10 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         measured, attribs = self._with_geometry(self._measured(kind, infos),
                                                 None if kind == SEL_DEFAULTS else self.lock_ids_of(data, self.selection))
         outside = self._outside_oval_row(data, ids[0]) if kind == SEL_LOCKS and len(ids) == 1 else []
+        ramp = self.strand_ramp_spec(data)
         props = self.spine_props(data, {"kind": kind, "title": title, "subtitle": subtitle, "details": details,
                                         "own": own, "state": state, "settings": settings, "advanced": advanced,
-                                        "legend": self._legend(kind, settings),
+                                        "strand_ramp": ramp, "legend": self._legend(kind, [*settings, ramp]),
                                         "measured": measured + outside, "attribs": attribs})
         # v0.3: the Section row, Effects on this lock; t166 (schema 13): the Viewport color row
         props = self.shade_props(data, self.effects_lock_props(data, props))
@@ -1221,13 +1220,15 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
     def reset_settings(self) -> bool:
         """W1 (note 25): a row menu's Reset settings: every override of every picked row goes (the values come from
         the level below again), one undo step."""
+        names = (*SETTING_LABELS, model.STRAND_RAMP_SETTING)
+
         def change(data: model.GroomData):
             _own, levels = self._own_level(data)
-            hit = [lv for lv in levels if any(k in lv for k in SETTING_LABELS)]
+            hit = [lv for lv in levels if any(k in lv for k in names)]
             if not hit:
                 return False
             for lv in hit:
-                for k in [k for k in lv if k in SETTING_LABELS]:
+                for k in [k for k in lv if k in names]:
                     del lv[k]
 
         target = self._label_target()
@@ -1411,6 +1412,11 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
                     and lk.overrides[model.SECTION_SETTING] != orphan.overrides[model.SECTION_SETTING]:
                 replaced.append("Section")
             kept = [said(k, own[k]) for k in sorted(own) if k not in theirs]
+            mine, its = (o.overrides.get(model.STRAND_RAMP_SETTING) for o in (lk, orphan))
+            if mine is not None and its is None:
+                kept.append(strand_width.RAMP_LABEL)
+            elif mine is not None and not strand_width.same(mine, its):
+                replaced.append(strand_width.RAMP_LABEL)
             old_name = lk.name or f"lock {lk.id}"
             # its settings and the density layers it owned (v0.2a: a layer owned by a lock follows it)
             layers = data.reassign_orphan(orphan_id, lock_id, keep_name=keep) or []
@@ -2271,6 +2277,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             if not ids:
                 return False
             before = {i: data.resolve(i) for i in ids}
+            ramps = {i: data.resolve_strand_ramp(i) for i in ids}
             changed_group = any(data.lock(i).group != gid for i in ids)
             back = [i for i in ids if data.lock(i).group == config.DELETED_GROUP and gid != config.DELETED_GROUP]
             if not changed_group and plan.get("before") is None and plan.get("menu"):
@@ -2295,6 +2302,8 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
                         was = setting_text(key, next(iter(olds))) if len(olds) == 1 else "mixed"
                         now = setting_text(key, next(iter(new))) if len(new) == 1 else "mixed"
                         diffs.append(f"{SETTING_LABELS[key]} {was} → {now}")
+                if any(not strand_width.same(ramps[i], data.resolve_strand_ramp(i)) for i in ids):
+                    diffs.append(strand_width.RAMP_LABEL)
                 text += ("; from the new group: " + ", ".join(diffs)) if diffs else "; settings unchanged"
                 if back:
                     text += f"; {self._count(SEL_LOCKS, back)} back in the hair"

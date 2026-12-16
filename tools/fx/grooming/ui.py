@@ -120,6 +120,7 @@ from tools.fx.grooming import ui_shade as SH
 from tools.fx.grooming import ui_shells as SHL
 from tools.fx.grooming import ui_nodepick as NP
 from tools.fx.grooming import ui_shot as SHT
+from tools.fx.grooming import ui_strand as STR
 from tools.fx.grooming import spine as S
 from tools.fx.grooming import theme_tokens as TT
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
@@ -1733,7 +1734,7 @@ IN_PLACE_KEYS = ("settings", "advanced")
 # same fact names, measured cells, effect rows: `GroomingUI._in_place_shape`): the head, the checkboxes line, the
 # Measured and Effects tabs
 IN_PLACE_PARTS = ("title", "subtitle", "details", "state", "measured", "attribs", "effects_here",
-                  "effects_name", "effects_words", "effects_none_at_all")
+                  "effects_name", "effects_words", "effects_none_at_all", "strand_ramp")
 
 
 def label_width(z: Sz, compact: bool) -> int:
@@ -4032,6 +4033,10 @@ class GroomingUI(QWidget):
                                                             lambda k: self._fire("set_overlap_preset", k), compact)
                         pl.addWidget(self._overlap_row)
                 pl.addWidget(setting_row(s))
+                if s["key"] == "strand_thickness" and props.get("strand_ramp"):    # its ramp along the strand, under it
+                    self._props_parts["strand_ramp"] = STR.StrandRampRow(self, props["strand_ramp"], compact,
+                                                                         bool(getattr(self, "_tight", False)))
+                    pl.addWidget(self._props_parts["strand_ramp"])
             if props.get("section_row"):
                 pl.addWidget(self._section_head("Shape", SECTION_CAPTIONS["look"], lw))
             E.lock_extras(self, props, lay=pl, parts=("section",))   # Section shape, Tilt
@@ -4150,6 +4155,8 @@ class GroomingUI(QWidget):
             return bool(v) and bool(p.get("measured"))
         if key == "effects_here":
             return E.effects_shape(p)
+        if key == "strand_ramp":
+            return bool(v)
         if key == "state":          # the checkboxes line: made again when it changes (`_parts_in_place`)
             return bool(v)
         return None                 # the title: one label
@@ -4162,6 +4169,7 @@ class GroomingUI(QWidget):
         kept = {"title": True, "subtitle": bool(props.get("subtitle")) and not props.get("details"),
                 "state": bool(props.get("state")),
                 "attribs": bool(props.get("attribs")) and bool(props.get("measured")),
+                "strand_ramp": bool(props.get("strand_ramp")),
                 "more": any(s.get("section") == "more" for s in settings)}
         sized = {"facts": "details", "measured": "measured", "effects": "effects_here"}
         if (any((parts.get(k) is not None) != on for k, on in kept.items())
@@ -4201,6 +4209,8 @@ class GroomingUI(QWidget):
             E.effect_flags(self, button, why, value, r)
         if props.get("effects_name") != old.get("effects_name") and not props.get("effects_empty"):
             E.name_effects(self, props.get("effects_name", ""))
+        if parts.get("strand_ramp") is not None:
+            parts["strand_ramp"].update_from(props["strand_ramp"])
         if parts.get("more") is not None:
             put(parts["more"], self._more_words([s for s in props["settings"] if s.get("section") == "more"]))
         self._props_tabs.set_count("settings", self._settings_count(props))
@@ -4226,6 +4236,8 @@ class GroomingUI(QWidget):
     def _settings_count(props: dict) -> str:
         """The Settings tab's count: the settings set on this level ("2 set")."""
         n_own = sum(1 for s in props.get("settings") or [] if s.get("resettable") and not s.get("mixed"))
+        ramp = props.get("strand_ramp") or {}
+        n_own += bool(ramp.get("own") and not ramp.get("mixed"))
         return f"{n_own} set" if n_own and props.get("own", "") else ""
 
     def _overview(self, props: dict) -> None:

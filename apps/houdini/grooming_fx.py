@@ -42,6 +42,10 @@ def legacy_of(node) -> dict:
             p = None
         if p is not None:
             out[k] = float(p.eval())
+    try:            # schema 20's Strand root set nowhere was the node's Strand width
+        out["strand_mm"] = float(node.parm("strand_width").eval()) * float(node.parm("unit_cm").eval()) * 10.0
+    except Exception:
+        pass
     return out
 
 
