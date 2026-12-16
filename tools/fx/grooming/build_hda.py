@@ -55,6 +55,7 @@ if SUITE not in sys.path:
 
 from tools.fx.grooming import config  # noqa: E402
 from tools.fx.grooming import effects_net  # noqa: E402
+from tools.fx.grooming import strand_width  # noqa: E402
 from tools.fx.grooming import usd_paths  # noqa: E402
 
 DEFAULT_OUT = os.path.join(SUITE, "otls", "mono_grooming.hdalc")
@@ -3654,19 +3655,29 @@ VEX_HAIR_OUT = """// contract attributes on the strands. Clumped per lock, so ha
 i@clump_id = i@lock_id * %d + i@clumpid;
 """ % config.CLUMP_ID_STRIDE
 
-VEX_STRAND_WIDTH = """// a lock's own Strand root / Strand tip, mm (input 1 the lock's spine; root under 0: the node's Strand
-// width). hairgen wrote that width thinned to 0 at the tip: its own taper, read back here as f, runs between the two
+VEX_STRAND_WIDTH = """// a lock's own Thickness (mm, under 0: the node's Strand width) and its ramp along the strand, root 0
+// to tip 1 (input 1 the lock's spine). hairgen wrote the node's width thinned to 0 at the tip; without a ramp that taper
+// stays, read back as the width over the node's
 float w = chf("../strand_width"), mm = 0.1 / max(chf("../unit_cm"), 1e-9);
-float a = prim(1, "strand_root", 0), b = prim(1, "strand_tip", 0);
-float f = 1;
-if (w > 0) f = clamp(f@width / w, 0, 1);
-else {
-    // the node's width is 0: no taper to read, so straight from root to tip
-    int vt = pointvertex(0, @ptnum);
-    f = 1.0 - float(vertexprimindex(0, vt)) / max(primvertexcount(0, vertexprim(0, vt)) - 1, 1);
+float t = prim(1, "strand_thickness", 0);
+float full = t < 0 ? w : t * mm;
+float R[] = prim(1, "strand_ramp", 0);
+if (len(R) < 4 && w > 0) {
+    if (t >= 0) f@width = full * clamp(f@width / w, 0, 1);
+} else {
+    if (len(R) < 4) R = {@TAPER@};    // the node's width is 0: no taper to read back, so its keys
+    int vt = pointvertex(0, @ptnum), n = len(R) / 2;
+    float u = float(vertexprimindex(0, vt)) / max(primvertexcount(0, vertexprim(0, vt)) - 1, 1);
+    float v = u <= R[0] ? R[1] : R[2 * n - 1];
+    if (u > R[0] && u <= R[2 * n - 2]) {
+        int lo = 0, hi = n - 1;    // the first pair at or past u (a curve is some hundred pairs)
+        while (hi - lo > 1) { int m = (lo + hi) / 2; if (u <= R[2 * m]) hi = m; else lo = m; }
+        float u0 = R[2 * lo], v0 = R[2 * lo + 1], du = R[2 * hi] - u0;
+        v = du > 0 ? lerp(v0, R[2 * hi + 1], (u - u0) / du) : R[2 * hi + 1];
+    }
+    f@width = full * v;
 }
-f@width = lerp(b * mm, a < 0 ? w : a * mm, f);
-"""
+""".replace("@TAPER@", strand_width.flat_taper())
 
 VEX_COLOR_POINTS = """// display colour by lock, group or whorl
 int pr = pointprims(0, @ptnum)[0];
@@ -5603,11 +5614,11 @@ def build_network(sub) -> None:
     # v0.3: the effects stack (S1's feedback loop over the lock's resolved stack; _effects_stack) in place of v0.2b's
     # clump -> strand_tilt -> length_frizz, which a migrated scene's effects run with the same numbers
     stack_out, tap_under, tap_top, inner = _effects_stack(sub, tags, clump_skin, begin, cut, feed)
-    # Strand root / Strand tip: last in the loop, so no effect reads or changes them; a lock without its own cooks nothing
+    # Thickness and its ramp: last in the loop, so no effect reads or changes them; a lock without its own cooks nothing
     strand_w = _wrangle(sub, "strand_width", VEX_STRAND_WIDTH, POINT, [stack_out, begin])
     strand_on = _node(sub, "switch", "strand_width_on", [stack_out, strand_w])
-    strand_on.parm("input").setExpression('if(prim("../foreach_begin", 0, "strand_root", 0) >= 0 || '
-                                          'prim("../foreach_begin", 0, "strand_tip", 0) > 0, 1, 0)')
+    strand_on.parm("input").setExpression('if(prim("../foreach_begin", 0, "strand_thickness", 0) >= 0 || '
+                                          'prim("../foreach_begin", 0, "strand_ramp_n", 0) > 0, 1, 0)')
     hair_out = _wrangle(sub, "hair_attribs", VEX_HAIR_OUT, PRIM, [strand_on])
     # what hairgen, fit_to_lock and hairclump needed only inside the loop: dropped before the cache, so the
     # cache (and the display, deform, publish after it) keep P, width, lock_id, name, group, clump_id, id.

@@ -73,7 +73,7 @@ How to:
 | Hair | |
 |---|---|
 | [howto/density.md](howto/density.md) | more or fewer strands; a bald gap |
-| [howto/strand_width.md](howto/strand_width.md) | thicker or thinner strands, at the root and at the tip |
+| [howto/strand_width.md](howto/strand_width.md) | thicker or thinner strands, and their thickness from root to tip |
 | [howto/density_layer.md](howto/density_layer.md) | more, less or no hair on a part of the scalp |
 | [howto/paint.md](howto/paint.md) | paint a mask, erase, fill, invert |
 | [howto/overlap.md](howto/overlap.md) | two locks on the same skin: Add, Blend, Split, Win |

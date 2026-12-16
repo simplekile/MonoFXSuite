@@ -13,8 +13,20 @@ On this page: [Properties](#properties) · [Properties › tabs](#properties--ta
 | **Exclude from hair** (checkbox) | No hair for this piece (an accessory, a floating strand); mesh and guide still show |
 | **Reset shape** (button) | Back to the measured spine (a drawn lock: the curve as drawn); one undo step |
 | **Density** (slider and field) | Strands per cm² of skin (Hair Generate › Density); where locks overlap, their densities add unless the overlap row (Strength / Edge / Stack) shares it |
-| **Strand root** (slider and field) | How thick each strand is at its root, in mm (Hair Generate › Thickness). Set nowhere: the node's Strand width. Drawn in the viewport, published and cached in shots |
-| **Strand tip** (slider and field) | How thick each strand is at its tip, in mm. 0: it ends in a point. In between, the strand thins as Hair Generate thins it: slowly at first, most of it near the tip |
+| **Thickness** (slider and field) | How thick each strand is, in mm (Hair Generate › Thickness), times the Thickness ramp under it. Set nowhere: the node's Strand width. Drawn in the viewport, published and cached in shots |
+| **Thickness ramp: Interpolation for all points** (icon, no words on screen) | Interpolation for all points |
+| **Thickness ramp: Reverse domain** (icon, no words on screen) | Reverse domain: the curve mirrored, end to end |
+| **Thickness ramp: Complement ramp** (icon, no words on screen) | Complement ramp: every value becomes 1 minus it |
+| **Thickness ramp: Presets** (icon, no words on screen) | Presets |
+| **Thickness ramp: Grayscale view** (icon, no words on screen) | Grayscale view: the values as a gradient |
+| **Thickness ramp: Remove point** (icon, no words on screen) | Remove point (Del) |
+| **Thickness ramp: Add point** (icon, no words on screen) | Add point: after the selected one |
+| **Thickness ramp: Hide controls** (icon, no words on screen) | Hide controls |
+| **Thickness ramp: Maximize ramp** (icon, no words on screen) | Maximize ramp |
+| **Thickness ramp: Point No.** (field) | The point the fields below show |
+| **Thickness ramp: Position** (field) | The point's place along the ramp |
+| **Thickness ramp: Value** (field) | The point's height |
+| **Interpolation** (menu) | How the curve goes from this point to the next |
 | **Lock width ×** (slider and field) | Multiplies the lock's measured width (its hair mesh piece). Not the strand thickness |
 | **Lock depth ×** (slider and field) | Multiplies the lock's measured depth (across the ribbon, square to its width). Not Hair Generate's strand Thickness |
 | **Twist +** (slider and field) | Degrees added to the lock's measured twist along its length |

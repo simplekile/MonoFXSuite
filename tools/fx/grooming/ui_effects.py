@@ -238,6 +238,15 @@ class _Ramp(QWidget):
                         " it")
         self.setAccessibleName(name)
 
+    def show_keys(self, keys) -> None:
+        """Other keys on the same widget (a refresh in place); a key being dragged stays in hand."""
+        new = [list(k) for k in keys]
+        if not self._moving and new != self.keys:
+            self.keys = new
+            if self.picked is not None and self.picked >= len(new):
+                self.picked = None
+            self.update()
+
     def _inner(self) -> QRectF:
         z = self.z
         return QRectF(self.rect()).adjusted(z.px(10), z.px(8), -z.px(10), -z.px(18))

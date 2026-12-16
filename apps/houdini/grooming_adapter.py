@@ -52,8 +52,23 @@ from apps.houdini.grooming_shells import (  # noqa: F401  (hair shells: the pane
     set_mirror, set_part_stroke, set_sheet_length, shell_lock_ids, shell_mesh, shells_of,
 )
 from apps.houdini.grooming_shot import shot_status  # noqa: F401  (v0.4 W5: the shot from the animated rig mesh)
-from tools.fx.grooming import config, limits, logic, model, shade_ramp, shot_files, usd_paths
+from tools.fx.grooming import config, limits, logic, model, ramp_curve, shade_ramp, shot_files, strand_width, usd_paths
 from tools.fx.grooming.logic import DetectReport, LockInfo, MeshPiece, PublishResult
+
+
+def _houdini_curve(keys):
+    """A ramp's value at a position by hou.Ramp itself (`ramp_curve.use_houdini`): the curve the panel draws and the
+    strands read is Houdini's."""
+    basis = {"constant": hou.rampBasis.Constant, "linear": hou.rampBasis.Linear,
+             "catmull-rom": hou.rampBasis.CatmullRom, "monotonecubic": hou.rampBasis.MonotoneCubic,
+             "bezier": hou.rampBasis.Bezier, "bspline": hou.rampBasis.BSpline, "hermite": hou.rampBasis.Hermite}
+    # in float32 as hou.Ramp keeps them: it compares what it is given with what it kept, and 0.4 twice came out swapped
+    return hou.Ramp([basis[ramp_curve.basis_of(k)] for k in keys], [ramp_curve.f32(k[0]) for k in keys],
+                    [k[1] for k in keys]).lookup
+
+
+if isinstance(getattr(hou, "Ramp", None), type):     # Houdini's own, not a test's stand-in
+    ramp_curve.use_houdini(_houdini_curve)
 
 # Color by Root area ("root_area" in the code) is drawn by this adapter (`set_display(node, mode, "root_area")`): the
 # panel offers it only while this is true (lead 077's contract with W3; the same as `config.ROOT_AREA_VIEW`).
@@ -142,6 +157,7 @@ _KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "whorl_
                                                             # only for a lock of oval_only 1 (cook_lock_keys)
                      "mesh_piece",                          # v0.4 W1: a measured lock's piece, read by no step
                                                             # of the loop (-1 with input 1 unwired)
+                     config.ATTR_STRAND_RAMP, config.ATTR_STRAND_RAMP_N,    # a lock's Thickness ramp: the same
                      "measured", "rail_d", "rail_n",        # t200 OL21: in the key only for a lock with a record
                                                             # (cook_lock_keys)
                      *grooming_fx.KEY_SKIP_ATTRIBS}         # v0.3: the stack reaches the key as `fx_key`
@@ -169,7 +185,7 @@ _CACHE_ATTR = "_mono_grooming_hair_cache"
 _PLAYBAR_ATTR = "_mono_grooming_playbar_callback"
 MERGED_LOCK = -1                     # LockCache slot of a whole merge (hair_cache / groom_cache), not a lock
 MERGED_MODE = "merged:"
-CACHE_NET_VERSION = "partial-1-root-spread-8-mask-23-spine-2-tip-b7-fx-9-depth-1-oval-6-measured-1-edge-4-sec-relax-3-tip-open-1-strand-1"      # bump when the per-lock network changes what it makes
+CACHE_NET_VERSION = "partial-1-root-spread-8-mask-23-spine-2-tip-b7-fx-9-depth-1-oval-6-measured-1-edge-4-sec-relax-3-tip-open-1-strand-3"      # bump when the per-lock network changes what it makes
 
 DEFAULT_GROUP = "main"
 UNDO_PREFIX = "MONO Grooming: "
@@ -758,7 +774,8 @@ def lock_display_attribs(data: model.GroomData, lock_ids: Sequence[int]) -> dict
     What the in-network "assign" Python SOP writes, kept here so it is testable."""
     out: dict[str, list] = {k: [] for k in ("name", "group", "lock_cd", "group_cd", "whorl_cd", "shade_cd", "visible",
                                            "lock_match", "root_flip", "excluded", "row_display", "shade_set",
-                                           *config.SHADE_COLOR_KEYS, config.SHADE_RAMP_KEY,
+                                           *config.SHADE_COLOR_KEYS, config.SHADE_RAMP_KEY, config.ATTR_STRAND_RAMP,
+                                           config.ATTR_STRAND_RAMP_N,
                                            *model.SETTING_KEYS)}
     _sets, set_of, _over = data.shade_material_sets()   # t177: each lock's material set (0 = the groom's)
     for lid in lock_ids:
@@ -790,6 +807,9 @@ def lock_display_attribs(data: model.GroomData, lock_ids: Sequence[int]) -> dict
         out["row_display"].append(config.DISPLAY_MODES.index(own) if own in config.DISPLAY_MODES else -1)
         for k in model.SETTING_KEYS:
             out[k].append(float(settings[k]))
+        ramp = strand_width.to_flat(data.resolve_strand_ramp(lid)) if lk is not None else []
+        out[config.ATTR_STRAND_RAMP].append(ramp)
+        out[config.ATTR_STRAND_RAMP_N].append(len(ramp) // 2)
     return out
 
 
@@ -3012,12 +3032,17 @@ def cook_assign(sop) -> None:
     for prim, values in zip(geo.prims(), attrs[config.SHADE_RAMP_KEY]):
         if values:
             prim.setAttribValue(ramp, values)
-    for key, default in (("visible", 1), ("root_flip", 0), ("excluded", 0), ("row_display", -1), ("shade_set", 0)):
+    for key, default in (("visible", 1), ("root_flip", 0), ("excluded", 0), ("row_display", -1), ("shade_set", 0),
+                         (config.ATTR_STRAND_RAMP_N, 0)):
         geo.addAttrib(hou.attribType.Prim, key, default)
         geo.setPrimIntAttribValues(key, attrs[key])
     for key in model.SETTING_KEYS:
         geo.addAttrib(hou.attribType.Prim, key, 0.0)
         geo.setPrimFloatAttribValues(key, attrs[key])
+    ramp = geo.addArrayAttrib(hou.attribType.Prim, config.ATTR_STRAND_RAMP, hou.attribData.Float, 1)
+    for prim, values in zip(geo.prims(), attrs[config.ATTR_STRAND_RAMP]):
+        if values:
+            prim.setAttribValue(ramp, values)
     # v0.2b: each lock's control points (spine_edit bends its spine by them), and the drawn flag (0: of the mesh)
     edit = geo.addArrayAttrib(hou.attribType.Prim, config.ATTR_EDIT_CP, hou.attribData.Float, 1)
     for prim, values in zip(geo.prims(), edit_cp_values(data, ids)):
@@ -4054,7 +4079,8 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
                  for name in ("oval_c", "oval_a", "oval_b", "oval_sa", "oval_sb", "oval_ctx", "oval_bare")
                  if geo.findPrimAttrib(name) is not None]
     sections = []           # B7': (attribute, values by prim) of the width / thickness multipliers, the same way
-    for name in (config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK, config.ATTR_EDIT_SHARE, config.ATTR_EDIT_TIP):
+    for name in (config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK, config.ATTR_EDIT_SHARE, config.ATTR_EDIT_TIP,
+                 config.ATTR_STRAND_RAMP):      # (and a lock's Thickness ramp)
         at = geo.findPrimAttrib(name)
         if at is not None:
             sections.append((name, [tuple(p.attribValue(at)) for p in geo.iterPrims()]))
@@ -7367,6 +7393,7 @@ def cook_drawn_locks(sop) -> None:
         if geo.findPrimAttrib(name) is None:
             geo.addAttrib(hou.attribType.Prim, name, default)
     tilt_attr = geo.findPrimAttrib(config.ATTR_EDIT_TILT)
+    ramp_attr = geo.findPrimAttrib(config.ATTR_STRAND_RAMP)
     share_attr = geo.findPrimAttrib(config.ATTR_EDIT_SHARE)
     section_attrs = {name: geo.findPrimAttrib(name) for name in (config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK)}
     for name, default in (("curveu", 0.0), ("tangentu", (0.0, 0.0, 0.0)), ("lock_axis", (0.0, 0.0, 0.0)),
@@ -7413,6 +7440,8 @@ def cook_drawn_locks(sop) -> None:
             if isinstance(value, (list, tuple)) and attr.size() != len(value):
                 continue
             poly.setAttribValue(attr, value)
+        if attrs[config.ATTR_STRAND_RAMP][k] and ramp_attr is not None:
+            poly.setAttribValue(ramp_attr, attrs[config.ATTR_STRAND_RAMP][k])
         tilt = logic.flat_tilts(lk.tilt)
         if tilt and tilt_attr is not None:
             poly.setAttribValue(tilt_attr, tilt)       # the strands turn after strand_smooth as a mesh lock's do

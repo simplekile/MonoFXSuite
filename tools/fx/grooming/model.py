@@ -18,8 +18,10 @@ from tools.fx.grooming import effects as fx
 from tools.fx.grooming import limits
 from tools.fx.grooming import logic
 from tools.fx.grooming import stack_migrate
+from tools.fx.grooming import strand_width
 
-SCHEMA = 20     # 20 (t231, the empty stack): the base Clump, Length and Frizz and their three settings are gone; an older
+SCHEMA = 21     # 21: Strand root / Strand tip became Thickness and its ramp along the strand (`strand_width.migrate`).
+                # 20 (t231, the empty stack): the base Clump, Length and Frizz and their three settings are gone; an older
                 # file's become plain effects on the rows that had the numbers (`stack_migrate`); `Effect.on_top` /
                 # `classic`, `MaskLayer.src`. 19 (t225): a measured lock's `tip_width` / `tip_depth`; its last handle has no multiplier of its own.
                 # 18 (v0.4, docs/plans/grooming_v0_4.md W1a): a lock's `motion` (`config.MOTIONS`), the hair rig's
@@ -35,9 +37,8 @@ SCHEMA = 20     # 20 (t231, the empty stack): the base Clump, Length and Frizz a
 # Built-in defaults: the bottom of the resolution chain (defaults -> data.defaults -> group -> lock).
 BUILTIN_DEFAULTS: dict[str, float] = {
     "density": 150.0,     # strands per cm2
-    "strand_root": config.STRAND_ROOT_NODE,    # one strand's width at its root, mm; STRAND_ROOT_NODE (-1) = the node's
-                                               # Strand width (a parm the data cannot read)
-    "strand_tip": 0.0,    # and at its tip, mm; between the two it follows Hair Generate's own taper
+    "strand_thickness": config.STRAND_NODE,    # one strand's width, mm, times the lock's ramp (STRAND_RAMP_SETTING);
+                                               # -1 = the node's Strand width (a parm the data cannot read)
     "width_mult": 1.0,    # x measured lock width
     "depth_mult": 1.0,    # x measured lock thickness
     "twist_add": 0.0,     # + measured twist, radians
@@ -60,6 +61,9 @@ SETTING_KEYS: tuple[str, ...] = tuple(BUILTIN_DEFAULTS)
 # (`effects.clean_section`), read by the base Section shape effect. Resolved like the others (built-in ->
 # defaults -> group -> lock) by `GroomData.resolve_section`; `resolve` gives the numbers only.
 SECTION_SETTING = "section"
+# Schema 21: Thickness along the strand (`strand_width.clean`), root 0 to tip 1, inherited whole, apart from the number
+# (`GroomData.resolve_strand_ramp`); in no level = Hair Generate's own taper.
+STRAND_RAMP_SETTING = strand_width.RAMP
 # Schema 13 (t166 Quick shade, the lead's OK 2026-12-09): a lock's or group's viewport colour, [r, g, b] in 0..1. While
 # Quick shade is on it is the hair colour of the locks it reaches (lock > group > none: absent = the groom's hair
 # colour, no tint). View only: in no lock's key, never published into the hair.
@@ -113,6 +117,10 @@ def _clean_overrides(raw: dict[str, Any] | None) -> dict[str, Any]:
             spec = fx.clean_section(v)
             if spec is not None:
                 out[k] = spec
+        elif k == STRAND_RAMP_SETTING:
+            ramp = strand_width.clean(v)
+            if ramp is not None:
+                out[k] = ramp
         elif k == VIEWPORT_COLOR_SETTING:
             rgb = clean_viewport_color(v)
             if rgb is not None:
@@ -127,7 +135,7 @@ def _clean_overrides(raw: dict[str, Any] | None) -> dict[str, Any]:
 def numeric(overrides: dict[str, Any]) -> dict[str, float]:
     """The numeric settings of an overrides dict (`section` left out): what code that formats settings as numbers
     iterates."""
-    return {k: v for k, v in overrides.items() if k not in (SECTION_SETTING, VIEWPORT_COLOR_SETTING,
+    return {k: v for k, v in overrides.items() if k not in (SECTION_SETTING, STRAND_RAMP_SETTING, VIEWPORT_COLOR_SETTING,
                                                          SHADE_LOOK_SETTING)}
 
 
@@ -1637,6 +1645,18 @@ class GroomData:
         out.update(numeric(lk.overrides))
         return out
 
+    def resolve_strand_ramp(self, lock_id: int) -> dict | None:
+        """The lock's Thickness ramp (schema 21): its own, else its group's, else All locks'; None = Hair Generate's own
+        taper. The one kept, not a copy: never change it in place."""
+        lk = self.lock(lock_id)
+        if lk is None:
+            raise KeyError(lock_id)
+        g = self.group(lk.group)
+        for level in (lk.overrides, g.overrides if g is not None else {}, self.defaults):
+            if level.get(STRAND_RAMP_SETTING) is not None:
+                return level[STRAND_RAMP_SETTING]
+        return None
+
     def resolve_viewport_color(self, lock_id: int) -> tuple[float, float, float] | None:
         """The lock's viewport colour (schema 13): its own, else its group's, else None (no tint)."""
         lk = self.lock(lock_id)
@@ -2601,8 +2621,9 @@ def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
     Clump, Length and Frizz of schema 19 and before into plain effects (`stack_migrate`: the hair stays). Nothing else is
     converted: the tool is not in production (the user, 2026-12-09).
     A newer schema than this code knows is refused, never guessed; so is a stored stack holding an effect kind or
-    field this code does not know (`effects.NewerEffect`). `legacy` is not read (kept for the callers)."""
-    del legacy
+    field this code does not know (`effects.NewerEffect`). Of `legacy` only `strand_mm` is read: the node's Strand width,
+    mm, which a Strand root no level set stood for (schema 20)."""
+    node_mm = float((legacy or {}).get("strand_mm", 0.1))
     version = int(raw.get("schema", 1))
     if version > SCHEMA:
         raise ValueError(f"groom_data schema {version} is newer than this tool ({SCHEMA}); update MonoFX Suite")
@@ -2614,7 +2635,9 @@ def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
         # 17 -> 18 (v0.4): a lock's `motion`, the rig record `rig` and `rig_pending` are new; a schema 17 file has none,
         # so every lock moves with the rig mesh and nothing is frozen. 18 -> 19 (t225): no lock has a tip yet
         # (`settle_tips` sees to the last multipliers)
-        raw = stack_migrate.split_base_effects(raw)
+        if version < 20:
+            raw = stack_migrate.split_base_effects(raw)
+        raw = strand_width.migrate(raw, node_mm)
         raw["schema"] = SCHEMA
         return raw
 
@@ -2653,7 +2676,7 @@ def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
         raw.pop(key, None)
     raw["masks"] = [m for m in _rows(raw.get("masks"))
                     if not (isinstance(m, dict) and m.get("kind") in _GONE_MASK_KINDS)]
-    raw = stack_migrate.split_base_effects(raw)
+    raw = strand_width.migrate(stack_migrate.split_base_effects(raw), node_mm)
     raw["schema"] = SCHEMA
     return raw
 
@@ -2678,7 +2701,7 @@ def _renamed(d: Any, names: dict[str, str]) -> Any:
 
 
 __all__ = [
-    "SCHEMA", "BUILTIN_DEFAULTS", "SETTING_KEYS", "SECTION_SETTING", "VIEWPORT_COLOR_SETTING", "PAINT_KINDS", "FILL_KINDS",
+    "SCHEMA", "BUILTIN_DEFAULTS", "SETTING_KEYS", "SECTION_SETTING", "STRAND_RAMP_SETTING", "VIEWPORT_COLOR_SETTING", "PAINT_KINDS", "FILL_KINDS",
     "SHADE_LOOK_SETTING", "SHADE_LOOK_KEYS", "clean_shade_look",
     "Measured", "NewerRecord", "clean_measured", "MEASURED_ARRAYS", "rails_ok",
     "RigLock", "RigRecord", "RigGroup", "RigPending", "clean_rig", "clean_rig_pending", "rig_numbers",
