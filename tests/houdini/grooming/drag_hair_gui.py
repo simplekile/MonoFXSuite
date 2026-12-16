@@ -18,7 +18,7 @@ node fails it ("Error while cooking"; the first run stopped there). "error" come
   release_ms, release_plain_ms   the write with its cook; the same write without a carried lock (what main does)
   esc_vs_rest         after Esc: 0 = all back
 Cases: one full lock, a small one, 5 and 20 locks, Shade off and on; "_X" with X on (every lock as strands); and
-"back_01_<points>" with other hair budgets (`carry.HAIR_POINTS`), to set it by what the viewport draws."""
+"back_01_<points>" with other hair budgets (`carry.hair_budget`), to set it by what the viewport draws."""
 from __future__ import annotations
 
 import json
@@ -40,6 +40,8 @@ from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 app = QtWidgets.QApplication.instance()
 R: dict = {"suite": SUITE, "scene": SCENE, "cases": {}, "done": False}
 clock = time.perf_counter
+LOOP = 120                  # ms of Houdini's event loop before a picture that is compared: right after a write or a
+#                             hide the viewport still draws the old hair
 
 
 def save():
@@ -142,6 +144,7 @@ def case(ga, node, gps, label, ids, shade, x=False):
         s._carry_tick(c)
         row["tick_in_place_ms"] = round(1000 * (clock() - t), 1)
         s.redraw()
+        yield LOOP
         placed, _ = frame(f"{label}_2_carried_in_place")
         hair = c["carry"].hair if c.get("carry") is not None else None
         if hair is None:
@@ -152,6 +155,7 @@ def case(ga, node, gps, label, ids, shade, x=False):
         if end == "esc":
             keep = sorted(s.carry_hides)
             s.d_carry_hair.show(False)
+            yield LOOP
             empty, _ = frame()
             s.d_carry_hair.show(True)
             row.update(locks=keep, strands=hair.strands, points=len(hair.P), one_in=hair.one_in,
@@ -172,6 +176,7 @@ def case(ga, node, gps, label, ids, shade, x=False):
             row["draw_ms"], row["read_ms"] = draws(step)
             row.update(tick_ms=round(statistics.median(ticks), 1), tick_max_ms=round(max(ticks), 1))
             gps.escape()
+            yield LOOP
             back, _ = frame()
             row["esc_vs_rest"] = far(rest, back, empty)
             row["esc_hidden_left"] = list(ga.carried_ids(node))
@@ -180,7 +185,8 @@ def case(ga, node, gps, label, ids, shade, x=False):
             yield 300
             continue
         # a dragged frame while the hair under it is still the old one, and the first one after the write
-        frame(f"{label}_4_before_release")
+        yield LOOP
+        last, _ = frame(f"{label}_4_before_release")
         worlds = {i: w.copy() for i, w in s.preview.items()}
         s.cur, s.releasing = None, c
         t = clock()
@@ -190,8 +196,8 @@ def case(ga, node, gps, label, ids, shade, x=False):
         s.preview = {}
         s.redraw()
         row["release_ms"] = round(1000 * (clock() - t), 1)
+        yield LOOP
         real, _ = frame(f"{label}_5_released")
-        row["release_to_picture_ms"] = round(1000 * (clock() - t), 1)
         row["release_vs_real"] = far(last, real, empty)
         row["hidden_left"] = list(ga.carried_ids(node))
         hou.undos.performUndo()
@@ -214,6 +220,7 @@ def case(ga, node, gps, label, ids, shade, x=False):
         s._carry_section_start(c, list(worlds0))
         s._carry_section(c, what, {i: {1: value, 2: value} for i in worlds0})
         s.redraw()
+        yield LOOP
         frame(f"{label}_6_{what}")
         row[what + "_carried"] = c.get("carry") is not None
         s.cur = None
@@ -257,7 +264,7 @@ def run():
                 yield from case(ga, node, gps, label + tail + "_X", ids, shade, x=True)
     from apps.houdini import grooming_carry as gc
     shown = gc.shown_hair
-    for points in (250_000, 80_000):
+    for points in (150_000, 80_000):
         gc.shown_hair = lambda n, i, budget=points: shown(n, i, budget)
         try:
             yield from case(ga, node, gps, f"back_01_{points}", first[:1], 0)

@@ -4,7 +4,7 @@
 While a handle (viewer state) or a Width / Depth field (panel) is dragged nothing is written and no hair grows. A lock
 the viewport draws as hair is drawn by the drag itself: the very strands on screen, with their colour and shade, carried
 onto the new spine each tick (`Hair`), and the node leaves that lock's hair out meanwhile (`adapter.set_carried`). Over
-`carry.HAIR_POINTS` points, 1 in N strands. A lock drawn as mesh or guide shows its spine and made outline, as before. The release writes once, as before: the split,
+`carry.hair_budget` points, 1 in N strands. A lock drawn as mesh or guide shows its spine and made outline, as before. The release writes once, as before: the split,
 the other locks and the panel's refresh wait for it. `DragPreview.update` costs a few ms (Helen, one lock: bind ~5 ms
 once, a tick ~2-4 ms) where a live write cooked the groom (0.2-0.3 s a tick, and the split with it in the state).
 
@@ -90,7 +90,7 @@ def _outline(node, lid: int):
     return P[used], inv.reshape(-1, 3)
 
 
-def shown_hair(node, lock_ids, budget: int = carry.HAIR_POINTS):
+def shown_hair(node, lock_ids, budget: int | None = None):
     """The strands the viewport draws for these locks now, look included (`hair_in_use`: colour, or Shade's colours and
     materials): (frozen geometry, N) with 1 in N strands of each lock, or None (no hair drawn, or a deformed one)."""
     np = _np()
@@ -124,7 +124,7 @@ def shown_hair(node, lock_ids, budget: int = carry.HAIR_POINTS):
                       if int(i) in loose)
     if points <= 0:
         return None
-    n = carry.one_in(int(points), budget)
+    n = carry.one_in(int(points), budget or carry.hair_budget(len(lock_ids)))
     out = hou.Geometry()
     if n_loose:
         out.merge(_thinned(src, lid, want, n))

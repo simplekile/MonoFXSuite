@@ -92,6 +92,9 @@ for shade in (0, 1):
         gone = sum(p.getEmbeddedGeometry().intrinsicValue("pointcount") for p in left.iterPrims()
                    if p.type() == hou.primType.PackedGeometry and lid[p.number()] in locks)
         loose = int(np.isin(lid, locks).sum()) - len(locks)
+        # one strand a lock stays, all on its root (`_stand_in`): the viewport keeps its way of drawing the others
+        long = max((p.intrinsicValue("measuredperimeter") for p in left.iterPrims()
+                    if p.type() != hou.primType.PackedGeometry and lid[p.number()] in locks), default=0.0)
         groom_same = ga._cooked(node, "GROOM_REST").pointFloatAttribValuesAsString("P") == rest_hair
         t = clock()
         gc.show_again(node)
@@ -99,8 +102,8 @@ for shade in (0, 1):
         back = clock() - t
         type(grown).put = put0
         C.add(f"{tag}: starts where it lies", off < 1e-3, f"{off:.1e} cm", "< 0.001")
-        C.add(f"{tag}: the node leaves it out, the Groom output keeps it", gone == 0 and loose == 0 and groom_same,
-              [gone, loose, groom_same], [0, 0, True])
+        C.add(f"{tag}: the node leaves it out, the Groom output keeps it", gone == 0 and loose == len(locks) and
+              long == 0 and groom_same, [gone, loose, long, groom_same], [0, len(locks), 0, True])
         C.add(f"{tag}: drawn again as before, nothing grown", drawn() == before and not puts, len(puts), 0)
         names = {a.name() for a in h.geo.pointAttribs()} | {a.name() for a in h.geo.primAttribs()}
         C.add(f"{tag}: the look comes along", {"Cd", "width"} <= names and (not shade or "shop_materialpath" in names),
@@ -244,6 +247,41 @@ C.add("X on, Shade off: as it was after", by_lock() == before and tool.d_carry_h
 ga.set_focus(node, [])
 node.cook()
 C.add("X on, Shade off: the same strands as merged in one go", by_lock() == before)
+
+
+def kinds():
+    """What the viewport picks its drawing by: the attributes of output 0, the prim types and the detail values."""
+    g = node.geometry()
+    out = {(w, a.name()): (str(a.dataType()), a.size()) for w, of in (("point", g.pointAttribs), ("prim", g.primAttribs),
+                                                                     ("vertex", g.vertexAttribs)) for a in of()}
+    out.update({("detail", a.name()): g.attribValue(a) for a in g.globalAttribs()})
+    out["types"] = sorted({str(p.type()) for p in g.iterPrims()})
+    return out
+
+
+def inside(box, small):
+    """`small` lies in `box`: the strand that stays adds nothing outside the groom (F frames by the box)."""
+    return all(a <= b + 1e-5 for a, b in zip(box.minvec(), small.minvec())) and \
+        all(b <= a + 1e-5 for a, b in zip(box.maxvec(), small.maxvec()))
+
+
+for shade in (0, 1):
+    node.parm("shade").set(shade)
+    for x in (0, 1):
+        for few in (ids[:1], ids):
+            view(few)
+            ga.set_strands(node, ga.STRANDS_ALL if x else few)
+            node.cook()
+            rest, box = kinds(), node.geometry().boundingBox()
+            ga.set_carried(node, few)
+            node.cook()
+            hidden, tiny = kinds(), node.geometry().boundingBox()
+            ga.set_carried(node, None)
+            node.cook()
+            C.add(f"Shade {shade}, X {x}, {len(few)} dragged: output 0 keeps its attributes and prim types", hidden == rest and
+                  inside(box, tiny), {str(k): (rest.get(k), hidden.get(k)) for k in set(rest) | set(hidden)
+                                       if rest.get(k) != hidden.get(k)}, {})
+node.parm("shade").set(0)
 hou.SimpleDrawable, hou.drawableDisplayMode = had
 
 # ---- the carried hair against the hair after the release ----

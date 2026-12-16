@@ -3049,12 +3049,15 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
       same. Order, so nothing flashes: ours drawn, then theirs out; at the release the write cooks with the parm still
       set, `show_again`, then ours goes (`self.releasing` keeps it through the write's own redraws; the panel ends the
       carry after `_edit`).
-    - Over `carry.HAIR_POINTS` 150,000 points: 1 in N of every dragged lock, only those bound; a strand standing for N
-      is drawn sqrt(N) wider, 2 x at most (`width_gain`). It was 250,000: in the GUI (1856 x 1703, t234) all 247,000
-      points of hair_back_01 took 15 ms a tick and 34 ms of draw (picture read back; the groom alone 16). Now 1 in 2.
-      Helen headless, idle: press (bind + tick + hide) ~52 ms for one lock, 56 for 5 (1 in 7), 82 for 20 (1 in 27), then
-      5-9 ms a tick; the viewport's draw at this budget is not measured yet. The bind runs on threads (`side_by_side`)
-      and with Shade off takes each lock's strands from the cache (`coloured_hair`).
+    - Over `carry.hair_budget` points (250,000 up to 5 locks: one full Helen lock keeps every strand, no density jump;
+      150,000 above): 1 in N of every dragged lock, only those bound; a strand standing for N is drawn sqrt(N) wider,
+      2 x at most (`width_gain`). GUI (t234, second run; tick + draw + one readback, ms): hair_back_01 with every strand
+      10.3 + 1.6 + 3.3, 1 in 2 5.7 + 1.3 + 3.1, hair_bang_02 2.8 + 1.1 + 3.3, 20 locks (1 in 27) 26 + 2.7 + 5.5. Press to
+      the first picture 56-192. The bind runs on threads (`side_by_side`) and with Shade off takes each lock's strands
+      from the cache (`coloured_hair`).
+    - A hidden lock that was drawn as strands leaves one strand with all its points on its root (`_stand_in`): without
+      any open curve output 0 lost `gl_shadeopencurves`, `width` and more, and the viewport drew the packed locks round it
+      far fainter during the drag (t235, MONO Grooming workspace). Output 0 must keep the same attributes and prim types.
     - X on with Shade off hides the old hair too (left under the carried one it covered it, t234). The whole groom is one
       geometry there (a merge of 0.35 s), so `_strands_apart` keeps the packed prims and the locks out of focus merged
       and frozen: hide 17-55 ms. One state, ~0.4 GB on Helen, only while X is on with a lock in focus.

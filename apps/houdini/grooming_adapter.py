@@ -4826,6 +4826,8 @@ def cook_hair_packed(sop) -> None:
         prim = geo.createPacked("PackedGeometry")
         if lid in carried:
             prim.setEmbeddedGeometry(empty)      # a drag draws this lock's hair on its new spine
+            if (every or lid in strands) and not (shade and focus and lid not in focus):
+                unpacked.append(_stand_in(coloured))
         elif (every or lid in strands) and not (shade and focus and lid not in focus):
             # hair_packed_color gives them their colour, or the see-through grey
             prim.setEmbeddedGeometry(empty)
@@ -4856,6 +4858,22 @@ def cook_hair_packed(sop) -> None:
         _strands_apart(geo, rows, apart, carried, cache, sid, empty)
 
 
+def _stand_in(strands):
+    """One strand of a carried lock, all its points on its root (nothing to see). With the only lock drawn as strands
+    left out whole, the display lost every open curve and their attributes (`gl_shadeopencurves`, `width` ...), and the
+    viewport drew the packed locks round it much fainter until the release (t235)."""
+    out = hou.Geometry()
+    if not strands.intrinsicValue("primitivecount"):
+        return out
+    verb = hou.sopNodeTypeCategory().nodeVerb("blast")
+    verb.setParms({"group": "0", "grouptype": 4, "negate": 1})
+    verb.execute(out, [strands])
+    n = out.intrinsicValue("pointcount")
+    if n:
+        out.setPointFloatAttribValues("P", tuple(out.iterPoints()[0].position()) * n)
+    return out
+
+
 OTHERS_MODE = "others#"
 
 
@@ -4884,8 +4902,8 @@ def _strands_apart(geo, rows, apart: set, carried: set, cache, sid: int, empty) 
     geo.clear()
     geo.merge(base)
     for lid, _name, _key, g in rows:
-        if lid in apart and lid not in carried:
-            geo.merge(g)
+        if lid in apart:
+            geo.merge(_stand_in(g) if lid in carried else g)
 
 
 _OUTLINE_ATTR = "_monofx_grooming_outline_keep"

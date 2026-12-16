@@ -203,5 +203,10 @@ def test_the_carried_locks_are_a_view_only():
     assert end.index("show_again") < end.index("self.d_carry_hair.show(False)")
 
 
+def test_up_to_five_dragged_locks_get_the_larger_budget():
+    assert carry.one_in(247_320, carry.hair_budget(1)) == 1        # one full Helen lock keeps every strand
+    assert carry.hair_budget(5) == 250_000 and carry.hair_budget(6) == 150_000
+
+
 def test_a_thinned_lock_is_drawn_a_little_wider_never_more_than_twice():
     assert carry.width_gain(1) == 1.0 and 1.4 < carry.width_gain(2) < 1.5 and carry.width_gain(16) == 2.0
