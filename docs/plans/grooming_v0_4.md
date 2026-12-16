@@ -3286,5 +3286,7 @@ user's look in the GUI.
   not yet seen in Houdini. ◐ Fixed in 2b7d1d11: a lock being edited whose hair is shown has no yellow hull any more (one colour
   through the drag), X on hides the old hair (~0.4 GB more RAM), 150k points a tick (back_01 1 in 2, 5 locks 1 in 7, 20 locks
   1 in 27); the stop was the script's timer inside a cook (157's finding). ✅ Second GUI run ("Cho mở test", t234 / t235):
-  one lock 10 ms a frame in all, 5 locks 17, 20 locks 34; released hair in place. ✅ #177 seen: both off, the menus work.
+  one lock 10 ms a frame in all, 5 locks 17, 20 locks 34; released hair in place. ✅ #177 seen: both off, the menus work;
+  merged 354eefe3 ("Merge #177"). ◐ 157: Houdini crashed in libFUSE.dll at the end of both measuring runs (numbers complete;
+  script or tool not known yet).
   ◐ 157: the other locks fade while a lock is dragged; up to 5 locks get 250k points (one lock keeps every strand).
