@@ -3283,4 +3283,6 @@ user's look in the GUI.
   Draft #178 (5c0dc6a2); the shelf is draft #177 (b4ed7afb). ◐ First GUI run of #178 (the user's "Được, mở đi", t234_drag_gui):
   one lock follows the hand, 15 ms a tick and 34 ms a draw (readback in it); it stopped at the second lock on a cook error.
   157 looks into that, the colour jump at press and release, the old hair left under with X on, and the release's time. ○ #177
-  not yet seen in Houdini.
+  not yet seen in Houdini. ◐ Fixed in 2b7d1d11: a lock being edited whose hair is shown has no yellow hull any more (one colour
+  through the drag), X on hides the old hair (~0.4 GB more RAM), 150k points a tick (back_01 1 in 2, 5 locks 1 in 7, 20 locks
+  1 in 27); the stop was the script's timer inside a cook (157's finding). ○ A second GUI run waits for the user's yes.
