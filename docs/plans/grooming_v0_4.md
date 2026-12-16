@@ -3313,7 +3313,8 @@ user's look in the GUI.
   controls, on main too: Add sheet, Mirror X, Make symmetric, Part (○ not fixed, the user's call). ✅ GUI again on a1622f5e ("Cho mở
   test", 8102, 173,233 strands): presets, a point drag, undo, redo, a typed value, interpolation, add / remove a point, reverse, the group's and a
   lock's own ramp and Reset at the three levels all reach the widths; no strand moves, no node errors, no crash. The window is left open
-  for the user. ○ #179 waits for their word to merge.
+  for the user. ✅ "Merge #179": in main as 2126fdf3.
+  Trạng thái: ◐ #180 (60908077, draft, the effects' ramps): onto main, then a GUI look on the user's yes.
 - 2026-12-16, a pick stalls. The user: "khi chọn 1 lọn load bị hơi khựng, là do load UI à". Read in their window: `hair_packed` 515 ms at its last cook (the
   see-through look remakes the whole head's display), mouse handlers ~40 ms, the panel's part not measured. The user: "Sửa sau ramp": measure,
   then only the locks entering and leaving the focus. ✅ 159 measured ("cho 1 ss đo luôn"; headless, 52ae928d, note
