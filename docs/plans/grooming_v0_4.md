@@ -3318,7 +3318,8 @@ user's look in the GUI.
   ✅ seen in Houdini (t238, 8103, left open): Frizz's ramp and Clump's Profile right, Off / Default back to the exact start, no
   errors. Clump's "Ramp along the strand" moves nothing, on main too. ✅ Fixed in #180 (ba4b989c): Clump's nodes never read the ramp; each point now goes back towards its
   place before Clump by 1 - the ramp. The lead's check headless: ramp 0 = opacity 0, ramp 1 = no ramp, half = half way, no errors.
-  Trạng thái: ○ #180 waits for the user's word to merge.
+  Seen in Houdini too (8104, #180 + #182): the ramp moves
+  the locks, undo, Off back to the exact start. Trạng thái: ○ #180 waits for the user's word to merge.
 - 2026-12-16, a pick stalls. The user: "khi chọn 1 lọn load bị hơi khựng, là do load UI à". Read in their window: `hair_packed` 515 ms at its last cook (the
   see-through look remakes the whole head's display), mouse handlers ~40 ms, the panel's part not measured. The user: "Sửa sau ramp": measure,
   then only the locks entering and leaving the focus. ✅ 159 measured ("cho 1 ss đo luôn"; headless, 52ae928d, note
@@ -3333,6 +3334,8 @@ user's look in the GUI.
   picture): lock to lock 240 ms (87 written by script, 112 with the panel hidden), none -> lock 605 (334 hidden), clearing 834 (804). So lock to lock
   is the panel's own click, ~130-150 ms; the other locks in a display that stands still would save only ~45 ms of it: not worth building now. Clearing
   is the cook (422-527 ms: the whole head merged again), which +390 MB would keep. Trạng thái: ✅ "Merge #181": in main as 8f01121d; ◐ #182 (83867baa,
-  draft; headless A -> B 78 -> 18 ms, the kept page the same as a rebuilt one by 157's test; a GUI run waits for the user's yes), the panel's click (157_click_profile.md: the Properties page rebuilt ~45 ms on 36 of 61 picks, the groom data read four times 16 ms,
+  draft; headless A -> B 78 -> 18 ms, the kept page the same as a rebuilt one by 157's test; ✅ in the GUI, run4, press to the last picture: lock to lock 240 -> 182 ms, its click
+  110 -> 39; the frozen picture alone took 120 that run against 88 before, so the machine was slower; none -> lock 431, clearing 817, as before; eight kinds
+  of lock show the same page kept, rebuilt and gone back to, no errors; ○ waits for the user's word to merge), the panel's click (157_click_profile.md: the Properties page rebuilt ~45 ms on 36 of 61 picks, the groom data read four times 16 ms,
   'Outside root area' 10 ms; its estimate for lock to lock in the GUI after: 115-135 ms); none -> lock is 410-440 ms, not 605 (the script counted a later
   event); ○ +390 MB for clearing (the user's call).
