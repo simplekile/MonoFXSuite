@@ -134,13 +134,14 @@ def auto_sides(node) -> dict[int, str]:
     pts = scalp.pointFloatAttribValues("P") if scalp is not None else ()
     centre_x = rig.scalp_place(pts)[0] if len(pts) else 0.0
     unit = _unit_cm(node)
-    out = {}
-    for prim in slots.prims():
-        lid = int(prim.attribValue("lock_id"))
-        guide = [tuple(v.point().position()) for v in prim.vertices()]
-        if lid >= 0 and guide:
-            out[lid] = rig.auto_side(guide, centre_x, unit)
-    return out
+    from apps.houdini import grooming_masks
+    # every lock pick asks: read in bulk (a point at a time, Helen's 61 guides took 85 ms)
+    ids = slots.primIntAttribValues("lock_id")
+    P = slots.pointFloatAttribValues("P")
+    prims, points = grooming_masks._vertex_tables(slots)
+    tips = dict(zip(prims.tolist(), points.tolist()))       # in vertex order: the last one stays
+    return {lid: rig.auto_side((P[3 * tips[i]:3 * tips[i] + 3],), centre_x, unit)
+            for i, lid in enumerate(ids) if lid >= 0 and i in tips}
 
 
 def _unit_cm(node) -> float:
