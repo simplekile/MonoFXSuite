@@ -3291,5 +3291,6 @@ user's look in the GUI.
   157 finds the script's `os._exit` (the same crash on 12-11, before this code); changed in 11933447. ◐ #178 at 11933447: one
   strand of zero length stays so the others should not fade, 250k up to 5 locks. ✅ Seen in the GUI (third run, main + 11933447,
   t235): one bang lock, back_01 and 5 locks keep every other lock's look through the drag, released hair as dragged, a normal
-  close after it without a crash. ○ #178 waits for the user's word to merge; the real mouse drag is theirs to try.
+  close after it without a crash. ✅ #178 merged 51f06d9d ("Merge #178", after a window
+  opened for the user to try the drag).
   ◐ 157: the other locks fade while a lock is dragged; up to 5 locks get 250k points (one lock keeps every strand).
