@@ -110,9 +110,16 @@ def one(result: str, what: str) -> None:
 
         def fine(basis, unit="share", span=1.0):
             at = real(ramp(basis)["keys"])
-            # a step needs its two sides, one float apart
             peak = max(ramp_curve.samples(ramp(basis)["keys"]), key=lambda k: k[1])[0]   # the densest turns set Curl's points
-            us = sorted({i / 245 for i in range(246)} | {peak} | {u - 1e-6 for u, _v in SHAPE[1:]} | {u for u, _v in SHAPE})
+            us = sorted({i / 200 for i in range(201)} | {peak} | {u for u, _v in SHAPE})
+            for a, b in list(zip(us, us[1:])):      # a jump: where hou.Ramp itself jumps (it holds positions as float32)
+                if abs(at(b) - at(a)) > 0.02:
+                    while b - a > 2e-7:
+                        m = (a + b) / 2
+                        a, b = (m, b) if abs(at(m) - at(a)) < abs(at(b) - at(m)) else (a, m)
+                    us += [a, b] if abs(at(b) - at(a)) > 0.01 else []       # a steep piece is no jump
+            us = sorted(set(us))
+            assert len(us) <= ramp_curve.KEYS_MAX, len(us)      # more is no ramp at all
             return {"unit": unit, "keys": [[u * span, at(u)] for u in us]}
         kinds = cases(False)
         for basis in (*BASES, "mixed"):
