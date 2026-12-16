@@ -299,8 +299,21 @@ def finish():
         R["wrong"] = traceback.format_exc()
     R["done"] = True
     save()
-    if os.environ.get("DRAG_KEEP") != "1":
-        os._exit(0)             # hou.exit from a Qt timer crashes (grooming notes); nothing was saved
+    if os.environ.get("DRAG_KEEP") == "1":
+        # saved under another name: the window can then be closed as an artist closes it, with no question
+        hou.hipFile.save(os.path.join(OUT, "kept.hiplc").replace(os.sep, "/"))
+        return
+    leave()
+
+
+def leave():
+    """End this Houdini at once. `os._exit` still unloads the DLLs, and libFUSE (the radial menus) crashes in that in a
+    Houdini with its UI, whatever ran before (t173, t234); `hou.exit` from a Qt timer crashes too (grooming notes)."""
+    import ctypes
+    k = ctypes.windll.kernel32
+    k.GetCurrentProcess.restype = ctypes.c_void_p
+    k.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    k.TerminateProcess(k.GetCurrentProcess(), 0)
 
 
 QtCore.QTimer.singleShot(4000, lambda: hdefereval.executeDeferred(drive, run()))

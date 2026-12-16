@@ -436,7 +436,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   p95 26 deg vs 43 for v006, mesh uncovered 6 % vs 3.5 %, every lock at least 0.76 of its mesh's width), full cook 5.3 s, density edit 5 s, shot frame 1 s,
   detect 2.6 s, split 4 s, publish 5 s / 50 MB (47â€“56 s before regions were frozen). GUI checks run Houdini with a startup script on the secondary monitor and grab the panel.
   Quitting Houdini with `hou.exit` from a Qt timer segfaults even in an empty session (fxhoudinimcp
-  loaded): not this tool; kill leftover test sessions after a GUI run.
+  loaded): not this tool; kill leftover test sessions after a GUI run. `os._exit` in a GUI Houdini crashes as well
+  (0xc0000005 in libFUSE.dll + 0x1fb503, `FUSE_RadialRegistry::find`, as the DLLs unload): all three times a script
+  did it (t173 2026-12-11, before the drag of the hair existed; t234 twice). End a GUI script with `TerminateProcess`
+  on itself (`drag_hair_gui.leave`). A window closed by hand after a drag is not checked yet.
 - Anim input (input 2) may be a USD Import left packed (one PackedUSD prim): inside, `unpackusd` to
   gprims as packed prims, keep those whose name / path / last path part is a rest hair mesh prim name
   (`rest_names`; "Hair" alone would take Helen's HairProxy eyebrows), unpack only them to polygons, no
