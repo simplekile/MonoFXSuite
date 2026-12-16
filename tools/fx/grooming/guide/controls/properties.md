@@ -13,6 +13,8 @@ On this page: [Properties](#properties) · [Properties › tabs](#properties--ta
 | **Exclude from hair** (checkbox) | No hair for this piece (an accessory, a floating strand); mesh and guide still show |
 | **Reset shape** (button) | Back to the measured spine (a drawn lock: the curve as drawn); one undo step |
 | **Density** (slider and field) | Strands per cm² of skin (Hair Generate › Density); where locks overlap, their densities add unless the overlap row (Strength / Edge / Stack) shares it |
+| **Strand root** (slider and field) | How thick each strand is at its root, in mm (Hair Generate › Thickness). Set nowhere: the node's Strand width. Drawn in the viewport, published and cached in shots |
+| **Strand tip** (slider and field) | How thick each strand is at its tip, in mm. 0: it ends in a point. In between, the strand thins as Hair Generate thins it: slowly at first, most of it near the tip |
 | **Lock width ×** (slider and field) | Multiplies the lock's measured width (its hair mesh piece). Not the strand thickness |
 | **Lock depth ×** (slider and field) | Multiplies the lock's measured depth (across the ribbon, square to its width). Not Hair Generate's strand Thickness |
 | **Twist +** (slider and field) | Degrees added to the lock's measured twist along its length |

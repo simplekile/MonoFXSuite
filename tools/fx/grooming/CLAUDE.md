@@ -4114,5 +4114,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     it owns (Helen: 110,195 said, 173,233 grown). Kept per split and groups, since the node reads the spines (0.7 s an
     edit otherwise). Check: `accept_lock_counts.py`. Left: `_held_factors` (the cook's cap of 100,000 a lock) still counts
     by prims.
+  - Strand width per lock (`strand_root` / `strand_tip`, mm, 2026-12-16): the loop's last wrangle `strand_width` runs
+    root to tip along hairgen's own taper (the width / Strand width it wrote: full over the first third, 0 at the tip),
+    only on a lock that sets one, so any other keeps its bytes. `strand_root` -1 (`config.STRAND_ROOT_NODE`, never
+    stored) = the node's parm, which the data cannot read: the panel puts the parm's value in (`node_strand_mm`, read on
+    each poll). Check: `accept_strand_width.py` (viewport, Quick shade, publish, shot cache).
   - View: `ui_shelf.py` (the buttons, the +'s menu, cell menus), `ui_stack.plan_effect_drop` (what a drop does, its tag).
     Not built: pinning kinds on the shelf, saved effects.

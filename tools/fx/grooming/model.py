@@ -35,6 +35,9 @@ SCHEMA = 20     # 20 (t231, the empty stack): the base Clump, Length and Frizz a
 # Built-in defaults: the bottom of the resolution chain (defaults -> data.defaults -> group -> lock).
 BUILTIN_DEFAULTS: dict[str, float] = {
     "density": 150.0,     # strands per cm2
+    "strand_root": config.STRAND_ROOT_NODE,    # one strand's width at its root, mm; STRAND_ROOT_NODE (-1) = the node's
+                                               # Strand width (a parm the data cannot read)
+    "strand_tip": 0.0,    # and at its tip, mm; between the two it follows Hair Generate's own taper
     "width_mult": 1.0,    # x measured lock width
     "depth_mult": 1.0,    # x measured lock thickness
     "twist_add": 0.0,     # + measured twist, radians

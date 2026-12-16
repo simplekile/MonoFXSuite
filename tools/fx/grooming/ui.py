@@ -1735,8 +1735,9 @@ IN_PLACE_PARTS = ("title", "subtitle", "details", "state", "measured", "attribs"
 
 
 def label_width(z: Sz, compact: bool) -> int:
-    """The parm label column (A5 look B): setting names, the facts' keys and the checkboxes line up on it."""
-    return z.px(108 if compact else 150)
+    """The parm label column (A5 look B): setting names, the facts' keys and the checkboxes line up on it.
+    Compact holds the longest of them in bold with its unit (a value set here): "Lock depth min", 120 px."""
+    return z.px(124 if compact else 150)
 
 
 def _motion_note(note: tuple, z: Sz, compact: bool, tight: bool, name: str = "MotionNote") -> QWidget:

@@ -60,6 +60,7 @@ LOOP_ONLY_ATTRIBS = ("tightness", "clumpblend", "fit_s", "fit_t", "fit_u0", "fit
                      "clumpid", "skinprim", "skinprimuv")
 # The HDA's output 1 "Groom" (and the publish) carry only these besides P, in whatever class the cache has
 # them (docs/plans/grooming_v0_1.md, Geometry contract); output 0 "Display" is what the viewport draws
+STRAND_ROOT_NODE = -1.0     # the setting `strand_root` of a lock no level sets: the node's parm Strand width
 GROOM_ATTRIBS = ("width", "lock_id", "name", "group", "clump_id", "id")
 OUTPUT_LABELS = ("Display", "Groom", "Mesh", "Rig mesh", "Sim guides")   # B7' item 11: output 2, the hair mesh as groomed + drawn
 # locks' cards; v0.4 W2: output 3, the rig mesh (frozen topology per lock, for rig / anim)
