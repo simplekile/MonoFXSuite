@@ -3263,5 +3263,5 @@ user's look in the GUI.
   top, copy, move, undo / redo and Strand root / tip are right, only the locks asked for change. ✅ 157 fixed the three findings
   (1ca49ef9 on #175, f56ffbbb on #176), seen again in Houdini by the lead. #175's `check`: 62 pass, 1 fails (uncovered 0.1007
   against 0.10, 0.1009 on the old build); the 12 new failures were the test's Clump at Blend 1.0. Not checked: a real mouse
-  drag, a Karma render. ○ The user picks: a new Clump starts at Blend 0.2 (157's and the lead's pick) or 1.0. ○ Merge #175,
+  drag, a Karma render. ◐ A new Clump starts at Blend 0.2 (the user's pick, 2026-12-16: "0.2"; it was 1.0), 157 builds it on #175. ○ Merge #175,
   then #176: the user's word.
