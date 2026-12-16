@@ -3298,4 +3298,7 @@ user's look in the GUI.
   middle, 0.01 tip, 85,145 strands; new Helen 0.05 / 0.049 / 0, 173,233 strands. Root + tip cannot thicken the middle. The user: "ramp thickness giống
   hairgen đi": Thickness (mm) x a ramp replaces Strand root / Strand tip. Points a strand: node > Advanced > Strand segment (cm), whole head, never under
   33. ✅ Built, draft #179 (beb9bbfa): presets Taper to a point / Thick middle / Even; 157's report: within 0.0023 mm of old
-  Helen's Hair_Back, no strand moves, pytest 3447. Trạng thái: ○ not seen in Houdini; waits for the user's yes to a GUI look.
+  Helen's Hair_Back, no strand moves, pytest 3447. Not seen in Houdini.
+  The user: "ramp ko làm giống hệ thống ramp của houdini đc à", then "Làm giống hệt": our own widget with all seven bases, the point
+  fields and presets of Houdini's ramp, hou.Ramp's curve (not Houdini's widget embedded: one ramp a node against one a lock).
+  Thickness in #179 first, then the effects' ramps in a stacked PR. Trạng thái: ◐ 157.
