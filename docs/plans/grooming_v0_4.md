@@ -3314,7 +3314,8 @@ user's look in the GUI.
   test", 8102, 173,233 strands): presets, a point drag, undo, redo, a typed value, interpolation, add / remove a point, reverse, the group's and a
   lock's own ramp and Reset at the three levels all reach the widths; no strand moves, no node errors, no crash. The window is left open
   for the user. ✅ "Merge #179": in main as 2126fdf3.
-  Trạng thái: ◐ #180 (60908077, draft, the effects' ramps): onto main, then a GUI look on the user's yes.
+  Trạng thái: ◐ #180 (402ff1d5, draft, on main: the effects' ramps and Clump's Profile; stored ramps the same strands, 157's report):
+  a GUI look on the user's yes.
 - 2026-12-16, a pick stalls. The user: "khi chọn 1 lọn load bị hơi khựng, là do load UI à". Read in their window: `hair_packed` 515 ms at its last cook (the
   see-through look remakes the whole head's display), mouse handlers ~40 ms, the panel's part not measured. The user: "Sửa sau ramp": measure,
   then only the locks entering and leaving the focus. ✅ 159 measured ("cho 1 ss đo luôn"; headless, 52ae928d, note
@@ -3322,4 +3323,8 @@ user's look in the GUI.
   (`grooming_rig.py:125`; read in bulk 1.1 ms, same results); clearing a pick 350-435 ms, the whole head merged again. The 515 ms was not
   reproduced. ✅ In the GUI too (the user to 159: "chạy thử gui", 0cf7bc7f), click to still picture, medians: none -> lock 706 ms, A -> B 388,
   clearing 854, in the viewport 977 / 427; with the Side row fixed still 330-550: 220-490 ms pass after Python is done, not yet split.
-  Trạng thái: ○ split that part first, then 157 fixes after the ramp PRs.
+  157 split it headless (157_pick_draw_split.md): every pick makes the
+  viewport load all 61 locks again, ~150 ms on Helen, though two change; 55 (A -> B) to 150-300 ms (first pick, clearing) still unexplained, the GUI
+  not proven the same. #181 (e39d9f6f, draft): the Side row in bulk (81 -> 2 ms), Properties filled once, X on keeps the merged groom (lock to lock
+  415 -> 28 ms); the same picture by 157's check. Trạng thái: ◐ #181 waits for a GUI look; ○ the other locks in a display of their own that stands still
+  (the larger fix) and +390 MB to speed clearing a pick with X off: decide after the GUI numbers.
