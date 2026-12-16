@@ -3280,4 +3280,7 @@ user's look in the GUI.
   (claude/groom-drag-hair). Measured headless (157's numbers): hair_back_01, 6,870 strands, 10 ms a tick; 5 locks 40 ms and 20
   locks 155 ms, so they are thinned to 1 in 3 / 1 in 10; hiding the old hair 4-7 ms. Carried against released hair: under 0.1 cm
   mean at the tip of hair_back_01, the root handle 0.5-1.2 cm off. The viewport's draw waits for a GUI test.
-  Draft #178 (5c0dc6a2); the shelf is draft #177 (b4ed7afb). ○ The GUI test of both waits for the user's yes.
+  Draft #178 (5c0dc6a2); the shelf is draft #177 (b4ed7afb). ◐ First GUI run of #178 (the user's "Được, mở đi", t234_drag_gui):
+  one lock follows the hand, 15 ms a tick and 34 ms a draw (readback in it); it stopped at the second lock on a cook error.
+  157 looks into that, the colour jump at press and release, the old hair left under with X on, and the release's time. ○ #177
+  not yet seen in Houdini.
