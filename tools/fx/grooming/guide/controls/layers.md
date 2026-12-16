@@ -2,7 +2,7 @@
 
 What shows when a density layer or one of its mask layers is selected under a row's Skin cell.
 
-On this page: [A density layer](#a-density-layer) · [A paint layer](#a-paint-layer) · [While painting](#while-painting) · [A fill layer](#a-fill-layer) · [Right click a density layer](#right-click-a-density-layer) · [Right click a paint layer](#right-click-a-paint-layer) · [Right click a fill layer](#right-click-a-fill-layer) · [Right click a Skin cell](#right-click-a-skin-cell)
+On this page: [A density layer](#a-density-layer) · [A paint layer](#a-paint-layer) · [While painting](#while-painting) · [A fill layer](#a-fill-layer) · [Right click a density layer](#right-click-a-density-layer) · [Right click a paint layer](#right-click-a-paint-layer) · [Right click a fill layer](#right-click-a-fill-layer) · [Right click a Skin cell](#right-click-a-skin-cell) · [The shelf on a Skin cell](#the-shelf-on-a-skin-cell)
 
 ## A density layer
 
@@ -91,8 +91,20 @@ On this page: [A density layer](#a-density-layer) · [A paint layer](#a-paint-la
 
 ## Right click a Skin cell
 
+Also the + on the row. With several density layers a mask asks which one.
+
 | Control | What it does |
 |---|---|
 | **Add density** (Right click, roots per cm²) |  |
-| **Add paint mask** (Right click, on a density layer) |  |
-| **Add fill mask** (Right click, on a density layer) |  |
+| **Add paint mask** (Right click, on Density 1) |  |
+| **Add fill mask** (Right click, on Density 1) |  |
+
+## The shelf on a Skin cell
+
+Hidden until Display > Effect shelf. Its buttons add to the cell picked.
+
+| Control | What it does |
+|---|---|
+| **Density** (button) | New density layer on the row picked: its own roots per cm² |
+| **Paint mask** (button, greyed until it can act) | New paint mask on the selected density layer: where it applies |
+| **Fill mask** (button, greyed until it can act) | New fill mask on the selected density layer: one value over all the skin |

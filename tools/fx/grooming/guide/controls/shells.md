@@ -1,6 +1,6 @@
 # Shells
 
-The SHELLS section, above the LOCKS tree.
+The SHELLS section, above the LOCKS tree. It shows once the node has a shell (Tools > Add cap, Add sheet), or always with Display > Shells.
 
 On this page: [New shell](#new-shell) · [A picked shell](#a-picked-shell) · [Right click a shell](#right-click-a-shell)
 

@@ -286,6 +286,7 @@ UI_SIZES: dict[str, float] = {"Small": 0.8, "Medium": 0.9, "Large": 1.0, "Larger
 DEFAULT_UI_SIZE = "Medium"
 _UI_SIZE_RENAMED = {"Small": "Medium", "Normal": "Large", "Large": "Larger", "Larger": "Largest",
                     "Largest": "Huge"}
+PREF_SHELLS, PREF_SHELF = "show_shells", "show_effect_shelf"   # Display menu; both off until picked (the user)
 PREF_UI_SIZE = "font_size"   # the old "ui_size" held the old names
 PREFS_PATH = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "MonoFXSuite",
                           "grooming_prefs.json")
@@ -765,6 +766,7 @@ class _TreeHead(QWidget):
             self._row2.layout().removeWidget(self.tools)
             self._row1.addWidget(self.tools, 1)
         self._row2.setVisible(wrap)
+        self.tools.show()        # a new parent hides it until Qt's next event: the head's height was read without it
 
 
 def _line(vertical: bool = False) -> QFrame:
@@ -2251,6 +2253,8 @@ class GroomingUI(QWidget):
         prefs = load_prefs()
         self._props_tab = prefs.get(PREF_PROPS_TAB) or "settings"   # Properties' open folder tab (view state)
         self._more_open = bool(prefs.get(PREF_MORE_OPEN, False))
+        self._shells_on = prefs.get(PREF_SHELLS) is True
+        self._shelf_on = prefs.get(PREF_SHELF) is True
         apply_theme()   # A5 look B: Houdini's theme colours before anything is built (MonoFX palette outside it)
         self._theme_off = TT.on_theme_change(lambda: QTimer.singleShot(0, self._on_theme_changed))
         self._props_pages, self._props_tabs = {}, None
@@ -2490,6 +2494,24 @@ class GroomingUI(QWidget):
         prefs["edit_xray"] = self._edit_xray
         save_prefs(prefs)
         self._fire("set_edit_xray", self._edit_xray)
+
+    def set_shells_shown(self, on: bool) -> None:
+        """Display > Shells, saved for this user (view only)."""
+        self._shells_on = bool(on)
+        self._save_shown(PREF_SHELLS, self._shells_on)
+        if not on and self._shell_rows.rows:
+            self.set_message("SHELLS stays while this node has shells; it hides once the last one is deleted")
+
+    def set_shelf_shown(self, on: bool) -> None:
+        """Display > Effect shelf, saved for this user (view only)."""
+        self._shelf_on = bool(on)
+        self._save_shown(PREF_SHELF, self._shelf_on)
+
+    def _save_shown(self, key: str, on: bool) -> None:
+        prefs = load_prefs()
+        prefs[key] = on
+        save_prefs(prefs)
+        self._fit_tree_top()
 
     def set_ui_size(self, name: str) -> None:
         """The panel's own UI size (on top of Houdini's scale), saved for this user."""
@@ -2761,6 +2783,8 @@ class GroomingUI(QWidget):
         self._tree_head = head
         lay.addWidget(SF.build_shelf(self))     # t231 (mockup D): what can be added to the picked cell
         L.update_tree_tools(self, {})
+        self._tree_top = top
+        self._fit_tree_top()
 
         self._filter = QLineEdit()
         self._filter.setPlaceholderText("Filter: name, or new, check, hidden, edited, drawn, own, excluded")
@@ -2874,6 +2898,21 @@ class GroomingUI(QWidget):
         self._drop_label.setContentsMargins(0, 0, 8, 6)
         lay.addWidget(self._drop_label)
         return side
+
+    def _fit_tree_top(self) -> None:
+        """What shows over the tree: SHELLS while picked in Display or while the node holds a shell (never out of reach),
+        the shelf with its "adds to ..." line while picked. The block takes its new height at once."""
+        self._shells_box.setVisible(self._shells_on or bool(self._shell_rows.rows))
+        self._shelf.setVisible(self._shelf_on)
+        self._stack_on.setVisible(self._shelf_on)
+        self._tree_head.fit()
+        if not self._tree_pane.isVisible():
+            return                   # not laid out yet: the first layout reads what shows
+        for w in (self._stack_on.parentWidget(), self._tree_head.tools, self._tree_head, self._tree_top, self._tree_pane):
+            lay = w.layout()
+            if lay is not None:      # hidden widgets leave their old height until each level is laid out again
+                lay.invalidate()
+                lay.activate()
 
     def _build_properties(self) -> QWidget:
         scroll = QScrollArea()

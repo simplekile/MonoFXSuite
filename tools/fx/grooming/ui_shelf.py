@@ -5,6 +5,8 @@ The user's pick (2026-12-16): mockup D, "the shelf". Filled buttons, an icon and
 tree: Skin = Density, Paint mask, Fill mask; Guide = the effect kinds. The head over it says where a click adds ("adds to
 hair_bang, Guide"). A button can also be dragged onto any row. The + of a row and a right click on a cell open the same
 menus: Skin (`skin_menu`) and Guide (`add_effect_menu`, with a search field and groups, so it holds with 30 effects).
+Off by default (the user, 2026-12-16): Display > Effect shelf shows it with its "adds to" line. So everything it adds is in
+the cells' menus and the menu bar too, and texts name those, not the shelf.
 The shelf keeps one height for both cells: picking a cell never moves the rows under the mouse.
 Not built (the user): pinning an effect on the shelf, saved effects.
 No data is kept here: drawing, hit tests and events fired through `ui._fire`.
@@ -305,18 +307,35 @@ def add_effect_menu(ui, menu: QMenu, words: str, row=None) -> QMenu:
     return menu
 
 
-def skin_menu(ui, menu: QMenu, words: str) -> QMenu:
-    """"Skin of hair_bang, 20 locks": a density layer, and masks on the density layer picked."""
+def skin_menu(ui, menu: QMenu, words: str, row: dict | None = None) -> QMenu:
+    """"Skin of hair_bang, 20 locks": a density layer, and masks on the row's density layers."""
     z = ui.z
     head_action(menu, f"Skin of {words}")
     menu.addAction(K._crisp_icon("layers", z.px(16), TEXT_LABEL), "Add density\troots per cm²").triggered.connect(
         lambda: ui._fire("add_density_layer"))
-    can = ui._layer_tools["paint"].isEnabled()
-    for key, icon, word in (("paint", "fx-brush", "Add paint mask"), ("fill", "fx-fill", "Add fill mask")):
-        act = menu.addAction(K._crisp_icon(icon, z.px(16), TEXT_LABEL), f"{word}\ton a density layer")
-        act.setEnabled(can)
-        act.triggered.connect(lambda _c=False, k=key: ui._fire("add_mask_layer", k))
+    mask_actions(ui, menu, "Add", row)
     return menu
+
+
+def mask_actions(ui, menu: QMenu, verb: str, row: dict | None) -> None:
+    """"Add paint mask", "Add fill mask" on the density layers of `row`: the only one at once, several in a submenu by
+    name; none: greyed, saying why. (The mask's own layer picked is no help here: opening a cell's menu picks the row.)"""
+    z = ui.z
+    layers = [r for r in (row or {}).get("layers", []) if r.get("layer") != "base"]
+    for key, icon, word in (("paint", "fx-brush", "paint mask"), ("fill", "fx-fill", "fill mask")):
+        ic, text = K._crisp_icon(icon, z.px(16), TEXT_LABEL), f"{verb} {word}"
+        if len(layers) > 1:
+            sub = QMenu(text, menu)
+            sub.setIcon(ic)
+            for r in layers:
+                sub.addAction(r["name"]).triggered.connect(
+                    lambda _c=False, k=key, i=r["id"]: ui._fire("add_mask_layer", k, i))
+            menu.addMenu(sub)
+            continue
+        act = menu.addAction(ic, f"{text}\t" + (f"on {layers[0]['name']}" if layers else "needs a density layer"))
+        act.setEnabled(bool(layers))
+        if layers:
+            act.triggered.connect(lambda _c=False, k=key, i=layers[0]["id"]: ui._fire("add_mask_layer", k, i))
 
 
 def row_words(row: dict) -> str:
@@ -339,7 +358,7 @@ def cell_menu(ui, row: dict, cell: str, menu: QMenu) -> QMenu:
             words, target = f"{len(ids)} locks", ("locks", tuple(ids))
     if cell == CELL_GUIDE:
         return add_effect_menu(ui, menu, words, target or (row["kind"], "" if row["kind"] == "defaults" else row["id"]))
-    return skin_menu(ui, menu, words)
+    return skin_menu(ui, menu, words, row)
 
 
 def open_cell_menu(ui, row: dict, cell: str, at: QPoint) -> None:
@@ -384,5 +403,5 @@ def to_menu(ui, parent: QMenu, title: str, icon: str, event: str, eid: int, owne
     return sub
 
 
-__all__ = ["Shelf", "build_shelf", "set_target", "sheet", "show_tag", "add_effect_menu", "skin_menu", "cell_menu",
+__all__ = ["Shelf", "build_shelf", "set_target", "sheet", "show_tag", "add_effect_menu", "skin_menu", "mask_actions", "cell_menu",
            "open_cell_menu", "to_menu", "head_action", "row_words", "KIND_MIME"]

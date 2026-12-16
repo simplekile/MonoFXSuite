@@ -36,6 +36,8 @@ On this page: [File](#file) · [Tools](#tools) · [Display](#display) · [Locks]
 | **Edit points** | Tools, Enter. Edit points (Enter): pick locks in the viewport (Shift adds, Ctrl removes), Enter edits their handles with Houdini's handle (T move, R rotate, E scale), the ring tilts; Esc steps back |
 | **Draw lock** | Tools, L. Drag from the skin; the new lock takes its skin at once (Esc ends) |
 | **Paint** | Tools, B. The brush paints only into a paint layer: select one in the tree, or add one to a density layer (or a paint mask to an effect, Effects tab) |
+| **Add cap** | Tools. Add a cap: click its crown on the scalp, then drag its points and rings where they go (the Shell tool) |
+| **Add sheet** | Tools. Add a sheet: drag across the scalp for its line, then down to where it ends (the Shell tool) |
 
 ## Display
 
@@ -57,6 +59,8 @@ On this page: [File](#file) · [Tools](#tools) · [Display](#display) · [Locks]
 | **Off** | Display › Source mesh. No source mesh |
 | **As wired** | Display › Source mesh. The hair mesh wired into input 2, as modelled (view only) |
 | **Carried by edits** | Display › Source mesh. The hair mesh with each edited lock's piece carried on its edited spine (view only) |
+| **Shells** | Display. The SHELLS section over the LOCKS tree. Off, it still shows while the node has shells |
+| **Effect shelf** | Display. Buttons over the LOCKS tree that add to the picked cell: density and masks, or effects. Off: the + of a row, a right click on its Skin or Guide cell, or the Effects menu |
 
 ## Locks
 
@@ -99,7 +103,8 @@ With a lock selected. A right click on its row shows the same.
 | **Kink** | Effects › Add effect |
 | **Bend** | Effects › Add effect |
 | **New density layer** | Effects |
-| **New mask layer** | Effects |
+| **New paint mask** | Effects, needs a density layer |
+| **New fill mask** | Effects, needs a density layer |
 
 ## Help
 

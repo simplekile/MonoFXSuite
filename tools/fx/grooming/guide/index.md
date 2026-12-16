@@ -17,7 +17,7 @@ characters of a shot.
 |---|---|---|
 | 1 | Node line | which grooming node the panel edits |
 | 2 | Top bar | the menus, Display, Rest / Anim, the view buttons |
-| 3 | SHELLS | draw a cap or a sheet |
+| 3 | SHELLS | the node's shells; hidden while there is none (Tools > Add cap, Add sheet) |
 | 4 | LOCKS tree | All locks > groups > locks; the eye on a row shows or hides it |
 | 5 | Properties column | the selected row: tabs Settings, Measured, Effects, Shading |
 | 6 | Bottom bar | Detect locks, Update regions, Publish |

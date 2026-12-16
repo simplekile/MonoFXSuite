@@ -120,6 +120,8 @@ def test_tree_cells_switch_the_stack_and_the_toolbar(app, prefs) -> None:  # noq
     from tools.fx.grooming import ui as U
     from tools.fx.grooming import ui_stack as ST
     adapter, ui, c = _panel(app)
+    ui.set_shelf_shown(True)
+    app.processEvents()
     try:
         tree = ui._tree
         lock = ui._rows[(ctl.SEL_LOCKS, 1)]

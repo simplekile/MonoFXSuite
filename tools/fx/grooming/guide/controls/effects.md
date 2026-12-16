@@ -2,18 +2,7 @@
 
 What shows when an effect is selected under a row's Guide cell. A control is listed under the first effect that has it. Section shape is opened from Properties, Shape.
 
-On this page: [The shelf on a Guide cell](#the-shelf-on-a-guide-cell) · [Right click a Guide cell](#right-click-a-guide-cell) · [Clump](#clump) · [Curl](#curl) · [Kink](#kink) · [Frizz](#frizz) · [Length](#length) · [Bend](#bend) · [An effect's mask](#an-effects-mask) · [Right click an effect](#right-click-an-effect) · [Right click an effect's mask](#right-click-an-effects-mask) · [Effects tab of a lock](#effects-tab-of-a-lock) · [Right click an effect that replaces one above](#right-click-an-effect-that-replaces-one-above) · [Section shape](#section-shape)
-
-## The shelf on a Guide cell
-
-| Control | What it does |
-|---|---|
-| **Clump** (button) | Gathers strands into clumps, up to 3 levels (Hair Clump per level, Clump Within Clumps). Click: add it to the row picked. Drag: onto any row |
-| **Length** (button) | Cut or extend the strands. Click: add it to the row picked. Drag: onto any row |
-| **Frizz** (button) | Random waves along each strand, growing to the tip. Click: add it to the row picked. Drag: onto any row |
-| **Curl** (button) | Ringlets: a helix around each clump's centre (or a fixed axis). Click: add it to the row picked. Drag: onto any row |
-| **Kink** (button) | Irregular kinks: noise across the strand (C4D Kink). Click: add it to the row picked. Drag: onto any row |
-| **Bend** (button) | Bend the strands, toward world down (gravity at rest), a lock axis or at random. Click: add it to the row picked. Drag: onto any row |
+On this page: [Right click a Guide cell](#right-click-a-guide-cell) · [Clump](#clump) · [Curl](#curl) · [Kink](#kink) · [Frizz](#frizz) · [Length](#length) · [Bend](#bend) · [An effect's mask](#an-effects-mask) · [Right click an effect](#right-click-an-effect) · [Right click an effect's mask](#right-click-an-effects-mask) · [The shelf on a Guide cell](#the-shelf-on-a-guide-cell) · [Effects tab of a lock](#effects-tab-of-a-lock) · [Right click an effect that replaces one above](#right-click-an-effect-that-replaces-one-above) · [Section shape](#section-shape)
 
 ## Right click a Guide cell
 
@@ -133,6 +122,19 @@ Also the + on the row.
 | **Invert** (Right click) |  |
 | **Rename** (Right click, F2) |  |
 | **Delete** (Right click, Del) |  |
+
+## The shelf on a Guide cell
+
+Hidden until Display > Effect shelf. Its buttons add to the cell picked.
+
+| Control | What it does |
+|---|---|
+| **Clump** (button) | Gathers strands into clumps, up to 3 levels (Hair Clump per level, Clump Within Clumps). Click: add it to the row picked. Drag: onto any row |
+| **Length** (button) | Cut or extend the strands. Click: add it to the row picked. Drag: onto any row |
+| **Frizz** (button) | Random waves along each strand, growing to the tip. Click: add it to the row picked. Drag: onto any row |
+| **Curl** (button) | Ringlets: a helix around each clump's centre (or a fixed axis). Click: add it to the row picked. Drag: onto any row |
+| **Kink** (button) | Irregular kinks: noise across the strand (C4D Kink). Click: add it to the row picked. Drag: onto any row |
+| **Bend** (button) | Bend the strands, toward world down (gravity at rest), a lock axis or at random. Click: add it to the row picked. Drag: onto any row |
 
 ## Effects tab of a lock
 

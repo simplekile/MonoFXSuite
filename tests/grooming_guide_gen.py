@@ -389,6 +389,16 @@ def panel_pages(folder: Path) -> dict[str, str]:
     panel.append(states("While isolated", P.new(), "A line over the tree."))
     c.toggle_isolate()
 
+    # the shelf: off by default
+    ui.set_shelf_shown(True)
+    off = "Hidden until Display > Effect shelf. Its buttons add to the cell picked."
+    c.pick_cell("group", "fringe", "skin")
+    skin_shelf = states("The shelf on a Skin cell", P.new(), off)
+    c.pick_cell("group", "fringe", "guide")
+    guide_shelf = states("The shelf on a Guide cell", P.new(), off)
+    ui.set_shelf_shown(False)
+    c.pick_cell("group", "fringe", "skin")
+
     # density layers and their masks
     P.pick("group", "fringe")
     c.add_density_layer()
@@ -409,9 +419,10 @@ def panel_pages(folder: Path) -> dict[str, str]:
 
     # effects
     c.pick_cell("group", "fringe", "guide")
-    effects = [states("The shelf on a Guide cell", P.new())]
+    effects = []
     effects.append(("Right click a Guide cell", "Also the + on the row.", cell_rows(ui, ("group", "fringe"), "guide")))
-    layers.append(("Right click a Skin cell", "", cell_rows(ui, ("group", "fringe"), "skin")))
+    layers += [("Right click a Skin cell", "Also the + on the row. With several density layers a mask asks which one.",
+                cell_rows(ui, ("group", "fringe"), "skin")), skin_shelf]
     for kind in ("clump", "curl", "kink", "frizz", "length", "bend"):
         eid = c.effects_add(kind)
         effects.append(states(c.data().effect(eid).name, P.new()))
@@ -420,6 +431,7 @@ def panel_pages(folder: Path) -> dict[str, str]:
     effects += [("Right click an effect", "", P.row_menu(("effect", eid))[1:]),       # [0]: the effect's own name
                 ("Right click an effect's mask", "", P.row_menu(("effect_mask", mask)))]
 
+    effects.append(guide_shelf)
     c.pick_cell("locks", 1, "guide")                # Fringe's lock: the effects come from its group
     here = list({r[1]: r for r in P.new() if r[1] in ("Make own", "Bend")}.values())       # one effect stands for all
     effects.append(states("Effects tab of a lock", here, "Its own effects, then the ones from its group and from All locks."))
@@ -443,7 +455,7 @@ def panel_pages(folder: Path) -> dict[str, str]:
     ui.show_settings(ui._ask("settings_info") or {})
     panel.append(states("Node settings", P.new(), "File > Node settings and undo cache…"))
     ui.close()
-    return {"panel": page("Panel: what is always there", "The bars, the SHELLS section and the buttons of the LOCKS tree.",
+    return {"panel": page("Panel: what is always there", "The bars, the SHELLS section and the LOCKS tree's own controls.",
                           panel),
             "properties": page("Properties column", "What can be set on the selected lock, group or All locks. Empty until "
                                "a row is selected in the LOCKS tree.", props),
@@ -452,7 +464,8 @@ def panel_pages(folder: Path) -> dict[str, str]:
             "effects": page("Effects", "What shows when an effect is selected under a row's Guide cell. A control is "
                             "listed under the first effect that has it. Section shape is opened from Properties, "
                             "Shape.", effects),
-            "shells": page("Shells", "The SHELLS section, above the LOCKS tree.", shells),
+            "shells": page("Shells", "The SHELLS section, above the LOCKS tree. It shows once the node has a shell (Tools > Add cap, "
+                           "Add sheet), or always with Display > Shells.", shells),
             "menus": page("Menus", "The menu bar, then the right-click menus of the LOCKS tree.", menus + rows,
                           where=True)}
 
