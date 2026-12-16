@@ -3297,4 +3297,5 @@ user's look in the GUI.
 - 2026-12-16, strand thickness ramp. The user asked if the strands are as thick as old Helen's. Measured: old groom v006 0.05 mm root, 0.1 mm in the
   middle, 0.01 tip, 85,145 strands; new Helen 0.05 / 0.049 / 0, 173,233 strands. Root + tip cannot thicken the middle. The user: "ramp thickness giống
   hairgen đi": Thickness (mm) x a ramp replaces Strand root / Strand tip. Points a strand: node > Advanced > Strand segment (cm), whole head, never under
-  33. Trạng thái: ◐ 157 (claude/groom-thickness-ramp).
+  33. ✅ Built, draft #179 (beb9bbfa): presets Taper to a point / Thick middle / Even; 157's report: within 0.0023 mm of old
+  Helen's Hair_Back, no strand moves, pytest 3447. Trạng thái: ○ not seen in Houdini; waits for the user's yes to a GUI look.
