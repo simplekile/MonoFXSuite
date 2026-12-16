@@ -41,6 +41,7 @@ def cases(stored: bool) -> dict:
         "bend stiffness": ("bend", lambda r: {"params": {"stiffness": r}})}
     if stored:
         out = {k: (kind, f(ramp("linear"))) for k, (kind, f) in kinds.items()}
+        del out["clump along"]      # it did nothing up to t238
         out["kink along, cm"] = ("kink", {"ramp": ramp("linear", "cm", 18.0)})
         size = {"size": 0.01, "tightness": 0.8}
         out["profile"] = ("clump", {"params": {"levels": [dict(size, profile=ramp("linear"))]}})
@@ -122,6 +123,8 @@ def one(result: str, what: str) -> None:
             assert len(us) <= ramp_curve.KEYS_MAX, len(us)      # more is no ramp at all
             return {"unit": unit, "keys": [[u * span, at(u)] for u in us]}
         kinds = cases(False)
+        for name, (kind, f) in kinds.items():
+            arrays[f"{name}, no ramp"] = strands(kind, f(None))
         for basis in (*BASES, "mixed"):
             for name in kinds if basis in ("bspline", "mixed") else ("kink along", "curl radius"):
                 kind, f = kinds[name]
@@ -177,8 +180,10 @@ def main() -> None:
         return float(np.abs(a - b).max()) if a.shape == b.shape else float("inf")
 
     new, notes = run(SUITE, "curves", "curves", "1")
-    rows = {k: [far(new[k], new[k + " =hou"]), far(new[k], new["none"])] for k in new if k + " =hou" in new}
-    C.add("the strands take hou.Ramp's curve, every effect and basis (cm: off it, what the effect moves)",
+    # against the same effect WITHOUT the ramp: against no effect at all a ramp nothing reads passed (Clump's, t238)
+    rows = {k: [far(new[k], new[k + " =hou"]), far(new[k], new.get(k.split(", ")[0] + ", no ramp", new["none"]))]
+            for k in new if k + " =hou" in new}
+    C.add("the strands take hou.Ramp's curve, every effect and basis (cm: off it, what the ramp moves)",
           all(a <= 0.003 and b > 0.01 for a, b in rows.values()), rows, 0.003)
     prof = notes["profile"]
     C.add("the points a Profile gives Hair Clump's ramp parm are its curve (value off it, cm off the linear one's strands)",

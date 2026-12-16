@@ -4188,6 +4188,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     COUNT its points read 0), so `fx_r` holds 22 (u, v, basis) and fewer repeat the last (`ramp_curve.in_slots`). That
     changes no basis but Monotone Cubic, whose slopes weigh the number of points: its segments go as Bezier ones. The artist
     has at most `CLUMP_PROFILE_KEYS` 8.
+    Clump's ramp along the strand (t238; before, its nodes never read it): Hair Clump has one blend a strand and no curve
+    for it, so `fx_clump_ramp` puts each point back towards its place before Clump by 1 - the ramp, after the last level and
+    before the edge and tip steps (one level: a flat 0.5 = Blend 0.5 to the bit). A check of a ramp compares with the same
+    effect without it, never with no effect.
     Check: `accept_effect_ramps.py <suite> <scene> <out> <old suite>` (one thread a process).
   - SHELLS and the shelf are off by default (the user, 2026-12-16): Display > Shells / Effect shelf, prefs `show_shells` /
     `show_effect_shelf`, one place decides (`ui._fit_tree_top`, which lays each level out again: hidden widgets kept the

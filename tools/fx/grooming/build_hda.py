@@ -2961,6 +2961,21 @@ float w = fx_strand_w(p, i@lock_id, @primnum, root, 2, var);
 f@clumpblend = clamp(p[FX_P0 + 1] * var * w, 0.0, 1.0);
 """
 
+VEX_FX_CLUMP_RAMP = VEX_FX_LIB + r"""// Clump's ramp along the strand: Hair Clump has one blend a strand and no curve for it, so each point goes back
+// towards its place before Clump (input 1) by 1 - the ramp. After the last level, as a level works on the one before it
+int pts[] = primpoints(0, @primnum), pre[] = primpoints(1, @primnum);
+int n = len(pts);
+if (n < 2 || len(pre) != n) return;
+float p[] = detail(2, "fx_p"), R[] = detail(2, "fx_r");
+vector P[];
+foreach (int q; pre) { vector pp = point(1, "P", q); append(P, pp); }
+float s[] = fx_arclen(P);
+for (int i = 0; i < n; i++) {
+    vector c = point(0, "P", pts[i]);
+    setpointattrib(0, "P", pts[i], lerp(P[i], c, fx_ramp(R, p[5], p[6], p[7], s[i], s[n - 1])));
+}
+"""
+
 VEX_FX_LENGTH = VEX_FX_LIB + r"""// Length (v0.2b's length_mult cut, then Set Length's modes): multiply by `value`, or set / add / subtract a length;
 // cut or extend along the strand (v0.2b's code, unchanged), or scale about the root; a factor per strand between
 // random_min and random_max; strands shorter than cull_below go
@@ -5015,6 +5030,9 @@ def _fx_pass(sub, prefix: str, fb, cur, cut, skin, begin):
     made.append(c3)
     l3 = nd("switch", "fx_clump_l3", [l2, c3])
     l3.parm("input").setExpression('if(detail("../%s", "fx_levels", 0) >= 3, 1, 0)' % cur.name())
+    ramped = w("fx_clump_ramp", VEX_FX_CLUMP_RAMP, PRIM, [l3, blend, cur])
+    l3 = nd("switch", "fx_clump_ramped", [l3, ramped])      # no ramp: the levels' strands as they are
+    l3.parm("input").setExpression('if(detail("../%s", "fx_p", 5) >= 0, 1, 0)' % cur.name())
     l3 = w("fx_clump_edge", VEX_CLUMP_EDGE, DETAIL, [l3, blend, begin])   # t202: the lock keeps its outline
     l3 = w("fx_clump_tip", VEX_CLUMP_TIP, PRIM, [l3, blend, begin])      # v0.4 W1: a measured lock's ends meet
     # 3 Lock tilt (B6': after hairclump, so the clump curves do not carry the turn): v0.2b's node
