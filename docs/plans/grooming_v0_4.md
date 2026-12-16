@@ -3306,5 +3306,7 @@ user's look in the GUI.
   Houdini, waits for the user's yes; ◐ 157 the effects' ramps.
 - 2026-12-16, a pick stalls. The user: "khi chọn 1 lọn load bị hơi khựng, là do load UI à". Read in their window: `hair_packed` 515 ms at its last cook (the
   see-through look remakes the whole head's display), mouse handlers ~40 ms, the panel's part not measured. The user: "Sửa sau ramp": measure,
-  then only the locks entering and leaving the focus. Trạng thái: ◐ 159 measures now ("cho 1 ss đo luôn"),
-  ○ 157 fixes after the ramp PRs.
+  then only the locks entering and leaving the focus. ✅ 159 measured ("cho 1 ss đo luôn"; headless, 52ae928d, note
+  159_pick_stall.md): a pick costs the panel 130-145 ms and the node 6-35; 85 of it is the Side row reading 2,992 guide points one by one
+  (`grooming_rig.py:125`; read in bulk 1.1 ms, same results); clearing a pick 350-435 ms, the whole head merged again. The 515 ms was not
+  reproduced; upload and draw not measured. Trạng thái: ○ 157 fixes after the ramp PRs.
