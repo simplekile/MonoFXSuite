@@ -3302,8 +3302,9 @@ user's look in the GUI.
   The user: "ramp ko làm giống hệ thống ramp của houdini đc à", then "Làm giống hệt": our own widget with all seven bases, the point
   fields and presets of Houdini's ramp, hou.Ramp's curve (not Houdini's widget embedded: one ramp a node against one a lock).
   Thickness in #179 first, then the effects' ramps in a stacked PR. #179 at 3a875511 has it (157's report: 930 ramps within
-  9e-5 of a real ramp, coincident points up to 4.4e-4, pytest 3475; no gallery, value ladder or keyframes). Trạng thái: ○ #179 not seen in
-  Houdini, waits for the user's yes; ◐ 157 the effects' ramps.
+  9e-5 of a real ramp, coincident points up to 4.4e-4, pytest 3475; no gallery, value ladder or keyframes). The three preset
+  buttons over the ramp go, presets only in the gear menu as Houdini's ("Bỏ ba nút"). Trạng thái: ◐ 157 that change on #179, then the
+  effects' ramps; ○ #179 not seen in Houdini, waits for the user's yes.
 - 2026-12-16, a pick stalls. The user: "khi chọn 1 lọn load bị hơi khựng, là do load UI à". Read in their window: `hair_packed` 515 ms at its last cook (the
   see-through look remakes the whole head's display), mouse handlers ~40 ms, the panel's part not measured. The user: "Sửa sau ramp": measure,
   then only the locks entering and leaving the focus. ✅ 159 measured ("cho 1 ss đo luôn"; headless, 52ae928d, note
