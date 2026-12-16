@@ -30,6 +30,18 @@ Also the + on the row.
 | **Size** (field) | Clump radius (Hair Clump › Clump Size) |
 | **Tightness** (field) | How close the strands come to the clump's centre (Hair Clump › Tightness) |
 | **Default** (button, greyed until it can act) | Hair Clump's own Clump Profile (smooth, 1 at the root to 0 at the tip) |
+| **Profile ramp: Interpolation for all points** (icon, no words on screen) | Interpolation for all points |
+| **Profile ramp: Reverse domain** (icon, no words on screen) | Reverse domain: the curve mirrored, end to end |
+| **Profile ramp: Complement ramp** (icon, no words on screen) | Complement ramp: every value becomes 1 minus it |
+| **Profile ramp: Presets** (icon, no words on screen) | Presets |
+| **Profile ramp: Grayscale view** (icon, no words on screen) | Grayscale view: the values as a gradient |
+| **Profile ramp: Remove point** (icon, no words on screen) | Remove point (Del) |
+| **Profile ramp: Add point** (icon, no words on screen) | Add point: after the selected one |
+| **Profile ramp: Hide controls** (icon, no words on screen) | Hide controls |
+| **Profile ramp: Maximize ramp** (icon, no words on screen) | Maximize ramp |
+| **Profile ramp: Point No.** (field) | The point the fields below show |
+| **Profile ramp: Position** (field) | The point's place along the ramp |
+| **Profile ramp: Value** (field) | The point's height |
 | **Stray share** (field) | Hair Clump › Stray Rate: the share of strands allowed to stray from their clump |
 | **Stray amount** (field, greyed until it can act) | Hair Clump › Stray Amount: how far a straying strand leaves its clump (higher, the clump pulls it less). No strand strays while Stray share is 0 |
 | **Crossover** (field) | Strands that cross to a neighbouring clump |
@@ -41,6 +53,18 @@ Also the + on the row.
 | **Add mask** (button) | A paint or fill mask under this effect: white = it acts, black = it does not |
 | **Along strand** (menu) | The ramp's position: share of the strand's length, or cm from the root |
 | **Along strand** (on / off button, greyed until it can act) | No ramp: 1 all along the strand |
+| **Ramp along the strand: Interpolation for all points** (icon, no words on screen) | Interpolation for all points |
+| **Ramp along the strand: Reverse domain** (icon, no words on screen) | Reverse domain: the curve mirrored, end to end |
+| **Ramp along the strand: Complement ramp** (icon, no words on screen) | Complement ramp: every value becomes 1 minus it |
+| **Ramp along the strand: Presets** (icon, no words on screen) | Presets |
+| **Ramp along the strand: Grayscale view** (icon, no words on screen) | Grayscale view: the values as a gradient |
+| **Ramp along the strand: Remove point** (icon, no words on screen) | Remove point (Del) |
+| **Ramp along the strand: Add point** (icon, no words on screen) | Add point: after the selected one |
+| **Ramp along the strand: Hide controls** (icon, no words on screen) | Hide controls |
+| **Ramp along the strand: Maximize ramp** (icon, no words on screen) | Maximize ramp |
+| **Ramp along the strand: Point No.** (field) | The point the fields below show |
+| **Ramp along the strand: Position** (field) | The point's place along the ramp |
+| **Ramp along the strand: Value** (field) | The point's height |
 
 ## Curl
 

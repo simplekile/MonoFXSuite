@@ -14,13 +14,14 @@ same floats (byte-equal is B2's).
 from __future__ import annotations
 
 import copy
+import functools
 import hashlib
 import json
 import math
 from dataclasses import dataclass, field as _field
 from typing import Any
 
-from tools.fx.grooming import config, limits
+from tools.fx.grooming import config, limits, ramp_curve
 
 LINK = config.EFFECT_SETTING_LINK
 
@@ -70,36 +71,35 @@ def _bool(raw, default: bool) -> bool:
 # ---------------------------------------------------------------------------------------------------------------------
 
 def clean_ramp(raw) -> dict | None:
-    """{"unit": "share" | "cm", "keys": [[u, v], ...]} with 2-32 keys, u ascending (share 0..1, cm >= 0), v 0..1;
-    None = no ramp (1 all along). Garbage, too few keys or keys that are not pairs of finite numbers read None."""
-    if not isinstance(raw, dict):
-        return None
-    unit = _choice(raw.get("unit", "share"), config.EFFECT_RAMP_UNITS, None)
-    keys = raw.get("keys")
-    if unit is None or not isinstance(keys, (list, tuple)):
-        return None
-    out = []
-    for k in keys:
-        if not isinstance(k, (list, tuple)) or len(k) != 2:
-            return None
-        u, v = _num(k[0], math.nan), _num(k[1], math.nan)
-        if math.isnan(u) or math.isnan(v):
-            return None
-        out.append([max(0.0, min(1.0, u)) if unit == "share" else max(0.0, u), max(0.0, min(1.0, v))])
-    lo, hi = config.EFFECT_RAMP_KEYS
-    if not lo <= len(out) <= hi:
-        return None
-    out.sort(key=lambda k: k[0])
-    return {"unit": unit, "keys": out}
+    """{"unit": "share" | "cm", "keys": [[u, v] or [u, v, basis], ...]} (`ramp_curve.clean`), u ascending (share 0..1,
+    cm >= 0), v 0..1; None = no ramp (1 all along), as anything that is not a ramp reads."""
+    return ramp_curve.clean(raw)
+
+
+@functools.lru_cache(maxsize=256)
+def _pairs(keys: tuple) -> tuple:
+    return keys if ramp_curve.is_linear(keys) else tuple(ramp_curve.samples(keys))
+
+
+def ramp_pairs(ramp: dict) -> tuple:
+    """The ramp as straight pieces, (u, v) each: what the strands read. A linear one is its own points."""
+    return _pairs(tuple((k[0], k[1]) if ramp_curve.basis_of(k) == ramp_curve.LINEAR else tuple(k) for k in ramp["keys"]))
+
+
+@functools.lru_cache(maxsize=64)
+def _curve(keys: tuple):
+    return ramp_curve.curve(keys)
 
 
 def ramp_at(ramp: dict | None, u_share: float, length_cm: float = 0.0) -> float:
     """The ramp's value at a point: `u_share` its arc share of the strand (0 root, 1 tip), `length_cm` the strand's
-    length (for a ramp in cm). Linear between keys, held past the ends (as S3's VEX). No ramp: 1."""
+    length (for a ramp in cm). Houdini's own curve, held past the ends (the VEX reads it within 1e-4). No ramp: 1."""
     if not ramp:
         return 1.0
     keys = ramp["keys"]
     x = u_share * length_cm if ramp.get("unit") == "cm" else u_share
+    if not ramp_curve.is_linear(keys):
+        return float(_curve(tuple(tuple(k) for k in keys))(x))
     if x <= keys[0][0]:
         return float(keys[0][1])
     for (u0, v0), (u1, v1) in zip(keys, keys[1:]):
@@ -883,7 +883,7 @@ def curl_turns_max(params: dict) -> float:
     """The densest turns per cm a Curl asks anywhere along the strand (its turns ramp's largest value x turns)."""
     t = float(params.get("turns_per_cm", 0.0))
     ramp = params.get("turns_ramp")
-    return t * max(v for _, v in ramp["keys"]) if ramp else t
+    return t * max(v for _, v in ramp_pairs(ramp)) if ramp else t     # a spline goes past its points
 
 
 def curl_segments(length_cm: float, turns_per_cm: float, segments: int,

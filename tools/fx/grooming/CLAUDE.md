@@ -4178,6 +4178,14 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     under it) and `RampField` (the curve, mouse, keys), laid out and worded as Houdini 22's float ramp. Folded fields and
     the taller curve are user prefs (`ramp_controls`, `ramp_tall`). A drag writes once, on release. Bezier handles are ordinary
     points (2nd and 3rd of each four, `tangents`), as in hou.Ramp.
+  - The effects' ramps are the same (`RampEditor` with `keep`: the page is made again after every write, so the point in
+    hand and the view stay under that name; `fx.clean_ramp` = `ramp_curve.clean`). `fx_r` holds `samples`' pairs, read by
+    binary search in `fx_ramp`. A ramp in cm is evaluated scaled to 0..1: hou.Ramp clamps positions to 1. A Clump's
+    Profile is Hair Clump's own ramp parm, a fixed `CLUMP_PROFILE_SLOTS` 22 points (with an expression on the parm's
+    COUNT its points read 0), so `fx_r` holds 22 (u, v, basis) and fewer repeat the last (`ramp_curve.in_slots`). That
+    changes no basis but Monotone Cubic, whose slopes weigh the number of points: its segments go as Bezier ones. The artist
+    has at most `CLUMP_PROFILE_KEYS` 8.
+    Check: `accept_effect_ramps.py <suite> <scene> <out> <old suite>` (one thread a process).
   - SHELLS and the shelf are off by default (the user, 2026-12-16): Display > Shells / Effect shelf, prefs `show_shells` /
     `show_effect_shelf`, one place decides (`ui._fit_tree_top`, which lays each level out again: hidden widgets kept the
     old height). SHELLS still shows while the node has shells. So everything the shelf adds must be reachable without

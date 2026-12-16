@@ -329,11 +329,11 @@ def p07_params():
 def p08_influence():
     eid = FX["curl"]
     yield from g_click(widget_global(row_part("effect", eid, "name")), settle=900)
-    ramp = props_widgets("_Ramp")[0]
+    ramp = props_widgets("RampField")[0]
     ui()._scroll.ensureWidgetVisible(ramp)
     pump(3)
     before = undo_labels()
-    yield from g_click(widget_global(ramp, 0.5, 0.75), settle=1500)
+    yield from g_click(widget_global(ramp, 0.5, 0.6), settle=1500)
     r1 = eff(eid).ramp
     check("p08_ramp_click_adds_key_one_step", r1 is not None and len(r1["keys"]) == 3 and
           len(new_labels(before)) == 1, ramp=r1, new_undo=new_labels(before))

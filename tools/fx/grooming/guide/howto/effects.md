@@ -7,7 +7,8 @@ Needs: the LOCKS tree showing the row to change.
 1. Right click the row's Guide cell. Or click the cell, then the + on the row.
 2. Pick `Clump`, `Length`, `Frizz`, `Curl`, `Kink` or `Bend`, or type a few letters to find one.
 3. Click the effect's row. Its numbers are in Properties.
-4. Only on a part of the scalp: `Add mask`, then [paint.md](paint.md).
+4. Only on a part of the scalp: `Add mask`, then [paint.md](paint.md). Only on a part of the strand: the ramp under
+   `Along strand`, root left, tip right. It works as the [Thickness ramp](strand_width.md).
 
 Check: Alt + click the effect's eye shows it alone. Again: the whole stack. Publish always writes the whole stack.
 

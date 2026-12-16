@@ -53,6 +53,25 @@ def test_a_step_is_taken_at_its_point():
     assert (g(0.0), g(0.4999), g(0.5), g(1.0)) == pytest.approx((0.2, 0.2, 0.9, 0.9))
 
 
+def test_a_ramp_in_cm_is_the_same_curve_stretched():
+    """hou.Ramp holds positions in 0..1."""
+    keys = [[0.0, 0.2, "bspline"], [0.3, 0.9, "hermite"], [0.5, 0.4, "bezier"], [0.8, 1.0, "monotonecubic"], [1.0, 0.1]]
+    long = [[k[0] * 25.0, *k[1:]] for k in keys]
+    f, g, lines = rc.curve(keys), rc.curve(long), _lines(rc.samples(long))
+    for i in range(1, 60):
+        assert g(i / 60 * 25) == pytest.approx(f(i / 60), abs=1e-4) and lines(i / 60 * 25) == pytest.approx(f(i / 60), abs=2e-4)
+
+
+@pytest.mark.parametrize("basis", rc.BASES)
+def test_a_ramp_in_a_fixed_number_of_points(basis):
+    """Hair Clump's profile parm, driven by the HDA."""
+    for keys in ([[0.0, 1.0, basis], [1.0, 0.0, basis]], [[0.0, 0.1, basis], [0.35, 0.8, basis], [1.0, 1.0, basis]],
+                 [[i / 7, (i * 5 % 8) / 7, basis] for i in range(8)]):
+        got = rc.in_slots(keys, 22)
+        f, g = rc.curve(keys), rc.curve(got)
+        assert len(got) == 22 and max(abs(f(i / 50) - g(i / 50)) for i in range(51)) < 1e-4, (basis, got)
+
+
 def test_what_is_no_ramp():
     for raw in (None, {}, {"keys": []}, {"keys": [[0, 1, "wavy"]]}, {"keys": [[0, float("nan")]]}, {"keys": [[0, 1], [1]]},
                 {"unit": "m", "keys": [[0, 1], [1, 1]]}, {"keys": [[0, True], [1, 1]]}, {"keys": [[0, 1, ["x"]]]}):
@@ -274,3 +293,15 @@ def test_a_ramp_in_cm(ramp):
     e._rows["position"][0].editingFinished.emit()
     e.app.processEvents()
     assert e.wrote == [{"unit": "cm", "keys": [[0.0, 1.0], [15.0, 0.0]]}]
+
+
+def test_the_page_made_again_keeps_the_point_in_hand_and_the_view(ramp):
+    from tools.fx.grooming.ui_ramp import RampEditor
+    e = ramp([[0.0, 1.0], [0.5, 0.5], [1.0, 0.0]])
+    made = {"unit": "share", "keys": [[0.0, 1.0], [0.5, 0.5], [1.0, 0.0]]}
+    a = RampEditor(e.ui, made, 1.0, print, keep="7/ramp")
+    a.field.pick([2])
+    a.gray_btn.click()
+    b = RampEditor(e.ui, made, 1.0, print, keep="7/ramp")
+    assert b.field.sel == [2] and b.field.gray and b._rows["point"][0].text() == "3"
+    assert RampEditor(e.ui, made, 1.0, print, keep="8/ramp").field.sel == [0]

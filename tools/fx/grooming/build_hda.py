@@ -2835,20 +2835,21 @@ FX_STR = effects_net.STR_STRIDE
 VEX_FX_LIB = r"""
 #define FX_P0 %(p0)d
 // a ramp of the lock's stack (fx_r: u, v pairs from `off`, `nk` keys; unit 1 = u in scene units from the root, else
-// the arc share), linear between keys, held past the ends (effects.ramp_at). No ramp (off < 0): 1
+// the arc share), linear between pairs, held past the ends (effects.ramp_at). No ramp (off < 0): 1
 float fx_ramp(float R[]; float off; float nk; float unit; float s; float L) {
     if (off < 0 || nk < 1) return 1.0;
     float x = unit > 0.5 ? s : (L > 0 ? s / L : 0.0);
     int o = int(off), n = int(nk);
     if (x <= R[o]) return R[o + 1];
-    for (int i = 1; i < n; i++) {
-        float u0 = R[o + 2 * i - 2], u1 = R[o + 2 * i];
-        if (x <= u1) {
-            float t = u1 > u0 ? (x - u0) / (u1 - u0) : 1.0;
-            return lerp(R[o + 2 * i - 1], R[o + 2 * i + 1], t);
-        }
+    if (!(x <= R[o + 2 * n - 2])) return R[o + 2 * n - 1];
+    int a = 0, b = n - 1;       // the first pair at or past x: a curve has hundreds
+    while (b - a > 1) {
+        int m = (a + b) / 2;
+        if (x <= R[o + 2 * m]) b = m; else a = m;
     }
-    return R[o + 2 * n - 1];
+    float u0 = R[o + 2 * b - 2], u1 = R[o + 2 * b];
+    float t = u1 > u0 ? (x - u0) / (u1 - u0) : 1.0;
+    return lerp(R[o + 2 * b - 1], R[o + 2 * b + 1], t);
 }
 float fx_rand(float key; float seed; float salt) {
     float r = rand(set(key, seed, salt));
@@ -2928,24 +2929,22 @@ f@fx_preserve = p[%(p0)d + 4];
 float hold = prim(1, "tip_hold", 0);
 if (hold > 0) f@fx_preserve = 0;
 f@fx_crossover = p[%(p0)d + 5];
-// each clump level's Profile (effects_net._profile: offset, keys and basis of its (u, v) pairs in fx_r) as the
-// %(pk)d keys of Hair Clump's Clump Profile ramp, (u, v, basis) each: a key past the profile's last repeats it, which
-// Hair Clump reads as the same ramp. Read by hscript in each level's hairclump (`fx_pf<level>`)
+// each clump level's Profile (effects_net._profile: the offset in fx_r of its %(pk)d points, (u, v, basis) each) for
+// Hair Clump's Clump Profile ramp. Read by hscript in each level's hairclump (`fx_pf<level>`)
 for (int L = 0; L < 3; L++) {
     int off = int(p[%(p0)d + 9 + L]);
     int nk = int(p[%(p0)d + 12 + L]);
-    float basis = p[%(p0)d + 15 + L];
     float pf[]; resize(pf, 3 * %(pk)d);
     for (int i = 0; i < %(pk)d; i++) {
-        int j = off + 2 * clamp(min(i, nk - 1), 0, %(pk)d);
-        int ok = nk > 0 && j + 1 < len(R);
+        int j = off + 3 * i;
+        int ok = nk > i && j + 2 < len(R);
         pf[3 * i] = ok ? R[j] : float(i) / (%(pk)d - 1);
         pf[3 * i + 1] = ok ? R[j + 1] : 1.0;
-        pf[3 * i + 2] = ok ? basis : 1.0;
+        pf[3 * i + 2] = ok ? R[j + 2] : 1.0;
     }
     setdetailattrib(0, "fx_pf" + itoa(L), pf);
 }
-""" % {"stride": FX_STRIDE, "nstr": FX_STR, "p0": FX_P0, "pk": config.CLUMP_PROFILE_KEYS}
+""" % {"stride": FX_STRIDE, "nstr": FX_STR, "p0": FX_P0, "pk": config.CLUMP_PROFILE_SLOTS}
 
 # W3: the top effect's pass, run apart from the loop over the passes under it (`_effects_stack`): the pass is the last
 # of the stack, whatever was loaded (fx_start)
@@ -4967,8 +4966,8 @@ def _hairclump(sub, name, inputs, level: int, cur_name: str = "fx_cur"):
     c.parm("crossoverrate").setExpression('detail("%s", "fx_crossover", 0)' % cur)
     c.parm("preservelength").setExpression('detail("%s", "fx_preserve", 0)' % cur)
     # the level's Profile: Hair Clump's Clump Profile ramp, its keys read from fx_pf<level> (VEX_FX_CUR)
-    c.parm("clumpprofile").set(config.CLUMP_PROFILE_KEYS)
-    for i in range(config.CLUMP_PROFILE_KEYS):
+    c.parm("clumpprofile").set(config.CLUMP_PROFILE_SLOTS)
+    for i in range(config.CLUMP_PROFILE_SLOTS):
         for k, part in enumerate(("pos", "value", "interp")):
             c.parm("clumpprofile%d%s" % (i + 1, part)).setExpression(
                 'detail("%s", "fx_pf%d", %d)' % (cur, level, 3 * i + k))
