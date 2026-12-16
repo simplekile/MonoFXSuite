@@ -3302,3 +3302,6 @@ user's look in the GUI.
   The user: "ramp ko làm giống hệ thống ramp của houdini đc à", then "Làm giống hệt": our own widget with all seven bases, the point
   fields and presets of Houdini's ramp, hou.Ramp's curve (not Houdini's widget embedded: one ramp a node against one a lock).
   Thickness in #179 first, then the effects' ramps in a stacked PR. Trạng thái: ◐ 157.
+- 2026-12-16, a pick stalls. The user: "khi chọn 1 lọn load bị hơi khựng, là do load UI à". Read in their window: `hair_packed` 515 ms at its last cook (the
+  see-through look remakes the whole head's display), mouse handlers ~40 ms, the panel's part not measured. The user: "Sửa sau ramp": measure,
+  then only the locks entering and leaving the focus. Trạng thái: ○ 157, after the ramp PRs.
