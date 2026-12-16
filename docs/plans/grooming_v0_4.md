@@ -3304,4 +3304,5 @@ user's look in the GUI.
   Thickness in #179 first, then the effects' ramps in a stacked PR. Trạng thái: ◐ 157.
 - 2026-12-16, a pick stalls. The user: "khi chọn 1 lọn load bị hơi khựng, là do load UI à". Read in their window: `hair_packed` 515 ms at its last cook (the
   see-through look remakes the whole head's display), mouse handlers ~40 ms, the panel's part not measured. The user: "Sửa sau ramp": measure,
-  then only the locks entering and leaving the focus. Trạng thái: ○ 157, after the ramp PRs.
+  then only the locks entering and leaving the focus. Trạng thái: ◐ 159 measures now ("cho 1 ss đo luôn"),
+  ○ 157 fixes after the ramp PRs.
