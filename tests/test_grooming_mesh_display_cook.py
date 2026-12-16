@@ -87,8 +87,8 @@ def test_houdinis_handle_drag_binds_and_ticks_the_carried_preview() -> None:
     assert "self._carry_start(self.hdrag," in begin
     tick = _source("PointsTool", "onHandleToState")
     assert tick.index("self._carry_tick(h)") < tick.index("self.redraw()")
-    # redraw keeps the light preview while either drag (a disc's or the handle's) holds one
-    assert "(self.cur, self.hdrag)" in _source("PointsTool", "redraw")
+    # redraw keeps the preview while either drag (a disc's or the handle's), or the one being written, holds one
+    assert "(self.cur, self.hdrag, self.releasing)" in _source("PointsTool", "redraw")
 
 
 def test_the_viewport_reads_the_hair_only_while_a_shown_lock_draws_hair() -> None:

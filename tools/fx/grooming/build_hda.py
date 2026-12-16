@@ -6763,6 +6763,7 @@ PARM_HELP: dict[str, str] = {
     "isolate_ids": INTERNAL + "the isolated locks (view state, undo off).",
     "split_pending": INTERNAL + "the Root area split a Mesh display edit left to catch up (locks, and the split it applies to).",
     "preview_ids": INTERNAL + "locks drawn light while a slider drags (view state).",
+    "carry_ids": INTERNAL + "locks whose hair a drag draws itself (view state).",
     "strand_ids": INTERNAL + "locks drawn as strands (view state).",
     "focus_ids": INTERNAL + "locks in focus, the others see-through (view state).",
     "fx_solo": INTERNAL + "the soloed effects (view state, never published).",
@@ -7055,6 +7056,9 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     strands = hou.StringParmTemplate("strand_ids", "Locks drawn as strands", 1)
     strands.hide(True)
     ptg.append(strands)
+    carried = hou.StringParmTemplate("carry_ids", "Locks a drag draws itself", 1)
+    carried.hide(True)
+    ptg.append(carried)
     focus = hou.StringParmTemplate("focus_ids", "Locks in focus (the others see-through)", 1)
     focus.hide(True)
     ptg.append(focus)

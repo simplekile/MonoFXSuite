@@ -3039,6 +3039,27 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     Found on the way: in 611a75d a live tick on an older scene baked the split, and the release put back the unbaked
     data over the baked regions, so the release's bake failed ("An attribute with this name already exists"). A tick
     no longer splits, so that cannot happen.
+  - A drag carries the lock's OWN hair (t232, the user 2026-12-16 "thử A đi"; replaces the 48 yellow strands and the outline
+    wherever hair is shown; Mesh / Guides display and a shot's deformed hair keep them):
+    - `grooming_carry.shown_hair` takes the strands on screen from `hair_in_use` with their look (picked locks are real
+      strands there, others inside packed prims); `carry.Affines` binds them (one 4x3 map a spine point, a point blended
+      between its segment's two); a tick is one buffer of P. A held root (`hold=`) lets go over `ROOT_HOLD` 0.2.
+    - The old hair is left out by the hidden view parm `carry_ids` (`adapter.set_carried`, undo off, in
+      `_KEY_SKIP_PARMS`, reset on load): `cook_hair_packed` embeds an empty geometry, nothing is grown, output 1 is the
+      same. Order, so nothing flashes: ours drawn, then theirs out; at the release the write cooks with the parm still
+      set, `show_again`, then ours goes (`self.releasing` keeps it through the write's own redraws; the panel ends the
+      carry after `_edit`).
+    - Over `carry.HAIR_POINTS` 250,000 points: 1 in N of every dragged lock. Helen, a tick without the viewport's draw
+      (quiet machine, then at 76-88 % CPU): hair_back_01 (6,870 strands, all drawn) 9 / 14-20 ms; hair_bang_02 2 / 2-4 ms;
+      5 locks 1 in 5, 13 ms and 20 locks 1 in 16, 27 ms (busy only). Bound once in 25-255 ms; hidden in 5-23 ms, back in
+      4-405 ms (20 locks, Shade on, busy).
+    - Tilt, width and depth read between the handles as the network does (`section_move`); a measured lock's tip opens by
+      tip_profile's rule (`Affines.tip_open`).
+    - Against the release: a tip moved 3 cm lies within 0.02 cm; a section's size within 0.1 cm; bending or moving the
+      whole lock up to 1.6 cm off at the middle's centre (the strands are dealt again there); a root moved 1 cm 0.5-1.2 cm
+      at the root; a gathered tip opened x2 shows 0.8 of the 1.7 cm it gets (Clump lets go at the release).
+    - Live hair on: no carried hair, the real one is regrown live. Check: hython
+      `tests/houdini/grooming/accept_drag_hair.py <suite> <scene> <out>`; draw and look: `drag_hair_gui.py` (GUI).
   - Left (measured, not built): Goat pays ~0.33 s per update whatever it decides (`parts` 0.18 s of which `masks`
     0.15 s: 76 baked layers read and checked against their digest every update; `write` 0.08 s); caching the masks per
     split state is the next lever for P10 on Goat. Goat's Update regions (full) is 3.1 s, 2.1 s of it the write of
