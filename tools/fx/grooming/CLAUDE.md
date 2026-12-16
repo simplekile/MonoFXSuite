@@ -4179,6 +4179,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     the taller curve are user prefs (`ramp_controls`, `ramp_tall`). A drag writes once, on release. Bezier handles are ordinary
     points (2nd and 3rd of each four, `tangents`), as in hou.Ramp. Presets only in the gear's menu, ours first, the one
     the ramp is marked; no button row for them, on any ramp (the user, 2026-12-16).
+    A new panel event needs its `ui.on` line in `controller.bind`: `_fire` drops an event nobody listens to without a word
+    (this ramp was drawn and never written until the user's look); `tests/test_grooming_events.py` scans them all.
   - The effects' ramps are the same (`RampEditor` with `keep`: the page is made again after every write, so the point in
     hand and the view stay under that name; `fx.clean_ramp` = `ramp_curve.clean`). `fx_r` holds `samples`' pairs, read by
     binary search in `fx_ramp`. A ramp in cm is evaluated scaled to 0..1: hou.Ramp clamps positions to 1. A Clump's
