@@ -25,7 +25,7 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (QBoxLayout, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QToolButton,
                                QVBoxLayout, QWidget)
 
@@ -74,6 +74,7 @@ ICONS = {
     "fx-trash": '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>'
                 '<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
     "fx-plus": '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    "info": '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
     "fx-minus": '<path d="M5 12h14"/>',
     "fx-check": '<path d="M20 6 9 17l-5-5"/>',
     "fx-alert": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/>'
@@ -99,7 +100,6 @@ OK = STATUS_COLORS["ok"]
 ROW_H = 34                  # px at 1: an effect / mask row (24 px targets inside it)
 DIVIDER_H = 28
 CHIP_BORDER = "rgba(163, 163, 174, 0.7)"   # TEXT_LABEL at 70 % (t107: 45 % was 2.46:1, 70 % is 4.15:1)
-HINT = "Drag the grip to reorder; Alt+click an eye solos; Section shape stays at the bottom"
 
 
 def _ui():
@@ -178,61 +178,8 @@ def set_counts(ui, locks: int | None = None, effects: int | None = None) -> None
 
 
 def show_effects_tab(ui) -> None:
-    """The Effects menu's "Guide stack": the selected lock row's Guide cell opens."""
+    """The Effects menu: the picked row's Guide cell opens."""
     ui._fire("open_effect")
-
-
-def _tool(ui, icon: str, tip: str, event: str | None = None, *args) -> QToolButton:
-    b = ui._icon_button(icon, tip)
-    if event:
-        b.clicked.connect(lambda: ui._fire(event, *args))
-    return b
-
-
-def _add_menu(ui, parent) -> QMenu:
-    z = ui.z
-    m = QMenu(parent)
-    from tools.fx.grooming.effects_panel import ADD_LABELS, KIND_TIPS
-    for k, word in ADD_LABELS.items():
-        a = m.addAction(K._crisp_icon(KIND_ICON[k], z.px(16), TEXT_LABEL), word)
-        a.setToolTip(KIND_TIPS[k])
-        a.triggered.connect(lambda _c=False, kind=k: ui._fire("effects_add", kind))
-    m.addSeparator()
-    a = m.addAction(K._crisp_icon("fx-section", z.px(16), TEXT_LABEL), "Section shape: always at the bottom")
-    a.setEnabled(False)
-    m.addSeparator()
-    m.addAction(K._crisp_icon("fx-brush", z.px(16), TEXT_LABEL), "Paint mask on the selected effect").triggered.connect(
-        lambda: ui._fire("effects_mask_add", "paint"))
-    m.addAction(K._crisp_icon("fx-fill", z.px(16), TEXT_LABEL), "Fill mask on the selected effect").triggered.connect(
-        lambda: ui._fire("effects_mask_add", "fill"))
-    m.setToolTipsVisible(True)
-    return m
-
-
-def build_tools(ui, row: QHBoxLayout) -> None:
-    """The Guide cell's tools in the Layers toolbar: add an effect (menu), add a mask (menu), duplicate, up, down,
-    delete. They act on the picked Guide stack's row (its effects take it as their scope) and its selected effect."""
-    z = ui.z
-    add = _tool(ui, "fx-plus", "Add effect on the picked row: Clump levels, Curl, Kink, Frizz, Length, Bend (goes on"
-                               " top of its stack)")
-    add.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-    add.setMenu(_add_menu(ui, add))
-    mask = _tool(ui, "fx-mask", "Add mask to the selected effect: paint (painted on the scalp) or fill")
-    mask.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-    mm = QMenu(mask)
-    mm.addAction(K._crisp_icon("fx-brush", z.px(15), TEXT_LABEL), "Paint mask").triggered.connect(
-        lambda: ui._fire("effects_mask_add", "paint"))
-    mm.addAction(K._crisp_icon("fx-fill", z.px(15), TEXT_LABEL), "Fill mask").triggered.connect(
-        lambda: ui._fire("effects_mask_add", "fill"))
-    mask.setMenu(mm)
-    dup = _tool(ui, "fx-copy", "Duplicate the selected effect (its masks are not copied)", "effects_duplicate")
-    up = _tool(ui, "fx-up", "Move up: acts later", "effects_step", True)
-    down = _tool(ui, "fx-down", "Move down: acts earlier", "effects_step", False)
-    delete = _tool(ui, "fx-trash", "Delete the selected effect or mask (Del)", "effects_remove")
-    for b in (add, mask, dup, up, down, delete):
-        row.addWidget(b)
-        b.setVisible(False)
-    ui._fx_tools = {"add": add, "mask": mask, "copy": dup, "up": up, "down": down, "delete": delete}
 
 
 def show_effects(ui, rows: list[dict], head: dict) -> None:
@@ -244,19 +191,14 @@ def show_effects(ui, rows: list[dict], head: dict) -> None:
 
 
 def _head_state(ui, head: dict) -> None:
-    """The Guide tools and Solo off: what changes with the selection."""
-    t = getattr(ui, "_fx_tools", None)
-    if t:
-        t["mask"].setEnabled(bool(head.get("can_mask")))
-        t["copy"].setEnabled(bool(head.get("can_copy")))
-        t["up"].setEnabled(bool(head.get("can_up")))
-        t["down"].setEnabled(bool(head.get("can_down")))
-        t["delete"].setEnabled(bool(head.get("can_delete")))
+    """The shelf's target and Solo off: what changes with the selection."""
     solo_bar = getattr(ui, "_fx_solo_bar", None)
     if solo_bar is not None:
         solo_bar.setVisible(bool(head.get("solo")))
         solo_bar.setToolTip(head.get("solo_note") or "Every effect that is on runs again")
     set_counts(ui, effects=head.get("count", len(getattr(ui, "_fx_order", []))))
+    from tools.fx.grooming import ui_shelf
+    ui_shelf.set_target(ui)
 
 
 def set_selection(ui, selection: tuple[str, tuple]) -> None:
@@ -1023,30 +965,43 @@ def _head(ui, props: dict) -> None:
 
 
 def effect_props(ui, props: dict) -> None:
-    """Properties of the selected effect: head, its actions, its own parameters, Section shape's editors, Strength
-    and spread, Influence."""
+    """Properties of an effect: what it is, where it lies and what it changes, its own numbers, then where it acts. The
+    Section shape editor (a lock's own shape, not an effect) uses the same page with a way back to the lock."""
+    U = _ui()
     z, lay = ui.z, ui._props_lay
     eid = props["id"]
+    section = props.get("effect") == "section"
+    if section:
+        back = QToolButton()
+        back.setProperty("flat", True)
+        back.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        back.setIcon(K._crisp_icon("arrow-left", z.px(15), TEXT_LABEL))
+        back.setText(f"  {props.get('back', 'Back')}")
+        back.setToolTip("Back to the Properties of what this edits")
+        back.setAccessibleName("Back")
+        back.setMinimumHeight(max(24, z.px(28)))
+        back.clicked.connect(lambda: ui._fire("section_back"))
+        lay.addWidget(back, 0, Qt.AlignmentFlag.AlignLeft)
     _head(ui, props)
+    if props.get("where"):
+        where = U._label(props["where"], "meta", TEXT_PRIMARY)
+        where.setWordWrap(True)
+        where.setContentsMargins(0, z.px(6), 0, 0)
+        lay.addWidget(where)
     for n in props.get("notes", []):
         lay.addWidget(_line_note(ui, n, warn=n.startswith(("Off", "Not soloed"))))
-    if props.get("effect") == "tilt":
-        lay.addStretch(1)
-        return
-    acts = QWidget()
-    ah = QHBoxLayout(acts)
-    ah.setContentsMargins(0, z.px(8), 0, 0)
-    ah.setSpacing(z.px(6))
-    on = bool(props.get("on"))   # W1 (notes 3, 21): the word follows the eye ("On" beside a crossed eye read wrong)
-    ah.addWidget(_toggle(ui, "On" if on else "Off", on, props.get("on_tip") or "The effect on / off (its eye in the"
-                         " stack)", lambda _on: ui._fire("effects_toggle", eid), icon="eye" if on else "eye-off"))
-    if config.SHOW_INFLUENCE:          # hidden until v0.3.1 (the user, 2026-12-04)
-        ah.addWidget(_toggle(ui, "Color by influence", bool(props.get("influence_on")),
-                             "The viewport's strands coloured by this effect's weight (white 1, dark 0). View only",
-                             lambda on: ui._fire("set_influence", eid if on else None), icon="fx-influence"))
-    ah.addStretch(1)
-    lay.addWidget(acts)
-    if props.get("effect") == "section":
+    if not section:
+        on = bool(props.get("on"))   # W1 (notes 3, 21): the word follows the eye ("On" beside a crossed eye read wrong)
+        acts = [_toggle(ui, "On" if on else "Off", on, props.get("on_tip") or "The effect on / off (its eye in the"
+                        " stack)", lambda _on: ui._fire("effects_toggle", eid), icon="eye" if on else "eye-off"),
+                _to_button(ui, eid)]
+        if config.SHOW_INFLUENCE:          # hidden until v0.3.1 (the user, 2026-12-04)
+            acts.append(_toggle(ui, "Color by influence", bool(props.get("influence_on")),
+                                "The viewport's strands coloured by this effect's weight (white 1, dark 0). View only",
+                                lambda on: ui._fire("set_influence", eid if on else None), icon="fx-influence"))
+        lay.addSpacing(z.px(8))
+        lay.addWidget(U._WrapRow(acts, z.px(6)))
+    if section:
         section_props(ui, eid, props["section"])
     elif props.get("params"):
         lay.addWidget(_caps(ui, config.EFFECT_LABELS.get(props["effect"], props["effect"])))
@@ -1057,22 +1012,40 @@ def effect_props(ui, props: dict) -> None:
     _params(ui, eid, props.get("spread", []), lay)
     inf = props.get("influence")
     if inf:
-        _influence(ui, eid, inf)
+        _influence(ui, eid, inf, section)
     lay.addStretch(1)
 
 
-def _influence(ui, eid: int, inf: dict) -> None:
+def _to_button(ui, eid: int) -> QToolButton:
+    """"Move or copy to...": the effect's two menus, as its right click has them."""
+    from tools.fx.grooming import ui_shelf
+    z = ui.z
+    b = QToolButton()
+    b.setText("  Move or copy to...")
+    b.setProperty("toggle", True)
+    b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+    b.setIcon(K._crisp_icon("folder-input", z.px(15), TEXT_LABEL))
+    b.setMinimumHeight(max(24, z.px(28)))
+    b.setToolTip("Put this effect on another row: All locks, a group or a lock. A drag onto the row does the same"
+                 " (Ctrl: a copy)")
+    b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+    menu = QMenu(b)
+
+    def fill() -> None:
+        menu.clear()
+        st = ui._ask("effect_menu", eid) or {}
+        ui_shelf.to_menu(ui, menu, "Move to...", "folder-input", "effects_move_to", eid, st.get("owner"))
+        ui_shelf.to_menu(ui, menu, "Copy to...", "fx-copy", "effects_copy_to", eid, None)
+    menu.aboutToShow.connect(fill)
+    b.setMenu(menu)
+    return b
+
+
+def _influence(ui, eid: int, inf: dict, section: bool = False) -> None:
     U = _ui()
     z, lay = ui.z, ui._props_lay
-    lay.addWidget(_caps(ui, "Influence"))
+    lay.addWidget(_caps(ui, "Where it acts"))
     lay.addWidget(ui_line())
-    scope = _combo(ui, list(enumerate(inf["owners"])), inf["owner_index"],
-                   lambda i: ui._fire("effects_set_scope", eid, int(i)),
-                   "Which locks it acts on: All locks, a group, the selected locks or one lock")
-    scope_tip = ("Which locks it acts on: All locks, a group, the selected locks or one lock"
-                 + (". Its value is set per lock (Locks › Settings); Scope, Masks and the ramp still narrow where it"
-                    " acts" if inf.get("base_linked") else ""))
-    lay.addWidget(_row(ui, "Scope", scope, scope_tip))   # W1 (note 21): the sentence is the tooltip
     mw = QWidget()
     mh = QHBoxLayout(mw)
     mh.setContentsMargins(0, 0, 0, 0)
@@ -1094,7 +1067,16 @@ def _influence(ui, eid: int, inf: dict) -> None:
     add.setMenu(menu)
     add.setToolTip("A paint or fill mask under this effect: white = it acts, black = it does not")
     mh.addWidget(add, 0, Qt.AlignmentFlag.AlignTop)
-    lay.addWidget(_row(ui, "Masks", mw))
+    if not section:
+        lay.addWidget(_row(ui, "Masks", mw))
+    elif inf.get("mask_ids"):      # an older scene's masks on Section shape: they act; they can only be taken off here
+        add.setMenu(None)
+        add.setText("Remove")
+        add.setIcon(QIcon())
+        add.setPopupMode(QToolButton.ToolButtonPopupMode.DelayedPopup)
+        add.setToolTip("Section shape takes no new mask. Removes the last one; Ctrl+Z brings it back")
+        add.clicked.connect(lambda: ui._fire("effects_mask_remove", inf["mask_ids"][-1]))
+        lay.addWidget(_row(ui, "Masks", mw))
     ramp = inf.get("ramp")
     unit = (ramp or {}).get("unit", "share")
     top = QWidget()
@@ -1364,28 +1346,141 @@ def dropdown(ui, items: list, current, on_pick) -> QComboBox:
     return c
 
 
-def effects_head(props: dict) -> str:
-    """The head of "Effects on this lock" (P1, t200: Properties are set in place only while it stays the same)."""
-    return "On this lock" if len(props.get("state", {}).get("lock_ids", [1])) <= 1 else "On these locks"
+def effects_shape(props: dict) -> list:
+    """What must stay the same of the Effects tab for a refresh to set its rows in place (P1, t200): the rows, whose they
+    are and what they offer; never their numbers or why one does not act."""
+    empty = bool(props.get("effects_empty"))
+    return [empty, empty and props.get("effects_words"), empty and props.get("effects_none_at_all")] + [
+        (r["id"], r["effect"], r["name"], r["own"], r["source"], r["can_own"]) for r in props.get("effects_here") or []]
 
 
-def effect_flags(ui, row: QToolButton, why: QLabel, r: dict) -> None:
-    """An "Effects on this lock" row's flags (P1, t200: its build and an in-place refresh set them alike): icon and name
-    in the primary colour where the effect runs on the selection, dimmed where not, and why."""
+def effect_flags(ui, row: QToolButton, why: QLabel, value: QLabel, r: dict) -> None:
+    """An Effects tab row's flags (P1, t200: its build and an in-place refresh set them alike): icon and name in the
+    primary colour where the effect runs on the selection, dimmed where not, its number and why."""
     color = TEXT_PRIMARY if r["runs"] else _ui().DIM
     sheet = f"color: {color}; text-align: left;"
     if row.styleSheet() != sheet:
         row.setIcon(K._crisp_icon(KIND_ICON.get(r["effect"], "fx-section"), ui.z.px(15), color))
         row.setStyleSheet(sheet)
-    if why.text() != r["why"]:
-        why.setText(r["why"])
+    text = r["why"] if r["own"] else ", ".join(t for t in (f"from {r['source']}", r["why"]) if t)
+    if why.text() != text:
+        why.setText(text)
+    if value.text() != r["value"]:
+        value.setText(r["value"])
+
+
+def _add_list(ui, props: dict, lay) -> None:
+    """All locks with no effect: what an effect can do, one line each with its +."""
+    from tools.fx.grooming.effects_panel import ADD_LABELS, KIND_LINES, KIND_TIPS
+    U = _ui()
+    z = ui.z
+    text = ("No effect yet. The strands follow the hair mesh as it was measured." if props.get("effects_none_at_all")
+            else "No effect on All locks. Some groups or locks have their own.")
+    lay.addWidget(_line_note(ui, text, icon="info"))
+    lay.addWidget(_caps(ui, "Add an effect", U._label(f"to {props.get('effects_words', '')}", "small")))
+    lay.addWidget(ui_line())
+    for kind, word in ADD_LABELS.items():
+        line = QWidget()
+        h = QHBoxLayout(line)
+        h.setContentsMargins(z.px(4), z.px(3), 0, z.px(3))
+        h.setSpacing(z.px(8))
+        h.addWidget(_pix(KIND_ICON[kind], z.px(16), TEXT_LABEL), 0, Qt.AlignmentFlag.AlignVCenter)
+        texts = QVBoxLayout()
+        texts.setContentsMargins(0, 0, 0, 0)
+        texts.setSpacing(0)
+        texts.addWidget(U._label(word, "name"))
+        about = U._label(KIND_LINES[kind], "small")
+        about.setWordWrap(True)
+        texts.addWidget(about)
+        h.addLayout(texts, 1)
+        b = ui._icon_button("fx-plus", f"Add {word}. {KIND_TIPS[kind]}")
+        b.setAccessibleName(f"Add {word} to {props.get('effects_name', '')}")
+        b.clicked.connect(lambda _c=False, k=kind: ui._fire("effects_add", k))
+        h.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
+        lay.addWidget(line)
+
+
+def effect_rows(ui, props: dict, lay) -> list:
+    """The Effects tab of a lock row: the effects lying on it, then the ones that reach it from the rows above, each with
+    Make own (a copy on this row, in place of the one above). Returns (button, why, value) a row."""
+    U = _ui()
+    z = ui.z
+    here = props.get("effects_here") or []
+    if props.get("effects_empty"):
+        _add_list(ui, props, lay)
+        return []
+    name = props.get("effects_name", "")
+    own = [r for r in here if r["own"]]
+    above = [r for r in here if not r["own"]]
+    made: list = []
+    named: list = []        # what says the row's name, set again by `name_effects` when another row is picked
+
+    def part(title: str, rows: list, none: str) -> None:
+        head = _caps(ui, title, U._label("top acts last", "small") if len(rows) > 1 else None)
+        if rows is own:
+            named.append((head.layout().itemAt(0).widget().setText, lambda n: own_caption(n).upper()))
+        lay.addWidget(head)
+        lay.addWidget(ui_line())
+        if not rows:
+            lab = U._label(none, "small")
+            lab.setWordWrap(True)
+            lab.setContentsMargins(z.px(4), z.px(6), 0, z.px(2))
+            lay.addWidget(lab)
+        for r in rows:
+            line = QWidget()
+            lh = QHBoxLayout(line)
+            lh.setContentsMargins(0, 0, 0, 0)
+            lh.setSpacing(z.px(8))
+            row = QToolButton()
+            row.setProperty("flat", True)
+            row.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            row.setText(f"  {r['name']}")
+            row.setToolTip("Open it in the tree" if r["own"] else f"Open it on {r['source']}")
+            row.setMinimumHeight(max(24, z.px(28)))
+            row.clicked.connect(lambda _c=False, i=r["id"]: ui._fire("open_effect", i))
+            lh.addWidget(row)
+            why = U._label("", "small")
+            why.setWordWrap(True)
+            lh.addWidget(why, 1)
+            value = U._label("", "small", TEXT_PRIMARY)
+            lh.addWidget(value)
+            effect_flags(ui, row, why, value, r)
+            if r["can_own"]:
+                b = QToolButton()
+                b.setText("Make own")
+                b.setProperty("toggle", True)
+                b.setMinimumHeight(max(24, z.px(26)))
+                tip = f"A copy on {{}}, in place of the one on {r['source']}. The other locks keep theirs"
+                b.setToolTip(tip.format(name))
+                named.append((b.setToolTip, tip.format))
+                b.setAccessibleName(f"Make own {r['name']}")
+                b.clicked.connect(lambda _c=False, i=r["id"]: ui._fire("effects_make_own", i))
+                lh.addWidget(b)
+            lay.addWidget(line)
+            made.append((row, why, value))
+
+    part(own_caption(name), own, "None of its own. Add one from the shelf over the tree, or the + of its row.")
+    if above:
+        part("From the rows above", above, "")
+    ui._fx_named = named
+    return made
+
+
+def own_caption(name: str) -> str:
+    return f"Effects on {name}"
+
+
+def name_effects(ui, name: str) -> None:
+    """The Effects tab says another row's name (P1, t200: a pick of another lock with the same effects sets its Properties
+    in place)."""
+    for put, words in ui._fx_named:
+        put(words(name))
 
 
 def lock_extras(ui, props: dict, lay=None, parts: tuple = ("section", "effects")) -> list:
-    """A lock's (group's, All locks') properties: the Section row under the settings, then "Effects on this lock".
-    A5 look B: the Section row goes on the Settings tab's page and the effects on the Effects tab's (`lay`). Returns the
-    effect rows made, (button, why) each (P1, t200: a refresh sets their flags in place)."""
-    U = _ui()
+    """A lock's (group's, All locks') properties: its own shape (Section shape, Tilt) on the Settings tab's page, and
+    the effects on the Effects tab's (`lay`). Returns the effect rows made, (button, why, value) each (P1, t200: a refresh
+    sets them in place)."""
     z = ui.z
     lay = lay if lay is not None else ui._props_lay
     sec = props.get("section_row") if "section" in parts else None
@@ -1418,39 +1513,26 @@ def lock_extras(ui, props: dict, lay=None, parts: tuple = ("section", "effects")
         hh.setSpacing(z.px(10))
         hh.addWidget(b)
         hh.addStretch(1)
-        lay.addWidget(_row(ui, "Cross-section", holder, "The cross-section shape of the strands (Section shape effect)"))
-    here = props.get("effects_here") if "effects" in parts else None
-    made: list = []
-    if here:
-        head = QWidget()
-        hh = QHBoxLayout(head)
-        hh.setContentsMargins(z.px(4), z.px(2), 0, z.px(4))
-        hh.addWidget(U._label(effects_head(props), "small"))
+        lay.addWidget(_row(ui, "Section shape", holder, "The shape of the lock's cross-section"))
+    tilt = props.get("tilt_row") if "section" in parts else None
+    if tilt:
+        edit = QToolButton()
+        edit.setText("Edit points")
+        edit.setProperty("toggle", True)
+        edit.setMinimumHeight(max(24, z.px(28)))
+        edit.setToolTip("Each handle's tilt is set in Edit points (Enter), in the viewport")
+        edit.clicked.connect(lambda: ui._fire("set_tool", "points"))
+        holder = QWidget()
+        hh = QHBoxLayout(holder)
+        hh.setContentsMargins(0, 0, 0, 0)
+        hh.setSpacing(z.px(10))
+        hh.addWidget(_ui()._label(tilt["text"], "small", TEXT_PRIMARY))
+        hh.addWidget(edit)
         hh.addStretch(1)
-        hh.addWidget(U._label("top acts last", "small"))
-        lay.addWidget(head)
-        for r in here:
-            row = QToolButton()
-            row.setProperty("flat", True)
-            row.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            row.setText(f"  {r['name']}")
-            row.setToolTip("Open it in the lock row's Guide stack")
-            row.setMinimumHeight(max(24, z.px(28)))
-            row.clicked.connect(lambda _c=False, i=r["id"]: ui._fire("open_effect", i))
-            line = QWidget()
-            lh = QHBoxLayout(line)
-            lh.setContentsMargins(0, 0, 0, 0)
-            lh.addWidget(row, 1)
-            why = U._label(r["why"], "small")
-            effect_flags(ui, row, why, r)   # its icon and colour: runs here or not
-            if getattr(ui, "_tight", False):   # tight: the reason wraps under its own width (t128: 400 px at UI 1.5)
-                why.setWordWrap(True)
-                why.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                why.setMinimumWidth(ui.z.px(60))
-            lh.addWidget(why)
-            lay.addWidget(line)
-            made.append((row, why))
-    return made
+        lay.addWidget(_row(ui, "Tilt", holder, "How far the lock's section is turned about its own line, per handle"))
+    if "effects" in parts and "effects_here" in props:
+        return effect_rows(ui, props, lay)
+    return []
 
 
 # ---------------------------------------------------------------------------
@@ -1489,5 +1571,5 @@ def set_influence_choice(ui, name: str, on: bool) -> None:
     combo.setMinimumWidth(min(words + ui.z.px(84), ui.z.px(260)))   # padding, arrow and frame: measured in a grab
 
 
-__all__ = ["build_left", "build_tools", "show_effects_tab", "show_effects", "set_selection", "effect_props", "mask_props",
-           "lock_extras", "effects_head", "effect_flags", "set_influence_choice", "sheet", "set_counts"]
+__all__ = ["build_left", "show_effects_tab", "show_effects", "set_selection", "effect_props", "mask_props",
+           "lock_extras", "effects_shape", "name_effects", "effect_flags", "set_influence_choice", "sheet", "set_counts"]

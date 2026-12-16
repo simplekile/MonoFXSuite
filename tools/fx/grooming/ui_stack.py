@@ -5,12 +5,14 @@ No Locks list over a Layers panel any more: All locks and the groups are folders
 of these rows carries two cells, Skin and Guide (Painter's content and mask thumbnails):
   - the Skin cell is the row's skin swatch (skin tint, density dots, its root area patch in the lock's colour), the
     Guide cell its strand (what the effects that reach it do: plain, curl, frizz, twist; many on a folder);
-  - a click on a cell picks it: its stack shows under the row as indented sub-rows (Skin: the density / influence
-    layers and their masks, v0.2a; Guide: the effects that act on the row and their masks, v0.3), and the Layers
-    toolbar acts on it ("on hair_back_05 › Guide"). The picked cell of the row the toolbar acts on is outlined in the
-    pick colour, with a guide line down its stack; another row's open cell keeps a thin outline in the meta colour;
+  - a click on a cell picks it: its stack shows under the row as indented sub-rows (Skin: the density layers and their
+    masks; Guide: the effects lying on that row, t231, and one quiet line for what reaches it from above), and the shelf
+    over the tree adds to it (`ui_shelf`). The picked cell of that row is outlined in the pick colour, with a guide line
+    down its stack; another row's open cell keeps a thin outline in the meta colour;
+  - the + at the right end of the picked row, and a right click on a cell, open what can be added there;
   - a stack row is a tree item like any other: its eye (Alt+click solos an effect), F2 / double click renames, Del
-    deletes, a drag reorders the stack, a right click opens the row's menu; opacity and the rest are in Properties.
+    deletes; a drag inside the stack reorders, onto another row moves the effect there, with Ctrl it copies, and a tag
+    beside the mouse says what the drop does; a right click opens the row's menu.
 The controller's part is `cells.CellsMixin`; `ui.py` (CRLF) has only the hooks. Everything here is drawing, hit tests
 and events fired through `ui._fire`. No data is kept here but what the tree shows.
 """
@@ -22,19 +24,21 @@ from typing import Any
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QToolButton, QTreeWidgetItem, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QSizePolicy, QToolButton, QTreeWidgetItem, QWidget
 
 from tools.fx.auto_material.ui import ACCENT, LUCIDE, TEXT_LABEL, TEXT_META, TEXT_PRIMARY
 from tools.fx.grooming import config
 from tools.fx.grooming import ui_look as K
-from tools.fx.grooming.cells import CELL_GUIDE, CELL_ROW_KINDS, CELL_SKIN, CELL_WORDS
+from tools.fx.grooming import ui_shelf as SF
+from tools.fx.grooming.cells import CELL_GUIDE, CELL_ROW_KINDS, CELL_SKIN
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
 from tools.fx.grooming.layers import MODE_SHORT, SEL_LAYER
 
 LUCIDE.setdefault("chevrons-down-up", '<path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/>')
 
-DIVIDER = "divider"
-STACK_KINDS = (SEL_EFFECT, SEL_EFFECT_MASK, DIVIDER)
+NOTE = "note"            # the quiet line under a Guide stack: what comes from the rows above
+STACK_KINDS = (SEL_EFFECT, SEL_EFFECT_MASK, NOTE)
+PLUS_PX = 24             # the + at the right end of the picked (and the hovered) row
 ROW_PX, STACK_PX, MASK_PX = 36, 30, 24      # a lock row, a stack row, a mask row (the mockup's .kr / .er / .mr)
 CELL_PX, STACK_CELL_PX, CELL_GAP = 28, 22, 3
 STACK_BG = "#1c1c21"     # the open row and its stack (the mockup's viewAlt): one step over PANE, under BG_HOVER
@@ -59,9 +63,9 @@ def row_px(row: dict | None) -> int:
     """A row's height at scale 1: lock rows 36, stack rows 30, masks 24."""
     row = row or {}
     kind = row.get("kind")
-    if kind == SEL_EFFECT_MASK or (kind == SEL_LAYER and row.get("layer") in ("paint", "fill")):
+    if kind in (SEL_EFFECT_MASK, NOTE) or (kind == SEL_LAYER and row.get("layer") in ("paint", "fill")):
         return MASK_PX
-    if kind in (SEL_EFFECT, DIVIDER, SEL_LAYER):
+    if kind in (SEL_EFFECT, SEL_LAYER):
         return STACK_PX
     return ROW_PX
 
@@ -251,6 +255,48 @@ def cell_at(tree, item, pos: QPoint) -> str | None:
     return None
 
 
+def _name_rect(tree, item) -> QRect:
+    U = _ui()
+    rect = tree.visualItemRect(item)
+    name = tree.visualRect(tree.indexFromItem(item, U.COL_NAME))
+    return QRect(name.left(), rect.top(), name.width(), rect.height())
+
+
+def plus_rect(z, rect: QRect) -> QRect:
+    """The + in a lock row's name cell (paint and hit test share it)."""
+    size = max(24, z.px(PLUS_PX))
+    return QRect(rect.right() - size - z.px(2), rect.center().y() - size // 2 + 1, size, size)
+
+
+def has_plus(tree, index, row: dict | None) -> bool:
+    """The + shows on the picked rows and the one under the mouse."""
+    return bool(row) and row.get("kind") in CELL_ROW_KINDS and not row.get("deleted") and (
+        tree.is_selected(index) or tree.is_hovered(index))
+
+
+def paint_plus(tree, painter: QPainter, rect: QRect) -> None:
+    z = tree.z
+    r = plus_rect(z, rect)
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(K.BUTTON_HOVER))
+    painter.drawRoundedRect(r.adjusted(1, 1, -1, -1), z.px(5), z.px(5))
+    size = z.px(14)
+    K._crisp_icon("fx-plus", size, TEXT_PRIMARY).paint(painter, QRect(r.center().x() - size // 2 + 1,
+                                                                      r.center().y() - size // 2 + 1, size, size))
+    painter.restore()
+
+
+def plus_at(tree, item, pos: QPoint) -> bool:
+    U = _ui()
+    if item is None:
+        return False
+    index = tree.indexFromItem(item, U.COL_NAME)
+    return has_plus(tree, index, item.data(U.COL_NAME, U.ROLE_ROW)) and plus_rect(
+        tree.z, _name_rect(tree, item)).contains(pos)
+
+
 # ---------------------------------------------------------------------------
 # The guide line down an open stack
 # ---------------------------------------------------------------------------
@@ -278,9 +324,9 @@ def effect_parts(row: dict) -> list[tuple[str, str]]:
     parts: list[tuple[str, str]] = []
     if row["kind"] == SEL_EFFECT:
         pct = row.get("opacity", 100)
+        if row.get("value"):      # its main number, then its opacity
+            parts.append((row["value"], TEXT_LABEL))
         parts.append((f"{pct:g}%" if isinstance(pct, (int, float)) else str(pct), TEXT_LABEL))
-        if row.get("chip"):
-            parts.append((row["chip"], TEXT_LABEL))
         if row.get("solo"):
             parts.append(("solo", TEXT_PRIMARY))
         elif row.get("soloed_out") and row.get("on", True):   # states v02 (2): ticked, but solo holds it
@@ -310,27 +356,29 @@ def _stack_item(ui, row: dict, owner_cur: bool) -> QTreeWidgetItem:
     kind = row["kind"]
     dim = (kind == SEL_EFFECT and (not row.get("on", True) or row.get("soloed_out"))) or \
           (kind == SEL_EFFECT_MASK and (not row.get("on", True) or not row.get("effect_on", True)))
-    row = dict(row, parts=effect_parts(row) if kind != DIVIDER else [], dimmed=bool(dim), owner_cur=owner_cur)
+    row = dict(row, parts=effect_parts(row), dimmed=bool(dim), owner_cur=owner_cur)
     row.pop("masks", None)
     item.setData(U.COL_NAME, U.ROLE_ROW, row)
     item.setText(U.COL_NAME, row["name"])
-    item.setFont(U.COL_NAME, z.font("body") if kind != DIVIDER else z.font("small"))
+    item.setFont(U.COL_NAME, z.font("body") if kind != NOTE else z.font("small"))
     flags = item.flags() & ~Qt.ItemFlag.ItemIsDropEnabled
-    if kind != SEL_EFFECT or row.get("pinned"):
+    if kind != SEL_EFFECT:
         flags &= ~Qt.ItemFlag.ItemIsDragEnabled
-    if kind == SEL_EFFECT_MASK or (kind == SEL_EFFECT and not row.get("base")):
+    if kind == NOTE:
+        flags &= ~Qt.ItemFlag.ItemIsSelectable      # a line to read; a click goes to the row it names
+    else:
         flags |= Qt.ItemFlag.ItemIsEditable          # F2 / double click renames
     item.setFlags(flags)
-    if kind == DIVIDER:
-        item.setForeground(U.COL_NAME, QColor(TEXT_META))
-        item.setIcon(U.COL_NAME, K._crisp_icon(E.KIND_ICON["tilt"], z.px(14), TEXT_META))
-        item.setToolTip(U.COL_NAME, "Lock tilt: the effects under it act before the lock is tilted, the ones over it"
-                                    " after")
+    if kind == NOTE:
+        item.setForeground(U.COL_NAME, QColor(TEXT_LABEL))
+        if row.get("go"):
+            item.setIcon(U.COL_NAME, K._crisp_icon("fx-up", z.px(13), TEXT_LABEL))
+        item.setToolTip(U.COL_NAME, row.get("tip", ""))
     elif kind == SEL_EFFECT:
         color = U.DIM if dim else TEXT_LABEL
         item.setIcon(U.COL_NAME, K._crisp_icon(E.KIND_ICON.get(row.get("effect"), "fx-section"), z.px(15), color))
         item.setToolTip(U.COL_NAME, row.get("tip") or row["name"])
-        item.setToolTip(U.COL_STATUS, "\n".join(t for t in (row.get("chip_tip", ""), row.get("warn", "")) if t))
+        item.setToolTip(U.COL_STATUS, row.get("warn", "") or "Its main number, and its opacity")
         on = row.get("on", True)
         eye_color = U.FAINT if on and row.get("soloed_out") else TEXT_LABEL
         item.setData(U.COL_EYE, U.ROLE_ICON, U._check_icon(on, z.px(16), on and bool(row.get("soloed_out")),
@@ -371,7 +419,7 @@ def add_guide(ui, item: QTreeWidgetItem, row: dict) -> None:
         child = _stack_item(ui, dict(r, owner=owner), cur)
         item.insertChild(at, child)
         at += 1
-        ui._rows[stack_key(r["kind"] if r["kind"] != DIVIDER else DIVIDER, r["id"], owner)] = child
+        ui._rows[stack_key(r["kind"], r["id"], owner)] = child
         for m in r.get("masks", []):
             mi = _stack_item(ui, dict(m, owner=owner), cur)
             child.addChild(mi)
@@ -490,6 +538,16 @@ def press(tree, event) -> bool:
             QTimer.singleShot(0, lambda: ui._fire("pick_cell", row["kind"], row["id"], cell))
             event.accept()
             return True
+        if plus_at(tree, item, pos):       # the +: the picked cell's menu, under it
+            at = tree.viewport().mapToGlobal(plus_rect(tree.z, _name_rect(tree, item)).bottomLeft())
+            QTimer.singleShot(0, lambda: SF.open_cell_menu(ui, row, row.get("cell", CELL_SKIN), at))
+            event.accept()
+            return True
+        if row.get("kind") == NOTE:
+            if row.get("go"):
+                QTimer.singleShot(0, lambda: ui._fire("go_row", *row["go"]))
+            event.accept()
+            return True
     if tree.columnAt(pos.x()) == U.COL_EYE and row.get("kind") in (SEL_EFFECT, SEL_EFFECT_MASK):
         if row["kind"] == SEL_EFFECT:
             if event.modifiers() & Qt.KeyboardModifier.AltModifier:
@@ -500,7 +558,7 @@ def press(tree, event) -> bool:
             ui._fire("effects_mask_set", row["id"], on=not row.get("on", True))
         event.accept()
         return True
-    if tree.columnAt(pos.x()) == U.COL_EYE and row.get("kind") == DIVIDER:
+    if row.get("kind") == NOTE:
         event.accept()
         return True
     return False
@@ -513,7 +571,7 @@ def selected(ui, rows: list[dict], current: dict | None) -> bool:
     if not stack:
         return False
     pick = current if current in stack else stack[0]
-    kind = SEL_EFFECT if pick["kind"] == DIVIDER else pick["kind"]
+    kind = pick["kind"]
     owner = pick.get("owner")
     if owner and owner[0] in CELL_ROW_KINDS:
         ui._fire("select_in_stack", owner[0], owner[1], kind, (pick["id"],))
@@ -529,10 +587,13 @@ def set_selection(ui, selection: tuple[str, tuple]) -> bool:
     if kind not in (SEL_EFFECT, SEL_EFFECT_MASK) or not ids:
         return False
     owner = owner_key(ui)
-    item = ui._rows.get(stack_key(kind, ids[0], owner)) or ui._rows.get(stack_key(DIVIDER, ids[0], owner))
+    item = ui._rows.get(stack_key(kind, ids[0], owner))
     if item is None:   # under another open row
-        item = next((it for k, it in ui._rows.items() if k[0] in (kind, DIVIDER) and isinstance(k[1], tuple)
+        item = next((it for k, it in ui._rows.items() if k[0] == kind and isinstance(k[1], tuple)
                      and k[1][1] == ids[0]), None)
+    if item is None:   # Section shape has no row: the row it edits stays lit
+        back = (ui._props or {}).get("row") or owner
+        item = ui._rows.get(tuple(back)) if back else None
     ui._filling = True
     try:
         ui._tree.clearSelection()
@@ -569,37 +630,45 @@ def delete(ui) -> bool:
 
 
 def menu(ui, row: dict, menu_: QMenu) -> bool:
-    """A stack row's right click: the Effects menu it had (`ui_effects._row_menu`'s items). True when handled."""
+    """A stack row's right click. True when handled."""
     if row.get("kind") not in (SEL_EFFECT, SEL_EFFECT_MASK):
-        return row.get("kind") == DIVIDER
-    U = _ui()
-    E = U.E
+        return row.get("kind") == NOTE
     z = ui.z
     icon = lambda n: K._crisp_icon(n, z.px(15), TEXT_LABEL)   # noqa: E731
     if row["kind"] == SEL_EFFECT:
         eid = row["id"]
+        st = ui._ask("effect_menu", eid) or {}
+        SF.head_action(menu_, st.get("title", row["name"]))
+        if st.get("above") or st.get("on_top"):
+            top = bool(st.get("on_top"))
+            act = menu_.addAction(icon("layers"), "Replace instead" if top else "Add on top instead")
+            act.setToolTip("Only this one acts on these locks" if top else
+                           "The one from the row above runs too, then this one")
+            act.triggered.connect(lambda: ui._fire("effects_on_top", eid, not top))
+        SF.to_menu(ui, menu_, "Move to...", "folder-input", "effects_move_to", eid, st.get("owner"))
+        SF.to_menu(ui, menu_, "Copy to...", "fx-copy", "effects_copy_to", eid, None)
+        menu_.addAction(icon("copy-plus"), "Duplicate").triggered.connect(lambda: ui._fire("effects_duplicate", eid))
+        menu_.addSeparator()
+        for up, word in ((True, "Move up: acts later"), (False, "Move down: acts earlier")):
+            act = menu_.addAction(icon("fx-up" if up else "fx-down"), word)
+            act.setEnabled(bool(st.get("can_up" if up else "can_down")))
+            act.triggered.connect(lambda _c=False, u=up: ui._fire("effects_step", u, eid))
+        menu_.addSeparator()
         menu_.addAction(icon("eye"), "Turn off" if row.get("on", True) else "Turn on").triggered.connect(
             lambda: ui._fire("effects_toggle", eid))
+        menu_.addAction(icon("fx-solo"), "Solo it alone    Alt+click eye").triggered.connect(
+            lambda: ui._fire("effects_solo", eid, True))
         if config.SHOW_INFLUENCE:
             menu_.addAction(icon("fx-influence"), "Color by its influence").triggered.connect(
                 lambda: ui._fire("set_influence", eid))
-        menu_.addAction("Solo it alone    Alt+click eye").triggered.connect(lambda: ui._fire("effects_solo", eid, True))
-        menu_.addSeparator()
         menu_.addAction(icon("fx-brush"), "Add paint mask").triggered.connect(
             lambda: ui._fire("effects_mask_add", "paint", eid))
         menu_.addAction(icon("fx-fill"), "Add fill mask").triggered.connect(
             lambda: ui._fire("effects_mask_add", "fill", eid))
-        if not row.get("pinned"):
-            menu_.addSeparator()
-            menu_.addAction(icon("fx-up"), "Move up: acts later").triggered.connect(
-                lambda: ui._fire("effects_step", True))
-            menu_.addAction(icon("fx-down"), "Move down: acts earlier").triggered.connect(
-                lambda: ui._fire("effects_step", False))
-        if not row.get("base"):
-            menu_.addSeparator()
-            menu_.addAction("Rename    F2").triggered.connect(lambda: _edit(ui, row))
-            menu_.addAction(icon("fx-copy"), "Duplicate").triggered.connect(lambda: ui._fire("effects_duplicate", eid))
-            menu_.addAction(icon("fx-trash"), "Delete    Del").triggered.connect(lambda: ui._fire("effects_remove", eid))
+        menu_.addSeparator()
+        menu_.addAction(icon("pencil"), "Rename    F2").triggered.connect(lambda: _edit(ui, row))
+        menu_.addAction(icon("fx-trash"), "Delete    Del").triggered.connect(lambda: ui._fire("effects_remove", eid))
+        menu_.setToolTipsVisible(True)
     else:
         mid = row["id"]
         menu_.addAction(icon("eye"), "Turn off" if row.get("on", True) else "Turn on").triggered.connect(
@@ -612,7 +681,6 @@ def menu(ui, row: dict, menu_: QMenu) -> bool:
         menu_.addAction("Rename    F2").triggered.connect(lambda: _edit(ui, row))
         menu_.addAction(icon("fx-trash"), "Delete    Del").triggered.connect(
             lambda: ui._fire("effects_mask_remove", mid))
-    _ = E
     return True
 
 
@@ -623,12 +691,18 @@ def _edit(ui, row: dict) -> None:
         ui._tree.editItem(item, _ui().COL_NAME)
 
 
-# ---- drag to reorder an effect inside its stack ----
+# ---- drag an effect: inside its stack it reorders, onto another row it moves (Ctrl: copies); a shelf button adds ----
 def dragged_effect(tree) -> dict | None:
     U = _ui()
     rows = [it.data(U.COL_NAME, U.ROLE_ROW) for it in tree.selectedItems()]
     rows = [r for r in rows if r and r.get("kind") == SEL_EFFECT]
-    return rows[0] if len(rows) == 1 and not rows[0].get("pinned") else None
+    return rows[0] if len(rows) == 1 else None
+
+
+def dragged_kind(event) -> str:
+    """The effect kind of a shelf button's drag, else ""."""
+    mime = event.mimeData()
+    return bytes(mime.data(SF.KIND_MIME)).decode() if mime is not None and mime.hasFormat(SF.KIND_MIME) else ""
 
 
 def drop_index(order_top_first: list[int], dragged: int, target: int, above: bool) -> int | None:
@@ -642,63 +716,91 @@ def drop_index(order_top_first: list[int], dragged: int, target: int, above: boo
     return t + 1 if above else t
 
 
-def plan_effect_drop(tree, pos: QPoint) -> tuple[int, int, QRect, bool] | None:
-    """(effect id, stack place, the target row's rect, above) for a drag of one effect onto another row of the same
-    stack, else None."""
+def plan_effect_drop(tree, pos: QPoint, copy: bool = False, kind: str = "") -> dict | None:
+    """What dropping here does: {"ok", "text", "rect", "line" (a place between two rows, else the row lit), "fire" (the
+    command and its arguments)}. None: nothing to drop on."""
     U = _ui()
-    eff = dragged_effect(tree)
+    ui = tree._ui
+    eff = None if kind else dragged_effect(tree)
     item = tree.itemAt(pos)
-    if eff is None or item is None:
+    if item is None or (eff is None and not kind):
         return None
     row = item.data(U.COL_NAME, U.ROLE_ROW) or {}
     if row.get("kind") == SEL_EFFECT_MASK:   # onto a mask: its effect
         item = item.parent()
         row = item.data(U.COL_NAME, U.ROLE_ROW) or {} if item is not None else {}
-    if row.get("kind") not in (SEL_EFFECT, DIVIDER) or row.get("owner") != eff.get("owner"):
+
+    def wide(it) -> QRect:
+        r = tree.visualItemRect(it)
+        return QRect(0, r.top(), tree.viewport().width(), r.height())
+
+    owner = None
+    if is_stack(row):
+        owner = row.get("owner")
+    elif row.get("kind") in CELL_ROW_KINDS and not row.get("deleted"):
+        owner = (row["kind"], "" if row["kind"] == "defaults" else row["id"])
+    if owner is None:
         return None
-    rect = tree.visualItemRect(item)
-    rect = QRect(0, rect.top(), tree.viewport().width(), rect.height())
-    above = (pos.y() - rect.top()) < rect.height() / 2 or bool(row.get("pinned"))   # Section shape stays at the bottom
-    order = [r["id"] for r in (getattr(tree._ui, "_fx_data", None) or ([], {}))[0]]
-    index = drop_index(order, eff["id"], row["id"], above)
-    if index is None:
-        return None
-    return eff["id"], index, rect, above
+    owner = tuple(owner)
+    holder = ui._rows.get(owner)
+    if eff is not None and not copy and not eff.get("lost") and row.get("kind") == SEL_EFFECT \
+            and not row.get("lost") and owner == tuple(eff.get("owner") or ()):        # inside its own stack: its place
+        rect = wide(item)
+        above = (pos.y() - rect.top()) < rect.height() / 2
+        rows = ((holder.data(U.COL_NAME, U.ROLE_ROW) or {}).get("guide") or []) if holder is not None else []
+        index = drop_index([r["id"] for r in rows if r["kind"] == SEL_EFFECT and not r.get("lost")], eff["id"],
+                           row["id"], above)
+        if index is None:
+            return None
+        return {"ok": True, "text": "", "line": True, "fire": ("effects_move", eff["id"], index, owner),
+                "rect": QRect(0, rect.top() if above else rect.bottom() + 1, rect.width(), 0)}
+    to: tuple = owner
+    if kind and owner[0] == "locks" and not is_stack(row):      # onto one of several picked locks: all of them
+        ids = ui._targets(row)[1]
+        to = ("locks", tuple(ids)) if len(ids) > 1 else to
+    plan = ui._ask("effect_drop", kind or eff["id"], to, copy) or {}
+    fire = ("effects_add", kind, to) if kind else ("effects_copy_to" if copy else "effects_move_to", eff["id"], to)
+    return {"ok": bool(plan.get("ok")), "text": plan.get("text", ""), "line": False, "fire": fire,
+            "rect": wide(holder if holder is not None else item)}
 
 
 # ---------------------------------------------------------------------------
-# The Layers toolbar: one row of tools acting on the picked cell, and the line saying which
+# The head's right end: where the shelf adds, and Solo off
 # ---------------------------------------------------------------------------
-def build_on_line(ui) -> QWidget:
-    """"on hair_back_05 › Guide" with Solo off at its right (solo is view state; the line is there all the time so
-    nothing moves under the mouse)."""
+def _on_label(ui):
+    """A right-aligned line that asks for little and takes what is left (`_FitLabel` is ui.py's: made here, late)."""
     U = _ui()
+
+    class Label(U._FitLabel):
+        def sizeHint(self):  # noqa: N802
+            hint = super().sizeHint()
+            hint.setWidth(ui.z.px(90))     # fixed: the head's one line / two lines never follows the row picked
+            return hint
+
+    lab = Label("small")
+    lab.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    lab.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+    return lab
+
+
+def build_on_line(ui) -> QWidget:
+    """"adds to hair_bang, Guide", and Solo off at its left while an effect is soloed (view state)."""
     z = ui.z
     line = QWidget()
     line.setObjectName("StackOn")
     h = QHBoxLayout(line)
     h.setContentsMargins(0, 0, 0, 0)
     h.setSpacing(z.px(6))
-    label = U._FitLabel("small")
-    label.set_forms("", "")
-    h.addWidget(label, stretch=1)
-    note = U._label("not the selected lock", "small")
-    note.setToolTip("The stack shown is the picked cell's: pick the selected lock's Skin or Guide cell to work on its"
-                    " own")
-    note.setVisible(False)
-    ui._stack_note = note
     off = QToolButton()
     off.setProperty("flat", True)
     off.setText("Solo off")
     off.setToolTip("Every effect that is on runs again")
     off.setFixedHeight(max(24, z.px(24)))
     off.clicked.connect(lambda: ui._fire("effects_solo_off"))
-    pol = off.sizePolicy()
-    pol.setRetainSizeWhenHidden(True)
-    off.setSizePolicy(pol)
-    off.setVisible(False)
     h.addWidget(off)
-    h.addWidget(note)      # at the line's right edge (v14)
+    off.setVisible(False)
+    label = _on_label(ui)
+    h.addWidget(label, stretch=1)
     ui._stack_on = label
     ui._fx_solo_bar = off
     line.setFixedHeight(max(24, z.px(24)))
@@ -706,7 +808,7 @@ def build_on_line(ui) -> QWidget:
 
 
 def show_target(ui, rows: list[dict]) -> None:
-    """After the tree is built: the row the toolbar acts on, its cell, which tools show."""
+    """After the tree is built: the row and the cell the shelf acts on."""
     ui._guides_shown = None   # the stacks were built from the rows: the next show_guides compares with nothing
     target = None
     for row in rows:
@@ -714,40 +816,11 @@ def show_target(ui, rows: list[dict]) -> None:
             if r.get("cell_cur"):
                 target = r
     ui._stack_owner = (target["kind"], "" if target["kind"] == "defaults" else target["id"]) if target else None
-    cell = target.get("cell", CELL_SKIN) if target else CELL_SKIN
-    ui._stack_cell = cell
-    on = getattr(ui, "_stack_on", None)
-    if on is not None:
-        if target:
-            name = target.get("name", "")
-            on.set_forms(f"Stack: {name} › {CELL_WORDS[cell]}", CELL_WORDS[cell])
-            on.setToolTip(f"The tools act on {name}'s {CELL_WORDS[cell]} stack: pick another cell to change it")
-        else:
-            on.set_forms("Pick a Skin or Guide cell", "")
-            on.setToolTip("Each row has two cells: Skin (its density layers) and Guide (its effects)")
-    caps = getattr(ui, "_tools_caps", None)
-    if caps is not None:
-        caps.setText("LAYER" if cell == CELL_SKIN else "EFFECT")
-    note_owner(ui)
-    for name, b in getattr(ui, "_layer_tools", {}).items():
-        b.setVisible(cell == CELL_SKIN)
-    for name, b in getattr(ui, "_fx_tools", {}).items():
-        b.setVisible(cell == CELL_GUIDE)
-
-
-def note_owner(ui) -> None:
-    """v14: "not the selected lock" at the Stack line's right while the stack the tools act on belongs to another
-    row than the selection (picking a lock does not move the stack: its cell does)."""
-    note = getattr(ui, "_stack_note", None)
-    if note is None:
-        return
-    owner = getattr(ui, "_stack_owner", None)
-    sel = getattr(ui, "_last_selection", None)
-    other = False
-    if owner is not None and sel is not None and sel[0] in ("locks", "group", "defaults"):
-        ids = tuple(sel[1]) if sel[0] != "defaults" else ("",)
-        other = not (owner[0] == sel[0] and owner[1] in ids)
-    note.setVisible(other)
+    ui._stack_cell = target.get("cell", CELL_SKIN) if target else CELL_SKIN
+    shelf = getattr(ui, "_shelf", None)
+    if shelf is not None:
+        shelf.set_cell(ui._stack_cell)
+    SF.set_target(ui)
 
 
 def collapse_all(ui) -> None:
@@ -758,7 +831,8 @@ def collapse_all(ui) -> None:
             item.setExpanded(False)
 
 
-__all__ = ["note_owner", "row_px", "paint_cells", "cell_at", "press", "add_stack", "expand_stacks", "show_guides", "show_target",
+__all__ = ["row_px", "paint_cells", "cell_at", "press", "add_stack", "expand_stacks", "show_guides", "show_target",
            "set_selection", "selected", "renamed", "delete", "menu", "plan_effect_drop", "drop_index",
+           "dragged_effect", "dragged_kind", "has_plus", "paint_plus", "plus_at", "plus_rect",
            "build_on_line", "collapse_all", "base_color", "paint_guide_line", "cells_width", "is_stack"]
 _ = (QLabel, QPainterPath)

@@ -2,15 +2,18 @@
 MONO Grooming panel: the effects stack (v0.3, docs/plans/grooming_v0_3.md), the controller's part. Mixed into
 `controller.GroomController`; the view's part is `ui_effects.py`.
 
-Picked mockup (t107, the user, 2026-12-03): A, "Effects tab", with C's selection across tabs. The left pane has two
-tabs, Locks and Effects; Properties show what is selected in either. A lock row selected on the Locks tab stays the
-"reach" selection while effects are picked (`reach_from`): the Effects tab dims the effects that do not reach those
-locks ("not here"), and Section shape edits that lock row's `section` setting (Q10: built-in -> All locks -> group
--> lock). Painter's order: the top row acts last, the newest effect goes on top; base effects (Section shape pinned,
-Clump, Lock tilt as a divider, Length, Frizz) sit at the bottom.
+Picked mockup (t231, the user, 2026-12-16): D, "the shelf". A new groom has no effect. An effect lies on a row of the
+lock tree: All locks, a group or a lock, and shows in that row's Guide stack only; the row says in one quiet line what
+comes from above ("+ 1 from All locks, Clump replaced"). One of a kind already coming from above is REPLACED on those
+locks (`effects.running`), "Add on top instead" runs both; deleting the lower one brings the higher one back. The shelf
+over the tree adds to the picked cell (Skin: density and masks, Guide: an effect); the + of the picked row and a cell's
+right click do the same; a drag moves an effect, Ctrl + drag copies it, Move to / Copy to do it without dragging.
+Section shape and Lock tilt are the lock's own shape: they have no row, a lock's Properties, Shape, edit them
+(`reach_from` = the rows the Section editor edits). Inside a row the top effect acts last (Painter's order).
+Not built (the user): pinning on the shelf, saved effects.
 
-Every write is ONE adapter call, its own undo step (`apps/houdini/grooming_effects.py`: effects_add, effects_set,
-effects_move, effects_remove, effects_mask_add, effects_section, effects_outline_*; an effect's mask rows use the
+Every write is ONE adapter call, its own undo step (`apps/houdini/grooming_effects.py`: effects_put, effects_copy,
+effects_rehome, effects_step, effects_set, effects_remove, effects_mask_add, effects_section, effects_outline_*; an effect's mask rows use the
 density layers' mask_set / mask_remove / mask_fill / paint_enter, which take `model.PAINT_KINDS`). A slider drag
 writes once on release.
 
@@ -30,8 +33,21 @@ SEL_EFFECT, SEL_EFFECT_MASK = "effect", "effect_mask"
 EFFECT_KINDS_SEL = (SEL_EFFECT, SEL_EFFECT_MASK)
 LOCK_ROW_KINDS = ("defaults", "group", "locks")
 
-ADD_LABELS: dict[str, str] = {"clump": "Clump levels", "curl": "Curl", "kink": "Kink", "frizz": "Frizz",
-                              "length": "Length", "bend": "Bend"}
+ADD_LABELS: dict[str, str] = {"clump": "Clump", "length": "Length", "frizz": "Frizz", "curl": "Curl", "kink": "Kink",
+                              "bend": "Bend"}       # the shelf's order
+# a word or two beside the name in the add menu (its search reads them too)
+KIND_WORDS: dict[str, str] = {"clump": "gathers strands", "length": "cuts or extends", "curl": "ringlets",
+                              "bend": "bends strands", "frizz": "random waves", "kink": "irregular kinks"}
+ADD_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Gather", ("clump",)), ("Length", ("length",)), ("Strand shape", ("curl", "bend")), ("Roughen", ("frizz", "kink")))
+KIND_LINES: dict[str, str] = {
+    "clump": "Gathers strands into clumps, up to 3 levels",
+    "length": "Cuts or extends strands, the same or at random",
+    "frizz": "Random waves, growing to the tip",
+    "curl": "Ringlets around each clump's centre",
+    "kink": "Irregular kinks across the strand",
+    "bend": "Bends strands down, or along a lock's axis",
+}
 KIND_TIPS: dict[str, str] = {
     "clump": "Gathers strands into clumps, up to 3 levels (Hair Clump per level, Clump Within Clumps)",
     "curl": "Ringlets: a helix around each clump's centre (or a fixed axis)",
@@ -54,16 +70,17 @@ SHAPE_TIPS = {
     "drawn": "Drawn: an outline you edit below (8 to 64 points, star-shaped from the centre)",
 }
 SOLO_TEXT = "Solo is a view state: it is not saved and never published"
-# What solo does, as the build runs it (`grooming_fx.solo_view`, B2 round 2; t113 should fix 2): the other ADDED effects
-# stop, the base effects (Clump, Length, Frizz, Section shape, Lock tilt) always run.
-SOLO_RULE = "while an effect is soloed the other added effects stop; the base effects always run"
+# What solo does, as the build runs it (`grooming_fx.solo_view`): the other effects stop, the lock's own shape (Section
+# shape, Lock tilt) stays.
+SOLO_RULE = "while an effect is soloed every other effect stops; the locks keep their section shape and tilt"
+NO_EFFECT = "No effect: strands follow the mesh"
 NEW_OUTLINE = "section:new"   # the adapter's effects_section(..., outline=) names the outline it makes so
 DRAWN_POINTS = 16          # a drawn outline made from a preset starts with this many points
 RAMP_SPAN_CM = 40.0        # the ramp editor's span when its unit is cm and no lock is measured
 
 
 def _soloed_out(e, solo) -> bool:
-    """The effect stops while `solo` is soloed: an added effect not in it (base effects always run, SOLO_RULE)."""
+    """The effect stops while `solo` is soloed: not in it (the lock's own shape always runs, SOLO_RULE)."""
     return bool(solo) and not e.base and e.id not in solo
 
 
@@ -143,74 +160,109 @@ class EffectsMixin:
     # ------------------------------------------------------------------
     # The stack's rows
     # ------------------------------------------------------------------
-    def _sync_reach(self) -> tuple[str, tuple]:
-        """The lock rows the reach is about: the selection while it is lock rows (a pick in the viewport or Edit points
-        sets it without `note_lock_selection`, and the line named the lock picked before: W1, defect 4), else the
-        lock rows last selected (an effect picked keeps them)."""
+    @staticmethod
+    def owner_of(kind: str, rid: Any) -> tuple:
+        """The effects' owner (`effects.Effect.owner`) of a tree row."""
+        return ("group", rid) if kind == "group" else ("locks", (rid,)) if kind == "locks" else ("all",)
+
+    @staticmethod
+    def row_of(owner: tuple) -> tuple[str, Any]:
+        """The tree row (kind, id) an owner shows under: the first lock of several."""
+        return ("group", owner[1]) if owner[0] == "group" else ("locks", owner[1][0]) if owner[0] == "locks" and owner[1] \
+            else ("defaults", "")
+
+    @staticmethod
+    def owner_name(data: model.GroomData, owner: tuple) -> str:
+        if owner[0] == "group":
+            g = data.group(owner[1])
+            return (g.name if g else owner[1]) or "(no group)"
+        if owner[0] == "locks":
+            if len(owner[1]) != 1:
+                return f"{len(owner[1])} locks"
+            lk = data.lock(owner[1][0])
+            return (lk.name or f"lock {lk.id}") if lk else f"lock {owner[1][0]}"
+        return "All locks"
+
+    def owner_words(self, data: model.GroomData, owner: tuple) -> str:
+        """"hair_bang, 20 locks", "All locks, 61 locks", "hair_bang_05", "3 locks"."""
+        name, n = self.owner_name(data, owner), len(data.locks_of(owner))
+        return name if owner[0] == "locks" else f"{name}, {n} lock{'s' if n != 1 else ''}"
+
+    def add_target(self, data: model.GroomData) -> tuple:
+        """The row(s) the shelf, the + and the keys add to: the lock rows selected (several locks: all of them), the row
+        an effect or a layer was picked under, the row whose cell was picked, else All locks."""
         kind, ids = getattr(self, "selection", ("none", ()))
-        if kind in ("group", "locks") and (kind, tuple(ids)) != self.reach_from:
-            self.reach_from = (kind, tuple(ids))
-        return self.reach_from
-
-    def _reach_locks(self, data: model.GroomData) -> list[int] | None:
-        """The locks the Effects tab marks reach for (the lock rows last selected), None for none / All locks."""
-        kind, ids = self._sync_reach()
-        if kind not in ("group", "locks"):
-            return None
-        locks = self.lock_ids_of(data, (kind, ids))
-        return [i for i in locks if data.lock(i) is not None] or None
-
-    def reach_name(self, data: model.GroomData) -> str:
-        kind, ids = self._sync_reach()
         if kind == "group":
-            g = data.group(ids[0])
-            return (g.name if g else ids[0]) or "group"
-        if kind == "locks":
-            if len(ids) == 1:
-                lk = data.lock(ids[0])
-                return lk.name if lk else str(ids[0])
-            return f"{len(ids)} locks"
-        return ""
+            return ("group", ids[0])
+        if kind == "locks" and ids:
+            live = tuple(sorted(i for i in ids if data.lock(i) is not None))
+            if live:
+                return ("locks", live)
+        if kind == "defaults":
+            return ("all",)
+        row = getattr(self, "cell_row", None)
+        if row is not None and (row[0] == "defaults" or (data.group(row[1]) if row[0] == "group" else data.lock(row[1]))
+                                is not None):
+            return self.owner_of(*row)
+        return ("all",)
 
-    def _scope_chip(self, data: model.GroomData, e: fx.Effect) -> tuple[str, str]:
-        """(chip text, tooltip): where the effect acts."""
-        if e.kind == "tilt":
-            return "", ""
-        if e.base and e.links():
-            setting = next(iter(e.links().values()))
-            label = {"clump": "Clump", "length_mult": "Length ×", "frizz": "Frizz", "section": "Section"}.get(
-                setting, setting)
-            where = "" if e.scope == "all" else f"; only {self._scope_words(data, e)}"
-            # W1 (note 11): "per lock" said nothing; the numbers come from each lock's Settings
-            return "Settings", f"Its value is each lock's {label} setting (Locks › Settings){where}"
-        return self._scope_short(data, e), f"Acts on {self._scope_words(data, e)}"
+    def effect_facts(self, data: model.GroomData, owner: tuple) -> dict:
+        """What reaches a row from the rows above it: {"runs": [effects], "replaced": {id: the id that replaces it
+        there}, "off": [...]}, bottom first."""
+        out: dict[str, Any] = {"runs": [], "replaced": {}, "off": []}
+        if owner[0] == "all":
+            return out
+        level = fx.LEVELS[owner[0]]
+        upto = [e for e in data.effects if e.level <= level and not e.base]
+        rows = [(i, data.lock(i).group) for i in owner[1] if data.lock(i) is not None] if owner[0] == "locks" \
+            else [(-1, owner[1])]
+        for i, gid in rows:
+            run = fx.running(upto, i, gid)
+            by = {e.kind: e.id for e in run if not e.on_top}
+            ids = {e.id for e in run}
+            for e in upto:
+                if e.level >= level or not e.applies(i, gid):
+                    continue
+                if not e.on:
+                    where = out["off"]
+                elif e.id in ids:
+                    where = out["runs"]
+                else:
+                    out["replaced"][e.id] = by[e.kind]
+                    continue
+                if e not in where:
+                    where.append(e)
+        for e in out["runs"]:            # replaced on some of several picked locks only: it runs there
+            out["replaced"].pop(e.id, None)
+        return out
 
-    @staticmethod
-    def _scope_short(data: model.GroomData, e: fx.Effect) -> str:
-        if e.scope == "group":
-            g = data.group(e.group)
-            return (g.name if g else e.group) or "group"
-        if e.scope == "locks":
-            if len(e.locks) == 1:
-                lk = data.lock(e.locks[0])
-                return lk.name if lk else f"lock {e.locks[0]}"
-            return f"{len(e.locks)} locks"
-        return "All"
+    def inherited_words(self, data: model.GroomData, owner: tuple, brief: bool = False) -> str:
+        """The quiet line under a row: "+ 2 from All locks", "+ 1 from All locks, Clump replaced". `brief`: what runs
+        comes alone when a whole row above is replaced ("+ 1 from hair_bang"), else "Clump replaced": the full line was cut
+        in a docked panel and is the note's tooltip."""
+        facts = self.effect_facts(data, owner)
+        parts, gone_parts = [], []
+        sources: list[tuple] = []
+        for e in data.added_effects():
+            if (e in facts["runs"] or e.id in facts["replaced"]) and e.owner() not in sources:
+                sources.append(e.owner())
+        for src in sorted(sources, key=lambda o: fx.LEVELS[o[0]]):
+            n = sum(e.owner() == src for e in facts["runs"])
+            gone = [data.effect(i).name for i in facts["replaced"] if data.effect(i).owner() == src]
+            name = self.owner_name(data, src)
+            if n:
+                parts.append(f"+ {n} from {name}" + (f", {', '.join(gone)} replaced" if gone else ""))
+            else:
+                gone_parts.append(', '.join(gone) + ("" if brief else f" from {name}") + " replaced")
+        return "; ".join(parts if brief and parts else parts + gone_parts)
 
-    @staticmethod
-    def _scope_words(data: model.GroomData, e: fx.Effect) -> str:
-        if e.scope == "group":
-            g = data.group(e.group)
-            return f"the group {(g.name if g else e.group) or e.group}"
-        if e.scope == "locks":
-            names = [(data.lock(i).name if data.lock(i) else f"lock {i} (missing)") for i in e.locks]
-            return ", ".join(names[:4]) + (f" +{len(names) - 4}" if len(names) > 4 else "") if names else "no lock"
-        return "every lock"
-
-    def _reaches(self, data: model.GroomData, e: fx.Effect, locks: list[int] | None) -> bool | None:
-        if locks is None or e.kind == "tilt":
-            return None
-        return any(e.id in data.effects_on(i) for i in locks)
+    def _replaces(self, data: model.GroomData) -> dict[int, dict[int, list[int]]]:
+        """{effect: {effect it replaces: the locks where it does}} over the groom."""
+        out: dict[int, dict[int, list[int]]] = {}
+        for lk in data.locks:
+            for gone, by in data.replaced_on(lk.id).items():
+                out.setdefault(by, {}).setdefault(gone, []).append(lk.id)
+        return out
 
     def mask_row(self, data: model.GroomData, m: model.MaskLayer, e: fx.Effect) -> dict:
         kind = "paint" if m.kind in model.PAINT_KINDS else "fill"
@@ -218,50 +270,97 @@ class EffectsMixin:
                 "mode_text": MODE_LABELS.get(m.mode, m.mode), "opacity": _pct(m.opacity), "value": m.value,
                 "effect": e.id, "effect_on": e.on, "painting": m.id == getattr(self, "paint_layer_id", None)}
 
-    def effect_rows(self, data: model.GroomData) -> list[dict]:
-        """The stack top first (Painter: the top row acts last), each effect with its mask rows (top first); Lock
-        tilt as a divider row."""
-        locks = self._reach_locks(data)
+    def value_words(self, e: fx.Effect) -> str:
+        """The effect's main number on its row: "0.2", "0.85 to 1", "0.4 cm", "30°"."""
+        p = e.params
+        if e.kind == "clump":
+            return _fmt(p["blend"])
+        if e.kind == "frizz":
+            return _fmt(p["value"])
+        if e.kind == "length":
+            if p["mode"] != "multiply":
+                return f"{_fmt(p['value'])} cm"
+            lo, hi = sorted((p["random_min"] * p["value"], p["random_max"] * p["value"]))
+            return _fmt(hi) if abs(hi - lo) < 1e-6 else f"{_fmt(lo)} to {_fmt(hi)}"
+        if e.kind == "curl":
+            return f"{_fmt(p['radius_cm'])} cm"
+        if e.kind == "kink":
+            return f"{_fmt(p['amplitude_cm'])} cm"
+        if e.kind == "bend":
+            return f"{_fmt(p['angle_deg'])}°"
+        return ""
+
+    def effect_row(self, data: model.GroomData, e: fx.Effect, replaces: dict, lost: set) -> dict:
         solo = set(self.solo_ids)
-        rows = []
-        for e in reversed(data.effects):
-            if e.kind == "tilt":
-                rows.append({"kind": "divider", "id": e.id, "effect": "tilt", "name": config.EFFECT_LABELS["tilt"],
-                             "masks": []})
-                continue
-            chip, chip_tip = self._scope_chip(data, e)
-            warn = ""
-            if e.kind == "curl" and fx.curl_over_target(fx.curl_turns_max(e.params)):
-                warn = (f"Dense curl: over {config.CURL_TARGET_TURNS_PER_CM:g} turns/cm, where the cook target (3x the"
-                        " points, 2x the cook) is stated. Measured, not refused")
-            masks = [self.mask_row(data, m, e) for m in reversed(data.effect_masks(e.id))]
-            rows.append({
-                "kind": SEL_EFFECT, "id": e.id, "effect": e.kind, "name": e.name or config.EFFECT_LABELS[e.kind],
-                "on": e.on, "base": e.base, "pinned": e.kind == "section", "opacity": _pct(e.opacity),
-                "chip": chip, "chip_tip": chip_tip, "solo": e.id in solo, "soloed_out": _soloed_out(e, solo),
-                "warn": warn, "reach": self._reaches(data, e, locks), "masks": masks,
-                "tip": KIND_TIPS.get(e.kind, ""),
-            })
-        return rows
+        warn = ""
+        if e.kind == "curl" and fx.curl_over_target(fx.curl_turns_max(e.params)):
+            warn = (f"Dense curl: over {config.CURL_TARGET_TURNS_PER_CM:g} turns/cm, where the cook target (3x the"
+                    " points, 2x the cook) is stated. Measured, not refused")
+        owner = e.owner()
+        names = []
+        for i in replaces.get(e.id, {}):
+            n = self.owner_name(data, data.effect(i).owner())
+            if n not in names:
+                names.append(n)
+        after = f"replaces {', '.join(names)}" if names else ""
+        if owner[0] == "locks" and len(owner[1]) > 1:    # one effect on several locks: an edit changes them all
+            after = f"on {len(owner[1])} locks" + (f", {after}" if after else "")
+        if e.id in lost:
+            after = "no group" if owner[0] == "group" else "no lock"
+        masks = [self.mask_row(data, m, e) for m in reversed(data.effect_masks(e.id))]
+        tip = KIND_TIPS.get(e.kind, "") + f". Acts on {self.owner_words(data, owner)}"
+        if names:
+            tip += f", in place of the {config.EFFECT_LABELS[e.kind]} on {', '.join(names)}"
+        if e.id in lost:
+            tip += (". The groom no longer has it: move the effect to another row, or delete it")
+        return {"kind": SEL_EFFECT, "id": e.id, "effect": e.kind, "name": e.name or config.EFFECT_LABELS[e.kind],
+                "on": e.on, "base": False, "pinned": False, "opacity": _pct(e.opacity), "value": self.value_words(e),
+                "after": after, "on_top": e.on_top, "solo": e.id in solo, "soloed_out": _soloed_out(e, solo),
+                "lost": e.id in lost, "warn": warn, "masks": masks, "tip": tip}
+
+    def effect_rows(self, data: model.GroomData) -> list[dict]:
+        """Every effect of the groom, top first, each with its mask rows (top first); `cells.guide_rows` picks a tree
+        row's own from them."""
+        replaces = self._replaces(data)
+        lost = {e.id for e in data.lost_effects()}
+        return [self.effect_row(data, e, replaces, lost) for e in reversed(data.added_effects())]
+
+    def _skin_target(self, data: model.GroomData) -> str:
+        """The row a new density layer goes on (`layers._new_owner`), as the shelf's head says it."""
+        owner = self._new_owner(data)
+        if isinstance(owner, str):
+            return "one lock at a time"
+        return self.owner_name(data, ("group", owner["group"]) if owner["scope"] == "group" else
+                               ("locks", tuple(owner["locks"])) if owner["scope"] == "locks" else ("all",))
+
+    def _row_stack(self, data: model.GroomData, e: fx.Effect) -> tuple[tuple, list[fx.Effect]]:
+        """(owner, effects bottom first) of the row an effect is picked under: one of its locks when several share it."""
+        row = getattr(self, "cell_row", None)
+        if row is not None:
+            owner = self.owner_of(*row)
+            mine = data.effects_of(owner)
+            if e in mine:
+                return owner, mine
+        owner = e.owner()
+        if owner[0] == "locks" and owner[1]:
+            owner = ("locks", (owner[1][0],))
+        return owner, data.effects_of(owner)
 
     def effects_head(self, data: model.GroomData) -> dict:
-        added = [e for e in data.effects if not e.base]
         kind, ids = self.selection
-        sel = None
-        if kind == SEL_EFFECT:
-            sel = data.effect(ids[0])
-        elif kind == SEL_EFFECT_MASK:
-            m = data.mask(ids[0])
-            sel = data.effect(m.parent) if m is not None and m.parent is not None else None
-        index = data.effects.index(sel) if sel is not None else -1
-        return {"count": len(data.effects) - 1, "added": len(added), "solo": bool(self.solo_ids),
-                "reach_name": self.reach_name(data),
-                "can_mask": sel is not None and sel.kind != "tilt",
-                "can_delete": (kind == SEL_EFFECT_MASK) or (sel is not None and not sel.base),
-                "can_up": sel is not None and sel.kind != "section" and 0 <= index < len(data.effects) - 1,
-                "can_down": sel is not None and sel.kind != "section" and index > 1,
-                "can_copy": sel is not None and not sel.base,
-                "addable": [(k, ADD_LABELS[k], KIND_TIPS[k]) for k in config.EFFECT_ADDABLE],
+        sel = self._selected_effect(data)
+        if sel is not None and sel.base:
+            sel = None
+        _owner, mine = self._row_stack(data, sel) if sel is not None else ((), [])
+        index = mine.index(sel) if sel in mine else -1
+        target = self.add_target(data)
+        added = len(data.added_effects())
+        return {"count": added, "added": added, "solo": bool(self.solo_ids),
+                "target": self.owner_name(data, target), "target_words": self.owner_words(data, target),
+                "skin_target": self._skin_target(data),
+                "can_mask": sel is not None, "can_delete": kind == SEL_EFFECT_MASK or sel is not None,
+                "can_up": 0 <= index < len(mine) - 1, "can_down": index > 0, "can_copy": sel is not None,
+                "addable": [(k, ADD_LABELS[k], KIND_TIPS[k]) for k in ADD_LABELS],
                 "solo_note": SOLO_TEXT if self.solo_ids else "",
                 "network": dict(self._fx_network or {})}
 
@@ -434,11 +533,9 @@ class EffectsMixin:
                         "tip": "Hair Clump › Preserve Length Differences: a clump's strands keep their own lengths;"
                                " off, every strand is moved toward the clump and their tips meet."
                                " Always off on a lock whose tip you opened (Edit points, last handle)"})
-            if e.base:
-                out.append(self._note("Blend per lock: the lock's Clump setting (Locks › Settings)."))
-            else:
-                out.append(self._slider("blend", "Blend", p["blend"], (0.0, 1.0), "",
-                                        "Hair Clump › Blend: 0 no clumping, 1 fully gathered"))
+            out.insert(0, self._slider("blend", "Blend", p["blend"], (0.0, 1.0), "",
+                                       "Hair Clump › Blend: 0 no clumping, 1 fully gathered."
+                                       f" A new Clump starts at {_fmt(config.CLUMP_BLEND_NEW)}"))
         elif e.kind == "curl":
             out.append(self._slider("radius_cm", "Radius", p["radius_cm"], (0.0, 3.0), "cm", "Radius of the helix"))
             out.append(self._slider("turns_per_cm", "Turns", p["turns_per_cm"], (0.0, 1.0), "/cm",
@@ -471,21 +568,15 @@ class EffectsMixin:
             out.append(self._slider("random_frequency", "Random frequency", p["random_frequency"], (0.0, 1.0)))
             out.append(self._slider("tip_bias", "Tip bias", p["tip_bias"], (0.0, 4.0), "",
                                     "1: grows linearly to the tip (today's frizz)"))
-            if e.base:
-                out.append(self._note("Strength per lock: the lock's Frizz setting (Locks › Settings)."))
-            else:
-                out.append(self._slider("value", "Strength", p["value"], (0.0, 1.0)))
+            out.insert(0, self._slider("value", "Strength", p["value"], (0.0, 1.0), "", "0 no frizz, 1 the whole"
+                                       " Amplitude"))
         elif e.kind == "length":
             out.append(self._choice("mode", "Mode", p["mode"], [(m, m.capitalize()) for m in fx.LENGTH_MODES]))
             out.append(self._choice("method", "Method", p["method"],
                                     [("cut", "Cut or extend"), ("scale", "Scale")]))
-            if e.base:
-                out.append(self._note("Value per lock: the lock's Length × setting (Locks › Settings)."))
-            else:
-                # Multiply's is a factor; the others' is a length in cm (the slider's span only: typing goes past it)
-                span, unit = {"multiply": ((0.0, 2.0), ""), "set": ((0.0, 100.0), "cm")}.get(
-                    p["mode"], ((0.0, 30.0), "cm"))
-                out.append(self._slider("value", "Value", p["value"], span, unit))
+            # Multiply's is a factor; the others' is a length in cm (the slider's span only: typing goes past it)
+            span, unit = {"multiply": ((0.0, 2.0), ""), "set": ((0.0, 100.0), "cm")}.get(p["mode"], ((0.0, 30.0), "cm"))
+            out.append(self._slider("value", "Value", p["value"], span, unit))
             out.append(self._slider("random_min", "Random min", p["random_min"], (0.0, 2.0)))
             out.append(self._slider("random_max", "Random max", p["random_max"], (0.0, 2.0)))
             out.append(self._slider("cull_below_cm", "Cull below", p["cull_below_cm"], (0.0, 10.0), "cm",
@@ -516,15 +607,27 @@ class EffectsMixin:
             if sizes[k] >= sizes[k - 1] - 1e-12:
                 out.append(f"Level {k + 1} ({sizes[k] * u:.2f} cm) is not smaller than level {k} ({sizes[k - 1] * u:.2f}"
                            f" cm): it nests in level {k}'s clumps and gives fewer clumps. Make each level smaller.")
-        below = [x for x in data.effects[:data.effects.index(e)] if x.kind == "clump" and x.on and x.params.get("levels")]
-        if below and sizes:
-            prev = below[-1]
+        for prev in self._clumps_before(data, e) if sizes else ():
             finest = float(prev.params["levels"][-1]["size"])
             if sizes[0] >= finest - 1e-12:
                 out.append(f"Level 1 ({sizes[0] * u:.2f} cm) is not smaller than {prev.name}'s finest level"
                            f" ({finest * u:.2f} cm), which runs before it: it nests in those clumps and gives fewer."
                            f" Make it smaller, or move it under {prev.name}.")
+                break
         out += self._clump_over_lock(data, e, sizes)
+        return out
+
+    def _clumps_before(self, data: model.GroomData, e: fx.Effect) -> list[fx.Effect]:
+        """The Clumps whose clumps this one nests in: on each lock it runs on, the last one that runs there before it. One
+        it replaces, or one on other locks, never does."""
+        out: list[fx.Effect] = []
+        for i in data.locks_of(e.owner()):
+            run = data.effects_on(i)
+            if e.id not in run:
+                continue
+            before = [x for x in map(data.effect, run[:run.index(e.id)]) if x.kind == "clump" and x.params.get("levels")]
+            if before and before[-1] not in out:
+                out.append(before[-1])
         return out
 
     def _clump_over_lock(self, data: model.GroomData, e: fx.Effect, sizes: list[float]) -> list[str]:
@@ -564,29 +667,46 @@ class EffectsMixin:
         return out
 
     def _influence(self, data: model.GroomData, e: fx.Effect) -> dict:
-        owners: list[tuple[str, dict]] = [("All locks", {"scope": "all", "group": "", "locks": []})]
-        for g in data.groups:
-            owners.append((f"Group: {g.name or g.id}", {"scope": "group", "group": g.id, "locks": []}))
-        kind, ids = self.reach_from
-        if kind == "locks" and len(ids) > 1:
-            owners.append((f"The {len(ids)} selected locks", {"scope": "locks", "group": "", "locks": sorted(ids)}))
-        for lk in data.locks:
-            owners.append((lk.name or f"lock {lk.id}", {"scope": "locks", "group": "", "locks": [lk.id]}))
-        now = {"scope": e.scope, "group": e.group if e.scope == "group" else "",
-               "locks": sorted(e.locks) if e.scope == "locks" else []}
-        index = next((i for i, (_l, o) in enumerate(owners) if o == now), None)
-        if index is None:
-            owners.append((self._scope_short(data, e) + (" (missing)" if e.scope == "locks" else ""), now))
-            index = len(owners) - 1
         masks = data.effect_masks(e.id)
         words = ", ".join(f"{m.name} ({MODE_LABELS.get(m.mode, m.mode).lower()}, {_pct(m.opacity)})"
                           for m in reversed(masks)) if masks else "none"
         lengths = [i.length * self.unit_cm for i in self._infos.values()]
         span = max(lengths) if lengths else RAMP_SPAN_CM
-        return {"owners": [label for label, _o in owners], "owner_values": [o for _l, o in owners],
-                "owner_index": index, "masks": words, "has_masks": bool(masks), "ramp": e.ramp,
-                "masks_tip": "No mask: it acts everywhere in its scope" if not masks else "",
-                "span_cm": float(math.ceil(span)), "base_linked": bool(e.base and e.links())}
+        return {"masks": words, "has_masks": bool(masks), "mask_ids": [m.id for m in masks], "ramp": e.ramp,
+                "masks_tip": "No mask: it acts on the whole lock" if not masks else "", "span_cm": float(math.ceil(span))}
+
+    def where_words(self, data: model.GroomData, e: fx.Effect) -> str:
+        """"On hair_bang: changes 18 locks. hair_bang_05 and hair_bang_08 have their own." """
+        mine = data.locks_of(e.owner())
+        other: dict[int, int] = {}
+        for i in mine:
+            by = data.replaced_on(i).get(e.id)
+            if by is not None:
+                other[i] = by
+        n = len(mine) - len(other)
+        name = self.owner_name(data, e.owner())
+        if e in data.lost_effects():
+            return f"On {'a group' if e.scope == 'group' else 'a lock'} the groom no longer has: changes nothing."
+        if not e.on:
+            return f"On {name}: off, changes nothing."
+        text = f"On {name}: changes {n} lock{'s' if n != 1 else ''}."
+        groups = []                       # whole groups by their name, the rest by lock
+        left = dict(other)
+        for g in data.groups:
+            ids = set(data.locks_of(("group", g.id)))
+            if ids and e.scope == "all" and ids <= set(left) and any(
+                    data.effect(left[i]).scope == "group" for i in ids):
+                groups.append(g.name or g.id)
+                left = {i: b for i, b in left.items() if i not in ids}
+        names = groups + [data.lock(i).name or f"lock {i}" for i in left]
+        if names:
+            shown = names[:3] if len(names) > 3 else names
+            tail = f" and {len(names) - 3} more" if len(names) > 3 else ""
+            joined = ", ".join(shown) + tail if tail or len(shown) == 1 else ", ".join(shown[:-1]) + f" and {shown[-1]}"
+            text += f" {joined} {'has its' if len(names) == 1 else 'have their'} own."
+        if e.scope == "locks" and len(e.locks) > 1:
+            text += " An edit changes them all."
+        return text
 
     def effect_properties(self, data: model.GroomData) -> dict:
         kind, ids = self.selection
@@ -597,21 +717,21 @@ class EffectsMixin:
             return {"kind": "none", "title": "", "settings": [], "measured": []}
         word = config.EFFECT_LABELS[e.kind]
         props: dict[str, Any] = {"kind": SEL_EFFECT, "id": e.id, "effect": e.kind, "title": e.name or word,
-                                 "subtitle": f"{word} ({'base effect' if e.base else 'effect'})", "on": e.on,
+                                 "subtitle": KIND_LINES.get(e.kind, ""), "on": e.on,
                                  "base": e.base, "settings": [], "measured": []}
-        if e.kind == "tilt":
-            # W1 (note 21): labels and values on the panel, the explanation in the subtitle's tooltip
-            props["subtitle"] = "Fixed row: each lock's tilt"
-            props["subtitle_tip"] = ("Lock tilt turns each tilted lock's strands as Edit points' Tilt asks. It cannot"
-                                     " be removed or turned off; drag effects above or below it: below it they act"
-                                     " before the turn (as Clump does), above it after.")
+        if e.kind == "section":          # the lock's own shape, opened from its Properties
+            kind_, ids_, name = self._section_level(data)
+            props["subtitle"] = f"The cross-section of {name}"
+            props["back"] = name
+            props["section"] = self.section_properties(data)
             props["notes"] = []
             return props
+        owner, _mine = self._row_stack(data, e)
+        props["row"] = self.row_of(owner)
+        props["where"] = self.where_words(data, e)
         props["params"] = self._kind_params(data, e)
         props["spread"] = self._spread(e)
         props["influence"] = self._influence(data, e)
-        if e.kind == "section":
-            props["section"] = self.section_properties(data)
         solo = set(self.solo_ids)
         # W1 (notes 3, 21): no line comes and goes above the On button (it moved the panel); the button says On /
         # Off with the eye's state, the subtitle says "not soloed", the sentences are tooltips
@@ -619,7 +739,7 @@ class EffectsMixin:
         props["on_tip"] = ("On: click to turn it off" if e.on else
                            "Off: the groom grows as if it were not there. Click to turn it on")
         if _soloed_out(e, solo):
-            props["subtitle"] += ", not soloed"
+            props["subtitle"] += "; not soloed"
             props["subtitle_tip"] = f"Not soloed: {SOLO_RULE} (view only)"
         props["influence_on"] = self.influence_id == e.id
         return props
@@ -656,12 +776,14 @@ class EffectsMixin:
     def _section_level(self, data: model.GroomData) -> tuple[str, list, str]:
         """(target, ids, name): the level the Section shape effect edits: the lock rows last selected, else All
         locks."""
+        now, picked = getattr(self, "selection", ("none", ()))
+        if now in LOCK_ROW_KINDS and (now, tuple(picked)) != self.reach_from:
+            self.reach_from = (now, tuple(picked))     # a pick in the viewport or Edit points (W1, defect 4)
         kind, ids = self.reach_from
         if kind == "group":
-            g = data.group(ids[0])
-            return "group", [ids[0]], (g.name if g else ids[0]) or "group"
+            return "group", [ids[0]], self.owner_name(data, ("group", ids[0]))
         if kind == "locks" and ids:
-            return "locks", list(ids), self.reach_name(data)
+            return "locks", list(ids), self.owner_name(data, ("locks", tuple(ids)))
         return "defaults", [], "All locks"
 
     def _section_spec(self, data: model.GroomData) -> tuple[dict, str, bool, bool]:
@@ -754,7 +876,7 @@ class EffectsMixin:
             "drawn_users": outlines.get(drawn_id, {}).get("users", []), "problem": problem,
             "point": self.section_point, "keys_max": config.SECTION_KEYS_MAX,
             "points_range": config.SECTION_POINTS_RANGE,
-            "levels_text": "Per lock (Locks › Settings › Section): " + ", ".join(levels) + ".",
+            "levels_text": "Per lock (Properties, Shape): " + ", ".join(levels) + ".",
             "mesh_text": ("Made mesh and a drawn lock's card (Mesh display, output 2): this shape where every strand"
                           " takes it fully, else the outer envelope (today's box)."),
             "size_text": ("Sized by the lock: Lock width ×, Lock depth ×, Lock depth min and each handle's"
@@ -775,51 +897,66 @@ class EffectsMixin:
                                 "source": "" if own else source, "own": own, "mixed": bool(mixed),
                                 "keys": len((spec or {}).get("keys") or [{}]),
                                 "shape": ((spec or {}).get("keys") or [{"shape": "auto"}])[0].get("shape", "auto"),
-                                "tip": "The lock's cross-section shape (Section shape effect): click to edit it"}
-        if kind == "locks" and lock_ids:
-            solo = set(self.solo_ids)
-            stacks: dict = {}
-            rows = []
-            for e in reversed(data.effects):
-                why = ""
-                reach = [i for i in lock_ids if data.lock(i) is not None]
-                if e.kind == "tilt":
-                    tilted = sum(bool(data.lock(i).tilted) for i in reach)
-                    why = "tilted" if tilted else "not tilted"
-                    runs = bool(tilted)
-                else:
-                    in_scope = [i for i in reach if e.applies(i, data.lock(i).group)]
-                    if not e.on:
-                        why, runs = "off", False
-                    elif not in_scope:
-                        why, runs = "not in its scope", False
-                    elif _soloed_out(e, solo):
-                        why, runs = "not soloed", False
-                    elif e.opacity <= 0 or e.amount <= 0:
-                        why, runs = "opacity or amount 0", False
-                    elif e.kind == "section" and not any(
-                            fx.runs_on(e, i, data.lock(i).group, data.lock(i).tilted, data.resolve_section(i),
-                                       data.lock(i).drawn) for i in in_scope):
-                        auto = all(fx.section_is_auto(data.resolve_section(i)) for i in in_scope)
-                        why, runs = ("today's section" if auto else "a mesh lock: Override mesh is off"), False
-                    elif self._moves_nothing(data, e, in_scope, stacks):
-                        why, runs = "its numbers move nothing here", False   # B2's effects_net.acts: not run
-                    else:
-                        runs = True
-                        if data.effect_masks(e.id):
-                            why = "its mask decides where"
-                        elif len(in_scope) < len(reach):
-                            why = f"{len(in_scope)} of {len(reach)}"
-                rows.append({"id": e.id, "effect": e.kind, "name": e.name or config.EFFECT_LABELS[e.kind],
-                             "runs": runs, "why": why})
-            props["effects_here"] = rows
-            # the count the Effects tab's dimming shows (W1, defect 4: "1 reach it" beside three undimmed rows)
-            live = [i for i in lock_ids if data.lock(i) is not None]
-            n = sum(1 for e in data.effects if e.kind != "tilt" and self._reaches(data, e, live))
-            total = sum(1 for e in data.effects if e.kind != "tilt")   # v14: "4 of 5 reach it"
-            props.setdefault("details", []).append(
-                ("Effects", f"{n} of {total} reach {'it' if len(lock_ids) == 1 else 'them'}"))
+                                "tip": "The lock's cross-section shape: click to edit it"}
+        if kind == "locks":
+            tilted = sum(bool(data.lock(i) and data.lock(i).tilt) for i in lock_ids)
+            props["tilt_row"] = {"text": "none" if not tilted else "set" if tilted == len(lock_ids) else
+                                 f"set on {tilted} of {len(lock_ids)} locks"}
+        props.update(self.effect_lists(data))
         return props
+
+    def effect_lists(self, data: model.GroomData) -> dict:
+        """What Properties' Effects tab shows for the lock rows selected: `effects_here`, the row's own effects first
+        (`own`), then the ones from the rows above, top first in each, with how they fare here (`runs`, `why`);
+        `effects_owner` / `effects_words` the row; `effects_empty` while the groom has none on All locks."""
+        kind, ids = self.selection
+        owner = self.add_target(data)
+        locks = data.locks_of(owner)
+        facts = self.effect_facts(data, owner)
+        own = [e for e in data.added_effects() if e.owner() == owner or (owner[0] == "locks" and e.scope == "locks"
+                                                                         and set(e.locks) & set(owner[1]))]
+        above = [e for e in data.added_effects() if e in facts["runs"] or e in facts["off"] or e.id in facts["replaced"]]
+        stacks: dict = {}
+        runs = {i: {e.id for e in fx.running(data.effects, i, data.lock(i).group)} for i in locks}
+        rows = []
+        for mine, part in ((True, own), (False, above)):
+            for e in reversed(part):
+                acts, why = self._fares(data, e, locks, runs, stacks)
+                by = None if mine else data.effect(facts["replaced"].get(e.id, -1))
+                if by is not None:
+                    acts, why = False, f"replaced by the one on {self.owner_name(data, by.owner())}" \
+                        if by.owner() != owner else "replaced here"
+                rows.append({"id": e.id, "effect": e.kind, "name": e.name or config.EFFECT_LABELS[e.kind], "runs": acts,
+                             "why": why, "own": mine, "value": self.value_words(e),
+                             "source": self.owner_name(data, e.owner()), "replaced": by is not None,
+                             "can_own": not mine and e.on and by is None})
+        _ = ids
+        return {"effects_here": rows, "effects_owner": kind, "effects_words": self.owner_words(data, owner),
+                "effects_name": self.owner_name(data, owner),
+                "effects_empty": kind == "defaults" and not own,
+                "effects_none_at_all": not data.added_effects()}
+
+    def _fares(self, data: model.GroomData, e: fx.Effect, locks: list[int], runs: dict, stacks: dict) -> tuple[bool, str]:
+        """(acts, why) of an effect on these locks."""
+        in_scope = [i for i in locks if e.applies(i, data.lock(i).group)]
+        live = [i for i in in_scope if e.id in runs[i]]
+        if not e.on:
+            return False, "off"
+        if not in_scope:
+            return False, "no lock" if not locks else "not in its scope"
+        if _soloed_out(e, set(self.solo_ids)):
+            return False, "not soloed"
+        if e.opacity <= 0 or e.amount <= 0:
+            return False, "opacity or amount 0"
+        if not live:
+            return False, "replaced below"
+        if self._moves_nothing(data, e, live, stacks):
+            return False, "its numbers move nothing here"   # B2's effects_net.acts: not run
+        if data.effect_masks(e.id):
+            return True, "its mask decides where"
+        if len(live) < len(locks):
+            return True, f"{len(live)} of {len(locks)} locks"
+        return True, ""
 
     @staticmethod
     def _moves_nothing(data: model.GroomData, e: fx.Effect, lock_ids: list[int], stacks: dict) -> bool:
@@ -866,49 +1003,177 @@ class EffectsMixin:
     def _reselect(self) -> None:
         self.view.set_selection(self.selection)
 
-    def effects_add(self, kind: str) -> int | None:
-        add = self._fx_call("effects_add")
-        if add is None or self.node is None:
+    def _row_owner(self, data: model.GroomData, row) -> tuple:
+        """The owner a command names: a tree row (kind, id), several locks ("locks", (ids)), None = `add_target`."""
+        if row is None:
+            return self.add_target(data)
+        kind, rid = row
+        if kind == "locks" and isinstance(rid, (tuple, list)):
+            return ("locks", tuple(sorted(rid)))
+        return self.owner_of(kind, rid)
+
+    def _show_effect(self, effect_id: int, owner: tuple | None = None) -> None:
+        """Pick an effect in its row's Guide stack, opened."""
+        data = self.data()
+        e = data.effect(effect_id)
+        if e is None:
+            return
+        row = self.row_of(owner if owner is not None and e in data.effects_of(owner) else e.owner())
+        if row[0] == "locks" and data.lock(row[1]) is None or row[0] == "group" and data.group(row[1]) is None:
+            row = ("defaults", "")
+        self._cell_map()[row] = "guide"
+        self.cell_row = row
+        self.reach_from = (row[0], (row[1],)) if row[0] != "defaults" else ("none", ())
+        self._open(row)
+        self.select(SEL_EFFECT, (effect_id,))
+        self.view.show_tree(self.tree_rows(data))
+        self._reselect()
+
+    def _on_what(self, data: model.GroomData, eid: int) -> str:
+        """", in place of the one on All locks" / ", on top of the one on All locks" for an effect just put somewhere."""
+        e = data.effect(eid)
+        gone = {i for by in (data.replaced_on(k) for k in data.locks_of(e.owner())) for i, b in by.items() if b == eid}
+        if gone:
+            names = []
+            for i in gone:
+                n = self.owner_name(data, data.effect(i).owner())
+                if n not in names:
+                    names.append(n)
+            return f", in place of the one on {', '.join(names)}"
+        return f", on top of the {config.EFFECT_LABELS[e.kind]} already there" if e.on_top else ""
+
+    def effects_add(self, kind: str, row=None, **fields) -> int | None:
+        """A new effect on a row (None: what the shelf says). The replace rule is `GroomData.plan_effect`'s."""
+        put = self._fx_call("effects_put")
+        if put is None or self.node is None:
             return None
         if kind not in config.EFFECT_ADDABLE:
-            self.view.set_message(f"{config.EFFECT_LABELS.get(kind, kind)} cannot be added: Section shape is the"
-                                  " pinned base row at the bottom", error=True)
+            self.view.set_message(f"{config.EFFECT_LABELS.get(kind, kind)} is not an effect: a lock's Properties, Shape,"
+                                  " edits it", error=True)
             return None
-        fields: dict[str, Any] = {}
-        rk, rids = self.reach_from
-        if rk == "group":
-            fields = {"scope": "group", "group": rids[0]}
-        elif rk == "locks" and rids:
-            fields = {"scope": "locks", "locks": sorted(rids)}
-        eid = self._fx_run(f"Add {ADD_LABELS[kind]}", lambda: add(self.node, kind, None, "", **fields))
-        if eid is None:
+        owner = self._row_owner(self.data(), row)
+        ids = self._fx_run(f"Add {ADD_LABELS[kind]}", lambda: put(self.node, kind, owner, **fields))
+        if not ids:
             return None
+        self._show_effect(ids[0], owner)
         data = self.data()
-        e = data.effect(eid)
-        self.select_effect(SEL_EFFECT, (eid,))
-        self._reselect()
-        where = self._scope_words(data, e)
-        self.view.set_message(f"{e.name} added on top (it acts last), on {where}: Ctrl+Z takes it back")
-        return eid
+        self.view.set_message(f"{data.effect(ids[0]).name} added on {self.owner_words(data, owner)}"
+                              f"{self._on_what(data, ids[0])} (Ctrl+Z takes it back)")
+        return ids[0]
+
+    def effects_copy_to(self, effect_id: int, row=None) -> int | None:
+        """A copy of an effect, with its masks, on a row."""
+        put = self._fx_call("effects_copy")
+        data = self.data()
+        e = data.effect(effect_id)
+        if put is None or e is None or e.base:
+            return None
+        owner = self._row_owner(data, row)
+        ids = self._fx_run(f"Copy {e.name}", lambda: put(self.node, effect_id, owner))
+        if not ids:
+            return None
+        self._show_effect(ids[0], owner)
+        data = self.data()
+        self.view.set_message(f"Copied {e.name} to {self.owner_words(data, owner)}{self._on_what(data, ids[0])}"
+                              " (Ctrl+Z takes it back)")
+        return ids[0]
+
+    def effects_make_own(self, effect_id: int) -> int | None:
+        """"Make own": a copy on the selected row in place of the one that reaches it from above."""
+        return self.effects_copy_to(effect_id)
+
+    def _lost_words(self, data: model.GroomData, old: tuple, new: tuple) -> str:
+        """"; hair_bang's 20 locks lose it": whose locks no longer have an effect moved from `old` to `new`."""
+        had = data.locks_of(old)
+        lost = sorted(set(had) - set(data.locks_of(new)))
+        n = len(lost)
+        if not n:
+            return ""
+        if old[0] == "locks":
+            return f"; {data.lock(lost[0]).name} loses it" if n == 1 else f"; the {n} locks it was on lose it"
+        other = "other " if n < len(had) else ""
+        whose = f"the {other}" if old[0] == "all" else f"{self.owner_name(data, old)}'s {other}"
+        return f"; {whose}{n} lock{'s lose' if n != 1 else ' loses'} it"
+
+    def effects_move_to(self, effect_id: int, row) -> bool:
+        """The effect, with its masks, now lies on another row: the locks it leaves lose it."""
+        put = self._fx_call("effects_rehome")
+        data = self.data()
+        e = data.effect(effect_id)
+        if put is None or e is None or e.base:
+            return False
+        owner = self._row_owner(data, row)
+        lost = self._lost_words(data, e.owner(), owner)
+        ids = self._fx_run(f"Move {e.name}", lambda: put(self.node, effect_id, owner))
+        if ids is None:
+            return False
+        if not ids:
+            self.view.set_message(f"{e.name} already lies on {self.owner_name(data, owner)}")
+            return False
+        self._show_effect(ids[0], owner)
+        data = self.data()
+        self.view.set_message(f"Moved {e.name} to {self.owner_words(data, owner)}{self._on_what(data, ids[0])}"
+                              f"{lost} (Ctrl+Z takes it back)")
+        return True
 
     def effects_duplicate(self, effect_id: int | None = None) -> int | None:
-        add = self._fx_call("effects_add")
         data = self.data()
         e = data.effect(effect_id) if effect_id is not None else self._selected_effect(data)
-        if add is None or e is None or e.base:
-            if e is not None and e.base:
-                self.view.set_message(f"{e.name} is a base effect: there is one of it", error=True)
+        if e is None or e.base:
             return None
-        fields = {k: getattr(e, k) for k in ("on", "opacity", "amount", "variation", "seed", "scope", "group",
-                                             "locks", "ramp", "params")}
-        at = data.effects.index(e) + 1
-        eid = self._fx_run(f"Duplicate {e.name}", lambda: add(self.node, e.kind, at, "", **fields))
-        if eid is None:
-            return None
-        self.select_effect(SEL_EFFECT, (eid,))
-        self._reselect()
-        self.view.set_message(f"Duplicated {e.name} above it (its masks were not copied)")
-        return eid
+        owner = e.owner()
+        return self.effects_copy_to(e.id, (owner[0], owner[1]) if owner[0] != "all" else ("defaults", ""))
+
+    def effects_on_top(self, effect_id: int, on: bool) -> bool:
+        """"Add on top instead" (both run) / "Replace instead" of an effect one of its kind reaches from above."""
+        data = self.data()
+        if not self.effects_set(effect_id, on_top=bool(on)):
+            return False
+        data = self.data()
+        e = data.effect(effect_id)
+        self.view.set_message(f"{e.name} on {self.owner_name(data, e.owner())} " + (
+            "now runs on top: the one from above runs too" if on else "now replaces the one from above"))
+        return True
+
+    def effect_drop(self, what, row, copy: bool = False) -> dict:
+        """What dropping on a row would do, said before the drop: {"ok", "text"}. `what`: an effect id, or the kind of a
+        shelf button."""
+        data = self.data()
+        owner = self._row_owner(data, row)
+        to, lost = self.owner_words(data, owner), ""
+        if isinstance(what, str):
+            plans, text = data.plan_effect(what, owner), f"Add {ADD_LABELS[what]} to {to}"
+        else:
+            e = data.effect(what)
+            if e is None:
+                return {"ok": False, "text": ""}
+            if copy:
+                plans, text = data.plan_effect(e.kind, owner), f"Copy {e.name} to {to}"
+            else:
+                if e.owner() == owner:
+                    return {"ok": False, "text": f"{e.name} already lies on {self.owner_name(data, owner)}"}
+                plans = data.plan_effect(e.kind, owner, skip=e.id)
+                text, lost = f"Move {e.name} to {to}", self._lost_words(data, e.owner(), owner)
+        above = next((p["above"] for p in plans if p["above"] is not None), None)
+        if above is not None:
+            text += f", in place of the one on {self.owner_name(data, data.effect(above).owner())}"
+        elif any(p["on_top"] for p in plans):
+            text += ", on top"
+        return {"ok": True, "text": text + lost}
+
+    def effect_menu(self, effect_id: int) -> dict:
+        """What an effect's right-click menu needs: its title, its state, whether one of its kind reaches it from above."""
+        data = self.data()
+        e = data.effect(effect_id)
+        if e is None or e.base:
+            return {}
+        owner, mine = self._row_stack(data, e)
+        higher = any(x.kind == e.kind and x.on and x.level < e.level and x.applies(i, data.lock(i).group)
+                     for x in data.added_effects() for i in data.locks_of(e.owner()))
+        at = mine.index(e) if e in mine else 0
+        return {"title": f"{e.name} on {self.owner_name(data, e.owner())}", "on": e.on, "on_top": e.on_top,
+                "above": higher, "can_up": at < len(mine) - 1, "can_down": at > 0, "row": self.row_of(owner),
+                "owner": e.owner()}
 
     def effects_remove(self, effect_id: int | None = None) -> bool:
         data = self.data()
@@ -919,8 +1184,8 @@ class EffectsMixin:
         if e is None:
             return False
         if e.base:
-            self.view.set_message(f"{e.name} is a base effect: it cannot be deleted (turn it off with its eye, or"
-                                  " set its value to nothing)", error=True)
+            self.view.set_message(f"{e.name} is the locks' own shape, not an effect: a lock's Properties, Shape, sets it",
+                                  error=True)
             return False
         remove = self._fx_call("effects_remove")
         if remove is None:
@@ -930,50 +1195,57 @@ class EffectsMixin:
             self.paint_off()
         if self.influence_id == e.id:
             self.set_influence(None, quiet=True)
-        index = data.effects.index(e)
+        row, mine = self._row_stack(data, e)
+        at = mine.index(e) if e in mine else 0
+        back = {i for k in data.locks_of(e.owner()) for i, by in data.replaced_on(k).items() if by == e.id}
         if self._fx_run(f"Delete {e.name}", lambda: remove(self.node, e.id) or True) is None:
             return False
         data = self.data()
-        below = data.effects[min(index, len(data.effects) - 1)]
-        self.selection = (SEL_EFFECT, (below.id,)) if below.kind != "tilt" else ("none", ())
-        self.view.show_properties(self.properties(data))
-        self.show_effects(data)
-        self._reselect()
-        self.view.set_message(f"Deleted {e.name}" + (" and its masks" if masks else "") + " (Ctrl+Z brings it back)")
+        left = data.effects_of(row)
+        names = [self.owner_name(data, data.effect(i).owner()) for i in sorted(back) if data.effect(i) is not None]
+        if left:
+            self._show_effect(left[max(0, min(at - 1, len(left) - 1))].id, row)
+        else:            # nothing left on the row: the row itself, its Guide cell still picked
+            kind, rid = self.row_of(row)
+            self.select(kind, () if kind == "defaults" else (rid,))
+            self.view.show_tree(self.tree_rows(data))
+            self._reselect()
+        what = config.EFFECT_LABELS[e.kind]
+        self.view.set_message(f"Deleted {e.name}" + (" and its masks" if masks else "") + (
+            f"; the {what} on {', '.join(names)} acts here again" if names else "") + " (Ctrl+Z brings it back)")
         return True
 
-    def effects_move(self, effect_id: int, index: int) -> bool:
-        """A drag: put the effect at place `index` of the stack (0 = bottom)."""
-        move = self._fx_call("effects_move")
+    def effects_move(self, effect_id: int, index: int, row=None) -> bool:
+        """Put the effect at place `index` (0 = bottom) among the effects of its row."""
+        step = self._fx_call("effects_step")
         data = self.data()
         e = data.effect(effect_id)
-        if move is None or e is None:
+        if step is None or e is None or e.base:
             return False
-        if e.kind == "section":
-            self.view.set_message("Section shape stays at the bottom: strands lie in their section before anything"
-                                  " shapes them", error=True)
-            return False
-        index = max(1, min(int(index), len(data.effects) - 1))
-        done = self._fx_run(f"Move {e.name}", lambda: move(self.node, effect_id, index))
+        owner = self._row_owner(data, row) if row is not None else self._row_stack(data, e)[0]
+        done = self._fx_run(f"Move {e.name}", lambda: step(self.node, effect_id, owner, int(index)))
         if not done:
             return False
         self._reselect()
         data = self.data()
-        pos = [x.id for x in data.effects].index(effect_id)
-        above = data.effects[pos + 1].name if pos + 1 < len(data.effects) else ""
+        mine = data.effects_of(owner)
+        at = [x.id for x in mine].index(effect_id)
+        above = mine[at + 1].name if at + 1 < len(mine) else ""
         self.view.set_message(f"{e.name} moved" + (f" under {above}" if above else " to the top (it acts last)"))
         return True
 
-    def effects_step(self, up: bool) -> bool:
+    def effects_step(self, up: bool, effect_id: int | None = None) -> bool:
         data = self.data()
-        e = self._selected_effect(data)
-        if e is None:
+        e = data.effect(effect_id) if effect_id is not None else self._selected_effect(data)
+        if e is None or e.base:
             return False
-        index = data.effects.index(e) + (1 if up else -1)
-        if index < 1 or index >= len(data.effects):
-            self.view.set_message(f"{e.name} is already at the {'top' if up else 'bottom'}")
+        owner, mine = self._row_stack(data, e)
+        index = mine.index(e) + (1 if up else -1) if e in mine else -1
+        if not 0 <= index < len(mine):
+            self.view.set_message(f"{e.name} is already at the {'top' if up else 'bottom'} of "
+                                  f"{self.owner_name(data, owner)}")
             return False
-        return self.effects_move(e.id, index)
+        return self.effects_move(e.id, index, (owner[0], owner[1]) if owner[0] != "all" else ("defaults", ""))
 
     def effects_set(self, effect_id: int, **fields) -> bool:
         put = self._fx_call("effects_set")
@@ -1061,17 +1333,6 @@ class EffectsMixin:
         e = self.data().effect(effect_id)
         return e is not None and self.effects_set(effect_id, on=not e.on)
 
-    def effects_set_scope(self, effect_id: int, index: int) -> bool:
-        data = self.data()
-        e = data.effect(effect_id)
-        if e is None:
-            return False
-        owners = self._influence(data, e)["owner_values"]
-        if not 0 <= index < len(owners):
-            return False
-        o = owners[index]
-        return self.effects_set(effect_id, scope=o["scope"], group=o["group"], locks=o["locks"])
-
     def effects_set_ramp(self, effect_id: int, ramp: dict | None) -> bool:
         clean = fx.clean_ramp(ramp) if ramp is not None else None
         return self.effects_set(effect_id, ramp=clean)
@@ -1102,7 +1363,7 @@ class EffectsMixin:
         if self.selection[0] in EFFECT_KINDS_SEL:
             self.view.show_properties(self.properties(data))
         names = [data.effect(i).name for i in self.solo_ids if data.effect(i) is not None]
-        text = (f"Solo: {', '.join(names)}; the other added effects stop, the base effects run. {SOLO_TEXT}"
+        text = (f"Solo: {', '.join(names)}; every other effect stops. {SOLO_TEXT}"
                 if names else "Solo off: every effect that is on runs")
         if not shown:
             text += ". This node's HDA does not run solo yet (the v0.3 network): the groom is unchanged"
@@ -1173,7 +1434,7 @@ class EffectsMixin:
         if e is None or e.kind == "tilt":
             e = data.effect(self.influence_id) if self.influence_id is not None else None
         if e is None:
-            self.view.set_message("Select an effect (Effects tab) to color the groom by its influence", error=True)
+            self.view.set_message("Select an effect to color the groom by its influence", error=True)
             return False
         return self.set_influence(e.id)
 
@@ -1185,8 +1446,8 @@ class EffectsMixin:
         if add is None or e is None:
             self.view.set_message("Select an effect to add a mask to", error=True)
             return None
-        if e.kind == "tilt":
-            self.view.set_message("Lock tilt has no mask: it follows each lock's tilt", error=True)
+        if e.base:
+            self.view.set_message(f"{e.name} is the locks' own shape: it has no mask", error=True)
             return None
         first = not data.effect_masks(e.id)
         lid = self._fx_run(f"New {kind} mask on {e.name}", lambda: add(self.node, e.id, kind))

@@ -101,18 +101,18 @@ def test_apply_detect_first_time_names_groups_and_stale(lock_names):
 def test_apply_detect_keeps_settings_moves_orphans_and_only_stales_on_change(lock_names):
     data = GroomData(
         groups=[Group(id="g", name="G")],
-        locks=[Lock(id=1, name="g_01", group="g", root=(0, 0, 0), length=0.2, overrides={"clump": 0.9}),
-               Lock(id=2, name="g_02", group="g", root=(1, 0, 0), length=0.2, overrides={"frizz": 0.5})])
+        locks=[Lock(id=1, name="g_01", group="g", root=(0, 0, 0), length=0.2, overrides={"width_mult": 0.9}),
+               Lock(id=2, name="g_02", group="g", root=(1, 0, 0), length=0.2, overrides={"depth_mult": 0.5})])
     same = DetectReport(matches=[Match(0, 1, "ok")], orphaned=[])
     out = ga.apply_detect(data, [_piece(0, root=(0, 0, 0))], ["g"], same)
-    assert out.regions_stale is False and out.lock(1).overrides == {"clump": 0.9}
+    assert out.regions_stale is False and out.lock(1).overrides == {"width_mult": 0.9}
 
     gone = DetectReport(matches=[Match(0, 1, "unsure"), Match(1, 3, "new")], orphaned=[2])
     out = ga.apply_detect(data, [_piece(0, root=(0.01, 0, 0)), _piece(1, root=(3, 0, 0))], ["g", "g"], gone)
     assert [lk.id for lk in out.locks] == [1, 3]
     assert out.lock(1).match == "unsure" and out.lock(1).root == (0.01, 0.0, 0.0)
     assert out.lock(3).name == "g_03"          # g_02 stays taken by the orphan
-    assert [(o.id, o.overrides) for o in out.orphans] == [(2, {"frizz": 0.5})]
+    assert [(o.id, o.overrides) for o in out.orphans] == [(2, {"depth_mult": 0.5})]
     assert out.regions_stale is True
 
 
@@ -134,15 +134,15 @@ def test_apply_detect_stores_direction():
 def test_lock_display_attribs_resolve_settings_and_visibility():
     data = GroomData(
         defaults={"density": 120.0},
-        groups=[Group(id="g", name="G", color=(1.0, 0.0, 0.0), overrides={"clump": 0.8}),
+        groups=[Group(id="g", name="G", color=(1.0, 0.0, 0.0), overrides={"width_mult": 0.8}),
                 Group(id="hidden", name="H", visible=False)],
-        locks=[Lock(id=1, name="a", group="g", overrides={"frizz": 0.3}),
+        locks=[Lock(id=1, name="a", group="g", overrides={"depth_mult": 0.3}),
                Lock(id=2, name="b", group="hidden")])
     out = ga.lock_display_attribs(data, [1, 2, -1])
     assert out["name"] == ["a", "b", ""]
     assert out["visible"] == [1, 0, 0]
     assert out["density"] == [120.0, 120.0, BUILTIN_DEFAULTS["density"]]
-    assert out["clump"][0] == 0.8 and out["frizz"][0] == 0.3
+    assert out["width_mult"][0] == 0.8 and out["depth_mult"][0] == 0.3
     assert out["group_cd"][0] == (1.0, 0.0, 0.0)
     assert out["lock_cd"][2] == ga.UNDETECTED_COLOR
     assert out["lock_match"] == ["ok", "ok", "undetected"]
@@ -313,7 +313,7 @@ def test_publish_record_fields():
     rec = ga.publish_record("char_Helen", "v007", "x.usd", "s.hip", data, 1234, "/obj/g/n", "22.0")
     assert rec["asset"] == "char_Helen" and rec["version"] == "v007"
     assert rec["locks"] == 1 and rec["strands"] == 1234 and rec["department"] == "grooming"
-    assert rec["masks"] == {} and rec["schema"] == 19
+    assert rec["masks"] == {} and rec["schema"] == 20
     rec = ga.publish_record("char_Helen", "v007", "x.usd", "s.hip", data, 1, "/obj/g/n", masks={"file": "m.bgeo"})
     assert rec["masks"] == {"file": "m.bgeo"}
 

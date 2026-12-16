@@ -207,7 +207,8 @@ try:
     run("bend_negative", ("bend", dict(one(LOCK), params={"angle_deg": -30.0})))
     # ---- Clump options ----
     run("clump_stray_crossover", ("clump", dict(one(LOCK), params={"stray_amount": 0.5, "stray_rate": 0.3,
-                                                                    "crossover": 0.4, "preserve_length": False})))
+                                                                    "crossover": 0.4, "preserve_length": False,
+                                                                    "blend": 1.0})))
     R["done"] = True
 except Exception:
     R["error"] = traceback.format_exc()

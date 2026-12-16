@@ -72,12 +72,12 @@ def test_give_targets_offer_new_or_unsure_same_group_nearest_first() -> None:
 def test_give_settings_merges_and_says_what_it_replaced() -> None:
     adapter = FakeAdapter()
     data = adapter.read_data(None)
-    data.lock(4).overrides = {"frizz": 0.1, "clump": 0.5}
+    data.lock(4).overrides = {"depth_mult": 0.1, "width_mult": 0.5}
     adapter.write_data(None, data, "setup")
     view = RecordingView()
     c = ctl.GroomController(adapter, view, adapter.node)
     assert c.reassign_orphan(9, 4)
-    assert adapter.read_data(None).lock(4).overrides == {"frizz": 0.3, "clump": 0.5}
+    assert adapter.read_data(None).lock(4).overrides == {"depth_mult": 0.3, "width_mult": 0.5}
     text = view.messages[-1][0]
     assert "replaced" in text
 

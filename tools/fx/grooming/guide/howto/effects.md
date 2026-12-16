@@ -1,16 +1,18 @@
 # Add curl, clumps, frizz or another effect
 
-*Effects act on the strands one after the other; a row's Guide cell holds its stack.*
+*A new groom has no effects. Each one you add lies on All locks, on a group or on one lock.*
 
-Needs: the LOCKS tree showing the row to change: All locks, a group or one lock.
+Needs: the LOCKS tree showing the row to change.
 
-1. Click the row's Guide cell. Its stack opens under the row, and the tree buttons now act on it.
-2. Tree buttons: `Add effect`, then Clump levels, Curl, Kink, Frizz, Length or Bend.
+1. Click the row's Guide cell. The buttons over the tree now add effects to that row ("adds to ..., Guide").
+2. Click `Clump`, `Length`, `Frizz`, `Curl`, `Kink` or `Bend`, or drag the button onto any row.
+   Or right click a Guide cell, or click the + on the row, and type a few letters to find one.
 3. Click the effect's row. Its numbers are in Properties.
 4. Only on a part of the scalp: `Add mask`, then [paint.md](paint.md).
 
 Check: Alt + click the effect's eye shows it alone. Again: the whole stack. Publish always writes the whole stack.
 
-- The top effect acts last. Right click an effect > Move up: acts later, or Move down: acts earlier.
-- Clump, Length, Frizz and Section shape are always there: they cannot be deleted, only turned off with their eye.
-- The tree buttons say "density layer" instead: a Skin cell is picked. Click the Guide cell.
+- The top effect acts last: right click it > `Move up: acts later` or `Move down: acts earlier`.
+- The lock already had that kind from its group or All locks: the new one takes its place there. Other cases, moving and
+  copying: [effect_levels.md](effect_levels.md).
+- The buttons say `Density` instead: a Skin cell is picked. Click the Guide cell.

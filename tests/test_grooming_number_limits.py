@@ -50,19 +50,19 @@ def test_every_numeric_setting_has_a_limit_and_its_slider_lies_inside() -> None:
 
 
 def test_stored_data_is_clamped_on_load() -> None:
-    data = model.GroomData(defaults={"density": -20.0, "length_mult": 1e9},
+    data = model.GroomData(defaults={"density": -20.0, "root_skin": -1.0},
                            locks=[model.Lock(id=1, name="a", group="g", overrides={"density": 999999.0, "root_skin": -3.0})])
     loaded = model.GroomData.from_json(data.to_json())
     loaded.clamp_numbers()
-    assert loaded.defaults["density"] == 0.0 and loaded.defaults["length_mult"] == 5.0
+    assert loaded.defaults["density"] == 0.0 and loaded.defaults["root_skin"] == 0.0
     assert loaded.locks[0].overrides == {"density": config.MASK_DENSITY_MAX, "root_skin": 0.0}
 
 
 def test_a_value_that_is_not_finite_falls_back_to_the_default() -> None:
-    data = model.GroomData(defaults={"density": float("nan"), "clump": float("inf")})
+    data = model.GroomData(defaults={"density": float("nan"), "root_skin": float("inf")})
     data.clamp_numbers()
     assert data.defaults["density"] == model.BUILTIN_DEFAULTS["density"]
-    assert data.defaults["clump"] == model.BUILTIN_DEFAULTS["clump"]
+    assert data.defaults["root_skin"] == model.BUILTIN_DEFAULTS["root_skin"]
     json.loads(data.to_json())
 
 

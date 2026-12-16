@@ -91,7 +91,13 @@ With a lock selected. A right click on its row shows the same.
 
 | What | Where, and what it does |
 |---|---|
-| **Effects tab** | Effects |
+| **Show the picked row's effects** | Effects |
+| **Clump** | Effects › Add effect |
+| **Length** | Effects › Add effect |
+| **Frizz** | Effects › Add effect |
+| **Curl** | Effects › Add effect |
+| **Kink** | Effects › Add effect |
+| **Bend** | Effects › Add effect |
 | **New density layer** | Effects |
 | **New mask layer** | Effects |
 

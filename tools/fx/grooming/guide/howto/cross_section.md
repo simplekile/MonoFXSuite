@@ -4,13 +4,13 @@
 
 Needs: the lock, the group or All locks selected.
 
-1. Properties, Settings tab, LOOK: `Cross-section`. Pick a shape.
-2. Another shape further along the strand: click the row's Guide cell, then Section shape. Add a key on the strip
+1. Properties, Settings tab, SHAPE: `Section shape`. Pick a shape.
+2. Another shape further along the strand: pick Edit in that menu. Add a key on the strip
    with `Add a key in the widest gap`, pick it, and choose `Ellipse`, `Box`, `Diamond`, `Star` or `Drawn`.
-3. A lock from the hair mesh: turn on `Override mesh` in Section shape, or it keeps its card's own section.
+3. A lock from the hair mesh: turn on `Override mesh` on that page, or it keeps its card's own section.
 
 Check: look along the lock's tip in the viewport, `Display` > Hair.
 
-- "This section changes along the strand": it has several keys, so change them in Section shape.
+- "This section changes along the strand": it has several keys, so change them with Edit.
 - Back to the lock's own section: `Auto`.
 - Only wider or deeper, same shape: `Lock width ×` and `Lock depth ×`.

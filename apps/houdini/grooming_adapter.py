@@ -38,7 +38,8 @@ from apps.houdini.grooming_masks import (  # noqa: F401  (the adapter API's mask
     paint_layer, set_brush,
 )
 from apps.houdini.grooming_effects import (  # noqa: F401  (v0.3 B3: the panel's effects_* functions)
-    effects_add, effects_mask_add, effects_mask_move, effects_move, effects_network, effects_outline_add,
+    effects_add, effects_copy, effects_put, effects_rehome, effects_step, effects_mask_add, effects_mask_move,
+    effects_move, effects_network, effects_outline_add,
     effects_outline_remove, effects_outline_set, effects_remove, effects_section, effects_set, effects_solo,
     effects_solo_ids, effects_view, effects_view_id,
 )
@@ -76,6 +77,7 @@ ATTR_OWNER_WEIGHT = "owner_weight"   # float array per frozen point: its owners'
 ATTR_OWNER_DIV = "owner_div"         # float array per frozen point: what each owner's density is divided by (v0.4 Root area)
                                      # unevenly (Root area: Strength x mask; note 49 Overlap before it), [] = evenly
 ATTR_REGION_TOKEN = "region_token"   # detail string on the frozen split: which split this session's note 30 cache is of
+NODE_OVAL_COUNT = "oval_count"        # spines with oval_cm2: the skin a lock held to its root oval grows on (lock_infos)
 NODE_HAIR = "HAIR"                   # strands at the current density (preview or full)
 NODE_PUBLISH_USD = "PUBLISH_USD"     # usdexport SOP fed by the rest groom
 NODE_GROOM_REST = "GROOM_REST"       # output 1 "Groom" before the shot deform: every lock, full, contract attribs
@@ -1354,8 +1356,7 @@ def _regions_by_older_rule(node) -> bool:
 
 # what of a lock the split reads (Root area: root, oval, group, Spread, Take; `grooming_root_area` also finds a changed
 # lock by its inputs), and what moves its mesh (a shape edit anywhere along the lock: its `owner_dist` is measured again)
-_SPLIT_SETTINGS = ("root_spread_cm", "overlap_strength", "overlap_edge", "overlap_stack", "width_mult", "depth_mult",
-                   "length_mult")
+_SPLIT_SETTINGS = ("root_spread_cm", "overlap_strength", "overlap_edge", "overlap_stack", "width_mult", "depth_mult")
 _SPLIT_FIELDS = ("group", "root_flip", "excluded", "spine", "handles", "curve", "width_cm", "depth_cm", "taper",
                  "width_ramp", "depth_ramp", "tilt", "widths", "depths")
 
@@ -1420,6 +1421,7 @@ def lock_infos(node) -> list[LockInfo]:
     geo = _cooked(node, NODE_SPINES_LOCKS)
     after = _cooked(node, NODE_SPINES)
     scalp, area, floating = _region_areas(node)
+    ovals = _oval_areas(node, after)
     infos = []
     rows: dict[int, dict] = {}
     # v0.2b: the root and length after the edit, and the drawn locks (in SPINES only)
@@ -1451,8 +1453,10 @@ def lock_infos(node) -> list[LockInfo]:
             continue
         widths, thicks, twists = table[prim.number()]
         a = area.get(lid, 0.0)
-        # note 49: density x its skin, no section floor (as the HDA's region_frame); the root oval for the warning
-        strands = logic.lock_strands(prim.floatAttribValue("density"), a)
+        # note 49: density x its skin, no section floor (as the HDA's region_frame); the root oval for the warning. A lock
+        # held to its root oval (Spread 0) grows on the oval's free skin, not on the prims it owns
+        grow = ovals.get(lid, a)
+        strands = logic.lock_strands(prim.floatAttribValue("density"), grow)
         fw, fd, _ax, _tn = root_fp.get(lid, (0.0, 0.0, None, None))
         root_cm2 = logic.oval_cm2(fw, fd, unit_cm)
         root = tuple(prim.attribValue("root"))
@@ -1466,7 +1470,8 @@ def lock_infos(node) -> list[LockInfo]:
             root=root, length=length,  # type: ignore[arg-type]
             width=sum(widths) / max(len(widths), 1), thick=sum(thicks) / max(len(thicks), 1),
             twist=twists[-1] if twists else 0.0,
-            strands=int(round(strands)), region_area_cm2=a, floating_cm2=floating.get(lid, 0.0),
+            strands=int(round(strands)), region_area_cm2=a, grow_cm2=grow,
+            floating_cm2=floating.get(lid, 0.0),
             auto_strands=int(round(strands)), root_cm2=root_cm2, few_strands=logic.few_strands(a, root_cm2),
         ))
     # density layers (v0.2a): what the network grows under them. Its automatic roots are kept by the layers'
@@ -1494,6 +1499,39 @@ def lock_infos(node) -> list[LockInfo]:
 # the same: 29 of lock_infos' 43 ms on Helen, paid on every panel refresh that reads it. The last few nodes only.
 _REGION_AREAS: dict = {}
 _REGION_AREAS_KEEP = 8
+
+
+_OVAL_AREAS: dict = {}      # session id -> (key, {lock: cm2}), the last few nodes only (as _REGION_AREAS)
+
+
+def _oval_areas(node, spines) -> dict[int, float]:
+    """Per lock held to its root oval, the skin it grows on in cm2 (`build_hda.VEX_OVAL_COUNT`, region_frame's own
+    rule); no other lock is in it. {} on a node built before the count. Kept while the split (`_region_area_key`: the
+    ovals, owners and Exclusive locks are the split's) and the locks' groups are the same: the node reads the spines, so
+    it would cook on every edit (0.7 s on Helen at the hair's own sample count)."""
+    if node.node(NODE_OVAL_COUNT) is None:
+        return {}
+
+    def now():
+        split = _region_area_key(node)
+        return None if split is None else (split, tuple(spines.primIntAttribValues(config.ATTR_LOCK_ID)),
+                                           tuple(spines.primStringAttribValues(config.ATTR_GROUP)))
+
+    key = now()
+    kept = _OVAL_AREAS.get(node.sessionId()) if key is not None else None
+    if kept is not None and kept[0] == key:
+        return kept[1]
+    geo = _cooked(node, NODE_OVAL_COUNT)
+    if geo.findPrimAttrib("oval_cm2") is None or geo.findPrimAttrib(config.ATTR_LOCK_ID) is None:
+        return {}
+    out = {lid: cm2 for lid, cm2 in zip(geo.primIntAttribValues(config.ATTR_LOCK_ID),
+                                        geo.primFloatAttribValues("oval_cm2")) if lid >= 0 and cm2 >= 0}
+    if key is not None and now() == key:        # Houdini handles Qt events mid-cook: keep only what one state gave
+        _OVAL_AREAS.pop(node.sessionId(), None)
+        _OVAL_AREAS[node.sessionId()] = (key, out)
+        while len(_OVAL_AREAS) > _REGION_AREAS_KEEP:
+            del _OVAL_AREAS[next(iter(_OVAL_AREAS))]
+    return out
 
 
 def _region_area_key(node):
@@ -6693,6 +6731,8 @@ def _lock_from_record(node, rec: dict, root, label: str, verb: str) -> dict:
 
     def edit(lk):
         K = len(H)
+        if rec.get("effects_of") is not None:      # Duplicate: the effects lying on the lock itself come along
+            data.copy_lock_effects(int(rec["effects_of"]), lk.id)
         lk.tilt = logic.clean_tilts(logic.resample_tilts(rec.get("tilt") or [], K) if logic.tilted(rec.get("tilt"))
                                     else [])
         lk.widths = logic.resample_sections(rec.get("card_widths", rec.get("widths")) or [], K)
@@ -6717,7 +6757,7 @@ def duplicate_lock(node, lock_id: int) -> dict:
     its root beside the source's on the skin (1.2 x its width along the root's width axis), ONE undo step
     "Duplicate lock" with its footprint. Returns as draw_lock."""
     import numpy as np
-    rec = lock_record(node, lock_id)
+    rec = dict(lock_record(node, lock_id), effects_of=_lock_id(lock_id))
     unit = _unit(node)
     h = lock_handles(node, [_lock_id(lock_id)])[_lock_id(lock_id)]
     axis = np.asarray(h["axes"][1], dtype=float)
@@ -7164,6 +7204,7 @@ def spines_from_publish(data: model.GroomData, published: model.GroomData) -> tu
                 lk.group = out.groups[0].id if out.groups else DEFAULT_GROUP
             out.locks.append(lk)
             out.note_ids()
+            out.copy_lock_effects(p.id, lk.id, published)
             got["drawn"].append(lk.name)
         elif p.edited or p.handles is not None:
             lk = by_name.get(p.name)
@@ -7333,7 +7374,8 @@ __all__ = [
     "draw_lock", "pen_lock", "set_drawn", "drawn_ramp", "set_drawn_ramp", "delete_drawn_locks", "edited_ids", "drawn_ids", "hair_wired", "scalp_wired", "animated_scalp", "current_frame",
     "import_spines", "spines_from_publish", "spine_record", "NODE_SPINES_MEASURED", "NODE_MESH_CARRIED",
     # v0.3 effects stack, the panel's part (B3; apps/houdini/grooming_effects.py)
-    "effects_add", "effects_remove", "effects_move", "effects_set", "effects_mask_add", "effects_mask_move",
+    "effects_add", "effects_copy", "effects_put", "effects_rehome", "effects_step", "effects_remove", "effects_move",
+    "effects_set", "effects_mask_add", "effects_mask_move",
     "effects_section", "effects_outline_add", "effects_outline_set", "effects_outline_remove",
     "effects_solo", "effects_solo_ids", "effects_view", "effects_view_id", "effects_network",
     # v0.3 W2C: the scalp's grid and a new scalp (apps/houdini/grooming_scalp.py; notes 33 / 36 / 37)

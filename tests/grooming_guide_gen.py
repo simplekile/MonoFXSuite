@@ -165,7 +165,8 @@ def by_place(rows, first: str = "") -> list:
     return [(first + p, "", r) for p, r in out.items()]
 
 
-def menu_rows(menu, path: str, skip=("Font size", "Move to group", "Viewport keys", "Other locks...")) -> list:
+def menu_rows(menu, path: str, skip=("Font size", "Move to group", "Viewport keys", "Other locks...", "Move to...",
+                                "Copy to...")) -> list:
     out = []
     for a in menu.actions():
         if a.isSeparator() or not a.text():
@@ -178,13 +179,25 @@ def menu_rows(menu, path: str, skip=("Font size", "Move to group", "Viewport key
             if name in skip:     # plain sizes; the scene's own groups
                 out.append((name, f"{path} ›", "One choice each: " + (
                     ", ".join(clean(x.text()) for x in a.menu().actions()) if name == "Font size" else
-                    {"Viewport keys": "the same list as in keys.md", "Other locks...": "every other lock"}.get(
+                    {"Viewport keys": "the same list as in keys.md", "Other locks...": "every other lock",
+                     "Move to...": "All locks, a group or a lock", "Copy to...": "All locks, a group or a lock"}.get(
                         name, "the groom's groups, New group"))))
             else:
                 out += menu_rows(a.menu(), f"{path} › {name}")
         else:
             out.append((re.sub(r" of 1 lock$| \(\d+\)$|(?<=^Keep the name) .*", "", name), path + (f", {key}" if key else ""), tip))
     return out
+
+
+def cell_rows(ui, row, cell: str) -> list:
+    """What a right click on a row's Skin or Guide cell offers."""
+    from PySide6.QtWidgets import QMenu
+    from tools.fx.grooming import ui as U, ui_shelf as SF
+    menu = SF.cell_menu(ui, ui._rows[row].data(U.COL_NAME, U.ROLE_ROW), cell, QMenu(ui))
+    for a in menu.actions():                        # the title, the headings and the line for no match
+        if not a.isVisible() or (not a.isEnabled() and "mask" not in a.text()):
+            a.setText("")
+    return menu_rows(menu, "Right click")
 
 
 def houdini_look(app) -> None:
@@ -302,14 +315,18 @@ class Panel:
         self.app.processEvents()
 
     def row_menu(self, key) -> list:
-        from PySide6.QtWidgets import QTreeWidgetItemIterator
+        """By a plain walk: Qt keeps a QTreeWidgetItemIterator registered on the tree, and the next change of the rows
+        crashed."""
         from tools.fx.grooming import ui as U
-        it = QTreeWidgetItemIterator(self.ui._tree)
-        while it.value():
-            item, row = it.value(), it.value().data(U.COL_NAME, U.ROLE_ROW) or {}
+
+        def under(parent):
+            for k in range(parent.childCount()):
+                yield parent.child(k)
+                yield from under(parent.child(k))
+        for item in under(self.ui._tree.invisibleRootItem()):
+            row = item.data(U.COL_NAME, U.ROLE_ROW) or {}
             if row.get("kind") == key[0] and key[1] in (None, row.get("id")):
                 break
-            it += 1
         else:
             raise SystemExit(f"the tree has no row {key}")
         self.ui._tree.setCurrentItem(item)
@@ -392,19 +409,28 @@ def panel_pages(folder: Path) -> dict[str, str]:
 
     # effects
     c.pick_cell("group", "fringe", "guide")
-    effects = [states("Tree buttons on a Guide cell", P.new())]
-    effects.append(("Add effect", "The menu of the tree's Add effect button.", menu_rows(ui._fx_tools["add"].menu(), "Add effect")))
-    base = {e.kind: e.id for e in c.data().effects if e.base}
-    for kind, eid in base.items():
-        c.select_in_stack("group", "fringe", "effect", (eid,))
-        effects.append(states(f"{c.data().effect(eid).name} (always in the stack)", P.new()))
+    effects = [states("The shelf on a Guide cell", P.new())]
+    effects.append(("Right click a Guide cell", "Also the + on the row.", cell_rows(ui, ("group", "fringe"), "guide")))
+    layers.append(("Right click a Skin cell", "", cell_rows(ui, ("group", "fringe"), "skin")))
     for kind in ("clump", "curl", "kink", "frizz", "length", "bend"):
         eid = c.effects_add(kind)
-        effects.append(states(f"{c.data().effect(eid).name} (added)", P.new()))
+        effects.append(states(c.data().effect(eid).name, P.new()))
     mask = c.effects_mask_add("paint", eid)
     effects.append(states("An effect's mask", P.new()))
-    effects += [("Right click an effect", "", P.row_menu(("effect", eid))),
+    effects += [("Right click an effect", "", P.row_menu(("effect", eid))[1:]),       # [0]: the effect's own name
                 ("Right click an effect's mask", "", P.row_menu(("effect_mask", mask)))]
+
+    c.pick_cell("locks", 1, "guide")                # Fringe's lock: the effects come from its group
+    here = list({r[1]: r for r in P.new() if r[1] in ("Make own", "Bend")}.values())       # one effect stands for all
+    effects.append(states("Effects tab of a lock", here, "Its own effects, then the ones from its group and from All locks."))
+    low = c.effects_add("bend")
+    effects.append(("Right click an effect that replaces one above", "Only what another effect does not have.",
+                    [r for r in P.row_menu(("effect", low))[1:] if "instead" in r[0]]))
+    c.effects_remove(low)
+    c.pick_cell("locks", 1, "skin")
+    c.section_open()
+    effects.append(states("Section shape", P.new(), "Properties, Settings tab, SHAPE: Edit."))
+    c.section_back()
 
     # shells, bones, node settings
     c.shell_pick(P.adapter.cap)
@@ -424,7 +450,8 @@ def panel_pages(folder: Path) -> dict[str, str]:
             "layers": page("Density layers and masks", "What shows when a density layer or one of its mask layers is "
                            "selected under a row's Skin cell.", layers),
             "effects": page("Effects", "What shows when an effect is selected under a row's Guide cell. A control is "
-                            "listed under the first effect that has it.", effects),
+                            "listed under the first effect that has it. Section shape is opened from Properties, "
+                            "Shape.", effects),
             "shells": page("Shells", "The SHELLS section, above the LOCKS tree.", shells),
             "menus": page("Menus", "The menu bar, then the right-click menus of the LOCKS tree.", menus + rows,
                           where=True)}

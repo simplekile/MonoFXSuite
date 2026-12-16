@@ -10,5 +10,6 @@ Needs: a lock that has values of its own (bold in Properties).
 Check: the bottom line says "Pasted the settings of ..." and names them.
 
 - Paste replaces what they had set before: a value the copied lock does not set is inherited again.
+- Effects are not settings: copy one with `Copy to...` ([effect_levels.md](effect_levels.md)).
 - To copy the shape, not the settings: in Edit points, Ctrl+C on one lock, then Ctrl+Shift+V on the picked ones.
 - A whole copy of the lock beside it: right click > Duplicate (Ctrl+D). The copy is a drawn lock.

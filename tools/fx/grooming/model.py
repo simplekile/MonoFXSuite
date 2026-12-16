@@ -17,8 +17,11 @@ from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
 from tools.fx.grooming import limits
 from tools.fx.grooming import logic
+from tools.fx.grooming import stack_migrate
 
-SCHEMA = 19     # 19 (t225): a measured lock's `tip_width` / `tip_depth`; its last handle has no multiplier of its own.
+SCHEMA = 20     # 20 (t231, the empty stack): the base Clump, Length and Frizz and their three settings are gone; an older
+                # file's become plain effects on the rows that had the numbers (`stack_migrate`); `Effect.on_top` /
+                # `classic`, `MaskLayer.src`. 19 (t225): a measured lock's `tip_width` / `tip_depth`; its last handle has no multiplier of its own.
                 # 18 (v0.4, docs/plans/grooming_v0_4.md W1a): a lock's `motion` (`config.MOTIONS`), the hair rig's
                 # frozen record `rig` (`RigRecord`) and `rig_pending` (W3); a 17 file has none (only the number moves).
                 # 17: a shell is one loft (`Shell.sections` / `seed`; schema 16 caps and sheets become seeded lofts,
@@ -35,9 +38,6 @@ BUILTIN_DEFAULTS: dict[str, float] = {
     "width_mult": 1.0,    # x measured lock width
     "depth_mult": 1.0,    # x measured lock thickness
     "twist_add": 0.0,     # + measured twist, radians
-    "clump": 0.2,         # 0..1
-    "length_mult": 1.0,   # x measured length
-    "frizz": 0.0,         # 0..1
     "root_skin": 3.0,     # cm of the spine bent down to the skin, only where the root floats (ROOT_GAP_CM)
     "join_limit": 1.0,    # 0..1 of the lock: an own root joining past it starts the lock instead (1: off, v0.1)
     "depth_min": 0.3,     # B7': the lock at least this share of its width thick, after Lock thickness x (0: off;
@@ -105,9 +105,7 @@ def _clean_overrides(raw: dict[str, Any] | None) -> dict[str, Any]:
         return out
     for k, v in raw.items():
         if k in BUILTIN_DEFAULTS and isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
-            # W8: a stored value past its hard range. The widest of Length's here: the stack is not read yet
-            # (`_from_raw` narrows it to the base Length's mode)
-            out[k] = limits.clamp_setting(k, float(v), "set")
+            out[k] = limits.clamp_setting(k, float(v))     # W8: a stored value past its hard range
         elif k == SECTION_SETTING:
             spec = fx.clean_section(v)
             if spec is not None:
@@ -961,6 +959,8 @@ class MaskLayer:
     value: float = 1.0           # 0..1. A fill layer's value; a paint layer's where only its coverage is stored
     parent: int | None = None    # a mask layer's density layer
     density: float = config.MASK_DENSITY_DEFAULT   # a density layer's number D, strands / cm2
+    src: int | None = None       # a copied effect paint layer: the layer whose paint it starts with, until it is
+    #                              painted itself (schema 20; `grooming_masks.read_masks`)
 
     def applies(self, lock_id: int, group_id: str) -> bool:
         """This density layer is owned by a row that lock is under (whatever `on` says)."""
@@ -1004,6 +1004,7 @@ def _clean_mask(raw: dict[str, Any]) -> MaskLayer:
         parent=int(raw["parent"]) if isinstance(raw.get("parent"), int) and not isinstance(raw.get("parent"), bool)
         else None,
         density=min(config.MASK_DENSITY_MAX, max(0.0, _number(raw.get("density"), config.MASK_DENSITY_DEFAULT))),
+        src=raw["src"] if isinstance(raw.get("src"), int) and not isinstance(raw.get("src"), bool) else None,
     )
 
 
@@ -1332,10 +1333,10 @@ class GroomData:
     # density layers and their mask layers, bottom first (v0.2a; `MaskLayer`): always the base first
     masks: list[MaskLayer] = field(default_factory=lambda: [base_layer()])
     mask_id_high: int = -1       # highest mask layer id ever given: a deleted layer's attributes are never reused
-    # the effects stack (v0.3, `effects.Effect`), bottom (first applied) first: always the base effects, Section
-    # shape at the bottom
+    # the effects stack (v0.3, `effects.Effect`), bottom (first applied) first. Section shape (at the bottom) and Lock
+    # tilt are always in it: the lock's own shape, not effects the panel lists (`added_effects`)
     effects: list[fx.Effect] = field(default_factory=fx.base_stack)
-    effect_id_high: int = max(config.EFFECT_BASE_IDS.values())   # highest effect id ever given: never reused
+    effect_id_high: int = max(config.EFFECT_BASE_IDS.values())   # highest effect id ever given (1-4 stay taken)
     sections: list[Section] = field(default_factory=list)       # drawn section outlines (v0.3)
     section_id_high: int = -1
     # whorls tagged by hand (the user, 2026-12-09): a lock is a whorl's only when the artist put it there
@@ -1579,9 +1580,11 @@ class GroomData:
         for m in self.masks:
             if lock_id in m.locks:
                 m.locks = [i for i in m.locks if i != lock_id]
-        for e in self.effects:
+        for e in list(self.effects):
             if lock_id in e.locks:
                 e.locks = [i for i in e.locks if i != lock_id]
+                if not e.locks and not e.base:
+                    self.remove_effect(e.id)         # it lay on this lock only
         self.mark_stale(f"{lk.name} deleted", [lock_id])
         return True
 
@@ -1590,22 +1593,6 @@ class GroomData:
         return [lk.id for lk in self.locks if lk.edited]
 
     # ---- settings ----
-    def length_mode(self) -> str:
-        """The base Length's mode: what every "length_mult" setting means (a multiplier, or cm)."""
-        return next((e.params.get("mode", "multiply") for e in self.effects if e.base and e.kind == "length"),
-                    "multiply")
-
-    def clamp_length_setting(self) -> int:
-        """Every "length_mult" inside the range of the base Length's mode; how many moved."""
-        mode, moved = self.length_mode(), 0
-        for level in [self.defaults] + [g.overrides for g in self.groups] + [lk.overrides for lk in self.locks]:
-            v = level.get("length_mult")
-            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
-                new = limits.clamp_setting("length_mult", v, mode)
-                moved += new != v
-                level["length_mult"] = new
-        return moved
-
     def settle_tips(self) -> None:
         """t225: the last handle of a measured lock sets its tip (`tip_width` / `tip_depth`), so it has no Width / Depth
         multiplier of its own: it takes the one of the handle before it, on data stored or pasted before too."""
@@ -1621,11 +1608,10 @@ class GroomData:
         """Every stored number inside its hard range (`limits`), in place: what `write_data` runs on data a script
         made, so nothing that would hang the cook reaches the node (a load clamps the same way)."""
         self.settle_tips()
-        mode = self.length_mode()
         for level in [self.defaults] + [g.overrides for g in self.groups] + [lk.overrides for lk in self.locks]:
             for k, v in level.items():
                 if k in limits.SETTINGS and isinstance(v, (int, float)) and not isinstance(v, bool):
-                    level[k] = limits.clamp_setting(k, v, mode) if math.isfinite(v) else BUILTIN_DEFAULTS[k]
+                    level[k] = limits.clamp_setting(k, v) if math.isfinite(v) else BUILTIN_DEFAULTS[k]
         for lk in self.locks:
             if lk.drawn:
                 if lk.width_cm > 0:
@@ -1821,6 +1807,8 @@ class GroomData:
             g = self.group(group_id)
             self.mark_stale(f"group {(g.name if g else group_id) or group_id} deleted", mesh)
         self.groups = [g for g in self.groups if g.id != group_id]
+        for e in [e for e in self.effects if e.scope == "group" and e.group == group_id and not e.base]:
+            self.remove_effect(e.id)                 # its row went
         return drawn, mesh
 
     # ---- the effects stack (v0.3): order = place in `effects`, bottom (first applied) first ----
@@ -1828,8 +1816,193 @@ class GroomData:
         return next((e for e in self.effects if e.id == effect_id), None)
 
     def base_effect(self, kind: str) -> fx.Effect:
-        """The base effect of `kind` (config.EFFECT_BASE_KINDS): always there."""
+        """Section shape's or Lock tilt's entry of the stack (config.EFFECT_BASE_KINDS): always there."""
         return next(e for e in self.effects if e.base and e.kind == kind)
+
+    def added_effects(self) -> list[fx.Effect]:
+        """The effects the artist has: the stack without the lock's own shape, bottom first."""
+        return [e for e in self.effects if not e.base]
+
+    def effects_of(self, owner: tuple) -> list[fx.Effect]:
+        """The effects lying on one row, bottom first: `owner` ("all",), ("group", id) or ("locks", (id,)) (one lock:
+        an effect several locks share lies on each of them)."""
+        if owner[0] == "locks":
+            want = set(owner[1])
+            return [e for e in self.added_effects() if e.scope == "locks" and want & set(e.locks)]
+        return [e for e in self.added_effects() if e.owner() == owner]
+
+    def lost_effects(self) -> list[fx.Effect]:
+        """Effects on a group or on locks the groom no longer has (a missing lock's): they act on nothing."""
+        groups, locks = {g.id for g in self.groups}, {lk.id for lk in self.locks}
+        return [e for e in self.added_effects() if (e.scope == "group" and e.group not in groups)
+                or (e.scope == "locks" and not locks & set(e.locks))]
+
+    def locks_of(self, owner: tuple) -> list[int]:
+        """Ids of the locks under a row."""
+        if owner[0] == "group":
+            return [lk.id for lk in self.locks if lk.group == owner[1]]
+        if owner[0] == "locks":
+            return [lk.id for lk in self.locks if lk.id in set(owner[1])]
+        return [lk.id for lk in self.locks]
+
+    def replaced_on(self, lock_id: int) -> dict[int, int]:
+        """{effect: the effect that replaces it} on a lock (`effects.running`)."""
+        lk = self.lock(lock_id)
+        if lk is None:
+            raise KeyError(lock_id)
+        run = fx.running(self.effects, lk.id, lk.group)
+        ids = {e.id for e in run}
+        by = {e.kind: e.id for e in run if not e.base and not e.on_top}
+        return {e.id: by[e.kind] for e in self.effects
+                if e.on and e.applies(lk.id, lk.group) and e.id not in ids}
+
+    def plan_effect(self, kind: str, owner: tuple, skip: int | None = None) -> list[dict]:
+        """What one more effect of `kind` on the row(s) `owner` does, before it is made: [{"owner", "on_top", "above",
+        "same"}], one a set of locks that fare the same (several locks whose effects above differ are decided each by
+        itself). It replaces the one effect of its kind reaching the locks from a higher row (`above`: that one's id);
+        with none above it is plain; with two or more running there, or one of its kind on the row already (`same`), it
+        goes on top of them. An effect that is off does not count. `skip`: the effect being moved."""
+        level = fx.LEVELS[owner[0]]
+        rest = [e for e in self.effects if e.id != skip]
+        rows = [("locks", (i,)) for i in owner[1]] if owner[0] == "locks" else [owner]
+        out: list[dict] = []
+        for row in rows:
+            same = [e for e in rest if not e.base and e.kind == kind and e.on and e.level == level
+                    and (set(row[1]) & set(e.locks) if row[0] == "locks" else e.owner() == row)]
+            above: set[int] = set()
+            most = 0
+            for i in self.locks_of(row):
+                lk = self.lock(i)
+                higher = [e.id for e in fx.running([e for e in rest if e.level < level], i, lk.group)
+                          if not e.base and e.kind == kind]
+                above |= set(higher)
+                most = max(most, len(higher))
+            if not self.locks_of(row):       # an empty group: what All locks gives it
+                higher = [e.id for e in rest if e.kind == kind and e.on and not e.base and e.level < level
+                          and e.scope == "all"]
+                above, most = set(higher), len(higher)
+            one = next(iter(above)) if len(above) == 1 and most == 1 and not same else None
+            plan = {"owner": row, "on_top": bool(same) or most > 1 or len(above) > 1, "above": one,
+                    "same": [e.id for e in same]}
+            twin = next((p for p in out if row[0] == "locks" and (p["on_top"], p["above"]) ==
+                         (plan["on_top"], plan["above"])), None)
+            if twin is not None:
+                twin["owner"] = ("locks", tuple(sorted(set(twin["owner"][1]) | set(row[1]))))
+                twin["same"] = sorted(set(twin["same"]) | set(plan["same"]))
+            else:
+                out.append(plan)
+        return out
+
+    def put_effect(self, kind: str, owner: tuple, **values) -> list[fx.Effect]:
+        """A new effect of `kind` on the row(s) `owner`, as `plan_effect` says: one that replaces another starts with that
+        one's numbers (the hair does not jump) and takes its place in the stack, any other goes on top."""
+        made = []
+        for plan in self.plan_effect(kind, owner):
+            above = self.effect(plan["above"]) if plan["above"] is not None else None
+            start: dict[str, Any] = {}
+            at = None
+            if above is not None:
+                start = {k: json.loads(json.dumps(getattr(above, k))) for k in
+                         ("opacity", "amount", "variation", "seed", "ramp", "field", "params", "classic")}
+                at = self.effects.index(above) + 1
+            start.update(values)
+            made.append(self.add_effect(kind, at, **start, **owner_fields(plan["owner"]), on_top=plan["on_top"]))
+            if above is not None:
+                self._copy_effect_masks(above.id, made[-1].id)
+        self._seat_tilt(made)
+        return made
+
+    def _seat_tilt(self, effects: list[fx.Effect]) -> None:
+        """Lock tilt turns the strands after they are clumped (a turn made before it goes into Hair Clump's clump curves:
+        a flipped lock turned 8-11 deg where the rule says 0, t97), and the artist never sees its place: a Clump of
+        `effects` that ended up over it takes it along, right over the Clump. Not when that would change the hair of a
+        tilted lock the Clump does not reach (it runs an effect the turn would pass)."""
+        for e in effects:
+            tilt = next((x for x in self.effects if x.kind == "tilt"), None)
+            if tilt is None or e.kind != "clump" or self.effects.index(e) < self.effects.index(tilt):
+                continue
+            passed = {x.id for x in self.effects[self.effects.index(tilt) + 1:self.effects.index(e)]}
+            runs = [{x.id for x in fx.running(self.effects, lk.id, lk.group)} for lk in self.locks if _tilted(lk.tilt)]
+            if any(e.id not in ids and ids & passed for ids in runs):
+                continue
+            self.effects.remove(tilt)
+            self.effects.insert(self.effects.index(e) + 1, tilt)
+
+    def copy_effect(self, effect_id: int, owner: tuple) -> list[fx.Effect]:
+        """A copy of an effect with its masks on the row(s) `owner` (`plan_effect`)."""
+        e = self._movable(effect_id)
+        made = []
+        for plan in self.plan_effect(e.kind, owner):
+            raw = {k: json.loads(json.dumps(getattr(e, k))) for k in
+                   ("on", "opacity", "amount", "variation", "seed", "ramp", "field", "params", "classic")}
+            near = self.effect(plan["above"]) if plan["above"] is not None else e
+            made.append(self.add_effect(e.kind, self.effects.index(near) + 1, name=self._free_name(e.name, plan["owner"]),
+                                        **raw, **owner_fields(plan["owner"]), on_top=plan["on_top"]))
+            self._copy_effect_masks(e.id, made[-1].id)
+        self._seat_tilt(made)
+        return made
+
+    def _free_name(self, name: str, owner: tuple) -> str:
+        """`name`, or "name 2", "name 3"...: one no other effect of the row has."""
+        taken = {x.name for x in self.effects_of(owner)}
+        free, n = name, 1
+        while free in taken:
+            n += 1
+            free = f"{name} {n}"
+        return free
+
+    def rehome_effect(self, effect_id: int, owner: tuple) -> list[fx.Effect]:
+        """The effect, its masks with it, now lies on the row(s) `owner`: the locks it leaves lose it. Several picked
+        locks that fare differently (`plan_effect`) make a copy each past the first."""
+        e = self._movable(effect_id)
+        plans = self.plan_effect(e.kind, owner, skip=e.id)
+        made = []
+        for plan in plans[1:]:
+            raw = {k: json.loads(json.dumps(getattr(e, k))) for k in
+                   ("on", "opacity", "amount", "variation", "seed", "ramp", "field", "params", "classic")}
+            made.append(self.add_effect(e.kind, self.effects.index(e) + 1, name=e.name, **raw,
+                                        **owner_fields(plan["owner"]), on_top=plan["on_top"]))
+            self._copy_effect_masks(e.id, made[-1].id)
+        first = self.set_effect(e.id, **owner_fields(plans[0]["owner"]), on_top=plans[0]["on_top"])
+        self._seat_tilt([first] + made)
+        return [first] + made
+
+    def copy_lock_effects(self, from_id: int, to_id: int, source: "GroomData | None" = None) -> list[fx.Effect]:
+        """The effects lying on one lock itself, copied onto another lock as they are (Duplicate; `source`: another
+        groom, a publish). From another groom a paint mask stays behind, what it holds is painted on that one's skin."""
+        src = source or self
+        made = []
+        for e in src.effects_of(("locks", (from_id,))):
+            raw = {k: json.loads(json.dumps(getattr(e, k))) for k in
+                   ("on", "opacity", "amount", "variation", "seed", "ramp", "field", "params", "on_top", "classic")}
+            at = self.effects.index(e) + 1 if source is None else None
+            made.append(self.add_effect(e.kind, at, name=e.name, scope="locks", locks=[to_id], **raw))
+            if source is None:
+                self._copy_effect_masks(e.id, made[-1].id)
+            else:
+                for m in src.effect_masks(e.id):
+                    if m.kind not in PAINT_KINDS:
+                        new = self.add_effect_mask(made[-1].id, "fill", m.name, m.mode, m.opacity, m.value)
+                        new.on = m.on
+        return made
+
+    def _movable(self, effect_id: int) -> fx.Effect:
+        e = self.effect(effect_id)
+        if e is None:
+            raise KeyError(effect_id)
+        if e.base:
+            raise ValueError(f"{e.name} is the lock's own shape, not an effect")
+        return e
+
+    def _copy_effect_masks(self, from_id: int, to_id: int) -> None:
+        """The mask rows of one effect on another: a painted one starts with the paint of the layer it comes from."""
+        for m in self.effect_masks(from_id):
+            new = max([self.mask_id_high] + [x.id for x in self.masks]) + 1
+            raw = dict(asdict(m), id=new, parent=to_id)
+            if m.kind in PAINT_KINDS:
+                raw["src"] = m.id
+            self.masks = _normalize(self.masks + [_clean_mask(raw)])
+            self.mask_id_high = new
 
     def add_effect(self, kind: str, index: int | None = None, name: str = "", **values) -> fx.Effect:
         """A new effect of an addable kind (config.EFFECT_ADDABLE), at place `index` of the stack (None = the top,
@@ -1842,7 +2015,8 @@ class GroomData:
             raise ValueError(f"effect fields {bad}")
         eid = max([self.effect_id_high] + [e.id for e in self.effects]) + 1
         if not name:
-            taken = {e.name for e in self.effects}
+            like = fx.clean_effect(dict(values, id=0, kind=kind, params={}))
+            taken = {e.name for e in self.effects if not e.base and e.owner() == like.owner()}   # one name a row
             word = config.EFFECT_LABELS[kind]
             name, n = word, 1
             while name in taken:
@@ -1864,7 +2038,7 @@ class GroomData:
         if e is None:
             raise KeyError(effect_id)
         if e.base:
-            raise ValueError(f"the base effect {e.name!r} cannot be deleted")
+            raise ValueError(f"{e.name!r} is the lock's own shape: it cannot be deleted")
         gone = [m.id for m in self.effect_masks(effect_id)]
         self.effects.remove(e)
         self.masks = _normalize([m for m in self.masks if m.id not in gone])
@@ -1872,7 +2046,7 @@ class GroomData:
 
     def move_effect(self, effect_id: int, index: int) -> None:
         """Put the effect at place `index` of the stack (0 = bottom; past the end = top). Section shape stays at the
-        bottom (Q12): it is never moved and nothing goes under it."""
+        bottom (Q12): it is never moved and nothing goes under it. (The panel moves inside a row: `step_effect`.)"""
         e = self.effect(effect_id)
         if e is None:
             raise KeyError(effect_id)
@@ -1881,6 +2055,23 @@ class GroomData:
         rest = [x for x in self.effects if x is not e]
         at = max(1, min(int(index), len(rest)))
         self.effects = rest[:at] + [e] + rest[at:]
+
+    def step_effect(self, effect_id: int, owner: tuple, index: int) -> bool:
+        """Put the effect at place `index` among the effects of the row `owner` (0 = bottom), leaving every other effect
+        where it is in the stack. False when it is there already."""
+        e = self._movable(effect_id)
+        mine = self.effects_of(owner)
+        if e not in mine:
+            raise ValueError(f"{e.name} does not lie on that row")
+        rest = [x for x in mine if x is not e]
+        index = max(0, min(int(index), len(rest)))
+        if index == mine.index(e):
+            return False
+        others = [x for x in self.effects if x is not e]
+        at = others.index(rest[index]) if index < mine.index(e) else others.index(rest[index - 1]) + 1
+        self.effects = others[:at] + [e] + others[at:]
+        self._seat_tilt([e])
+        return True
 
     def set_effect(self, effect_id: int, **values) -> fx.Effect:
         """Change an effect's fields (`params` merged into its own); the result is cleaned as stored data is (a base
@@ -1957,8 +2148,8 @@ class GroomData:
     def lock_stack(self, lock_id: int, solo=()) -> list[fx.LockEffect]:
         """The lock's resolved stack, bottom first: the effects that act on it from the data alone
         (`effects.runs_on`: on, opacity and amount over 0, scope, solo; Lock tilt on a tilted lock; Section shape where
-        it moves strands), their "setting:<key>" links replaced by the lock's resolved settings. Whether a masked
-        effect's layer reaches the lock's region is the network's to read (`effects.reaching`). `solo`: the ids
+        it moves strands), without those another one lower down replaces (`effects.running`), their "setting:<key>" links
+        replaced by the lock's resolved settings. Whether a masked effect's layer reaches the lock's region is the network's to read (`effects.reaching`). `solo`: the ids
         soloed now (a view state, never saved)."""
         lk = self.lock(lock_id)
         if lk is None:
@@ -1968,21 +2159,22 @@ class GroomData:
             section = measured_section(section, lk.measured, lk.root_flip)
         masked = {m.parent for m in self.masks if m.kind in config.EFFECT_MASK_KINDS}
         out = []
-        for e in self.effects:
+        for e in fx.running(self.effects, lk.id, lk.group):
             if not fx.runs_on(e, lk.id, lk.group, lk.tilted, section, lk.drawn or lk.is_measured, set(solo)):
                 continue
             out.append(fx.LockEffect(id=e.id, kind=e.kind, params=fx.resolved_params(e, settings, section),
                                      opacity=e.opacity, amount=e.amount, variation=e.variation, seed=e.seed,
-                                     ramp=e.ramp, field=e.field, masked=e.id in masked))
+                                     ramp=e.ramp, field=e.field, masked=e.id in masked,
+                                     classic=e.classic))
         return out
 
     def effects_on(self, lock_id: int) -> list[int]:
-        """Ids of the effects whose scope takes the lock and that are on (the Effects tab dims the others for a
-        selected lock: "not here"); the painted layer is not looked at."""
+        """Ids of the effects that are on and act on the lock: not those replaced there (`effects.running`); the painted
+        layer is not looked at."""
         lk = self.lock(lock_id)
         if lk is None:
             raise KeyError(lock_id)
-        return [e.id for e in self.effects if e.on and e.applies(lk.id, lk.group)]
+        return [e.id for e in fx.running(self.effects, lk.id, lk.group)]
 
     # ---- drawn section outlines (v0.3) ----
     def section(self, section_id: int) -> Section | None:
@@ -2254,6 +2446,13 @@ class GroomData:
             out.pop("rig", None)             # schema 18: only once a publish wrote the rig record
         if not out.get("rig_pending"):
             out.pop("rig_pending", None)     # schema 18: only while a Rename bones waits for a publish
+        for m in out.get("masks", []):
+            if m.get("src") is None:
+                m.pop("src", None)           # schema 20: only on a copied paint layer
+        for e in out.get("effects", []):
+            for key in ("on_top", "classic"):
+                if not e.get(key):
+                    e.pop(key, None)         # schema 20: only when set
         for lk in out.get("locks", []):
             if not lk.get("mesh_name"):
                 lk.pop("mesh_name", None)    # t147: only on a lock that took another name (older data stays as it was)
@@ -2302,7 +2501,6 @@ class GroomData:
     def _from_raw(cls, raw: dict) -> "GroomData":
         out = cls._fields_from_raw(raw)
         out._drop_lost_effect_masks()
-        out.clamp_length_setting()
         return out
 
     @classmethod
@@ -2396,8 +2594,9 @@ _GONE_SETTINGS = ("influence", "max_reach_cm", "influence_mode")
 
 def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
     """Bring older JSON up to SCHEMA by renaming its keys (`_RENAMED_SETTINGS`, `_RENAMED_FIELDS`) and dropping what
-    went (Influence, Max reach, the old split's bake, Influence / Root area layers, a Root spread below 0). Nothing
-    else is converted: the tool is not in production and old scenes need not open as they were (the user, 2026-12-09).
+    went (Influence, Max reach, the old split's bake, Influence / Root area layers, a Root spread below 0), and the base
+    Clump, Length and Frizz of schema 19 and before into plain effects (`stack_migrate`: the hair stays). Nothing else is
+    converted: the tool is not in production (the user, 2026-12-09).
     A newer schema than this code knows is refused, never guessed; so is a stored stack holding an effect kind or
     field this code does not know (`effects.NewerEffect`). `legacy` is not read (kept for the callers)."""
     del legacy
@@ -2408,12 +2607,11 @@ def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
     if version == SCHEMA:
         return raw
     raw = dict(raw)
-    if version == 18:        # 18 -> 19 (t225): no lock has a tip yet (`settle_tips` sees to the last multipliers)
-        raw["schema"] = SCHEMA
-        return raw
-    if version == 17:
+    if version >= 17:
         # 17 -> 18 (v0.4): a lock's `motion`, the rig record `rig` and `rig_pending` are new; a schema 17 file has none,
-        # so every lock moves with the rig mesh and nothing is frozen. Only the number changes
+        # so every lock moves with the rig mesh and nothing is frozen. 18 -> 19 (t225): no lock has a tip yet
+        # (`settle_tips` sees to the last multipliers)
+        raw = stack_migrate.split_base_effects(raw)
         raw["schema"] = SCHEMA
         return raw
 
@@ -2452,8 +2650,15 @@ def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
         raw.pop(key, None)
     raw["masks"] = [m for m in _rows(raw.get("masks"))
                     if not (isinstance(m, dict) and m.get("kind") in _GONE_MASK_KINDS)]
+    raw = stack_migrate.split_base_effects(raw)
     raw["schema"] = SCHEMA
     return raw
+
+
+def owner_fields(owner: tuple) -> dict[str, Any]:
+    """The fields of an effect lying on `owner` (`Effect.owner`)."""
+    return {"scope": owner[0], "group": owner[1] if owner[0] == "group" else "",
+            "locks": sorted(owner[1]) if owner[0] == "locks" else []}
 
 
 def _renamed(d: Any, names: dict[str, str]) -> Any:
@@ -2476,5 +2681,5 @@ __all__ = [
     "RigLock", "RigRecord", "RigGroup", "RigPending", "clean_rig", "clean_rig_pending", "rig_numbers",
     "measured_digest", "measured_section", "measured_by",
     "Group", "Lock", "Orphan", "Shell", "SHELL_KINDS", "SHELL_STARTS", "clean_part", "MaskLayer", "Section", "Point", "Whorl", "GroomData", "migrate", "numeric",
-    "base_layer",
+    "base_layer", "owner_fields",
 ]

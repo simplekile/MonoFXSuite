@@ -17,7 +17,14 @@ def _data():
     d = model.GroomData(asset="t")
     d.groups = [model.Group(id="g", name="G", color=(1.0, 0.0, 0.0))]
     d.locks = [model.Lock(id=1, name="a", group="g", root=(0, 0, 0), length=0.2),
-               model.Lock(id=2, name="b", group="g", root=(0, 0, 0), length=0.2, overrides={"clump": 0.7})]
+               model.Lock(id=2, name="b", group="g", root=(0, 0, 0), length=0.2)]
+    return d
+
+
+def _clumped():
+    """Every lock has a Clump."""
+    d = _data()
+    d.put_effect("clump", ("all",), params={"blend": 0.2})
     return d
 
 
@@ -54,14 +61,14 @@ def test_ramps_and_masks_are_packed():
 
 
 def test_a_masked_effect_that_is_zero_over_a_lock_does_not_run_or_key_there():
-    d = _data()
+    d = _clumped()
     e = d.add_effect("kink")
     d.add_effect_mask(e.id, kind="paint")
     stack = d.lock_stack(1)
     base_key = net.stack_key(stack, {e.id: ""})
-    assert [x.kind for x in net.reaching_stack(stack, {e.id: ""})] == ["clump", "length", "frizz"]
+    assert [x.kind for x in net.reaching_stack(stack, {e.id: ""})] == ["clump"]
     assert net.stack_key(stack, {e.id: "abc"}) != base_key
-    assert base_key == net.stack_key(d.lock_stack(1)[:3], {})       # as if the kink did not exist
+    assert base_key == net.stack_key(d.lock_stack(1)[:1], {})       # as if the kink did not exist
     with pytest.raises(KeyError):
         net.stack_key(stack, {})                                     # the caller has to look
 
@@ -87,11 +94,11 @@ def test_solo_is_a_view_of_the_stack():
     assert soloed["fx_kind"] == [net.KIND_CODES["kink"]]
 
 
-def test_solo_keeps_the_base_effects_so_a_lock_with_only_the_soloed_effect_keeps_its_key():
-    """t109 round 2 (the lead): solo hides the other ADDED effects only; base effects keep running, so soloing the one
-    added effect of a lock changes nothing there (it regrew all 61 Helen locks before)."""
+def test_solo_keeps_the_locks_shape_so_a_lock_with_only_the_soloed_effect_keeps_its_key():
+    """Solo hides the other effects; the lock's own shape (Section shape, Lock tilt) keeps running, so soloing the one
+    effect of a lock changes nothing there (it regrew all 61 Helen locks before, t109)."""
     d = _data()
-    d.locks[1].overrides["frizz"] = 0.3
+    d.locks[0].tilt = d.locks[1].tilt = [0.0, 0.5]
     kink = d.add_effect("kink", scope="locks", locks=[1])
     bend = d.add_effect("bend", scope="locks", locks=[2])
     view = grooming_fx.solo_view([kink.id])
@@ -104,7 +111,7 @@ def test_solo_keeps_the_base_effects_so_a_lock_with_only_the_soloed_effect_keeps
             assert soloed == whole                       # its only added effect is the soloed one: same key
         else:
             assert soloed[1] != whole[1]                 # the bend is hidden
-            assert soloed[0]["fx_kind"] == [net.KIND_CODES[k] for k in ("clump", "frizz")]
+            assert soloed[0]["fx_kind"] == [net.KIND_CODES[k] for k in ("tilt",)]
 
 
 def test_a_drag_preview_curls_with_fewer_points():
@@ -136,19 +143,22 @@ def test_section_tables_and_flags():
 
 
 def test_effects_that_move_nothing_do_not_run_or_key():
-    """Frizz 0 (the built-in), Length x1: the network writes nothing for them, so they are left out: the base Frizz
-    amplitude edited on a groom without frizz recooks nothing (t109: it regrew all 61 Helen locks, 1 changed)."""
-    d = _data()
+    """Frizz 0, Length x1: the network writes nothing for them, so they are left out: a Frizz of 0 edited recooks
+    nothing (t109: it regrew all 61 Helen locks, 1 changed)."""
+    d = _clumped()
+    fr, = d.put_effect("frizz", ("all",), params={"value": 0.0})
+    le, = d.put_effect("length", ("all",))
     row, key = grooming_fx.lock_arrays(d, 1, 100.0, {})
     assert [net.KIND_CODES["clump"]] == row["fx_kind"]
-    d.set_effect(d.base_effect("frizz").id, params={"amplitude": 0.009})
+    d.set_effect(fr.id, params={"amplitude": 0.009})
     assert grooming_fx.lock_arrays(d, 1, 100.0, {})[1] == key
-    d.locks[0].overrides["frizz"] = 0.3
+    d.set_effect(fr.id, params={"value": 0.3})
     assert grooming_fx.lock_arrays(d, 1, 100.0, {})[0]["fx_kind"] == [net.KIND_CODES[k] for k in ("clump", "frizz")]
     for lm, runs in ((1.0, False), (1.00004, False), (0.0, False), (0.9, True)):
-        d.locks[0].overrides["length_mult"] = lm
+        d.set_effect(le.id, params={"value": lm})
         kinds = grooming_fx.lock_arrays(d, 1, 100.0, {})[0]["fx_kind"]
         assert (net.KIND_CODES["length"] in kinds) == runs, lm
+    d.remove_effect(le.id)
     e = d.add_effect("kink", params={"amplitude_cm": 0.0})
     assert not net.acts(next(x for x in d.lock_stack(1) if x.id == e.id))
     b = d.add_effect("bend", params={"angle_deg": 0.0})
@@ -275,12 +285,13 @@ def test_a_reshaped_locks_made_mesh_keeps_only_the_rays_its_shape_needs():
     assert "float qs = 2 * M_PI * rays[j] / KR;" in src and "float rr = R[rays[j]] * length(dir);" in src   # shape rays
 
 
-def test_an_added_length_places_its_points_in_parallel_and_the_base_one_keeps_v02b_code():
-    """t113 should fix 3: v0.2b's cut-or-extend loop cost ~330 ns a point on a curled lock. An added Length only sets
-    the strand's factor (fx_lm) and fx_length_points places each point; the base Length (SLOT_BASE 1) keeps the loop."""
+def test_a_length_places_its_points_in_parallel_and_a_classic_one_keeps_v02b_code():
+    """t113 should fix 3: v0.2b's cut-or-extend loop cost ~330 ns a point on a curled lock. A Length only sets
+    the strand's factor (fx_lm) and fx_length_points places each point; a classic one (SLOT_BASE 1, converted from
+    schema 19's base Length) keeps the loop."""
     d = _data()
-    d.locks[0].overrides["length_mult"] = 0.8
-    d.add_effect("length", params={"value": 0.7})
+    d.put_effect("length", ("all",), params={"value": 0.8}, classic=True)
+    d.put_effect("length", ("all",), params={"value": 0.7})
     st = d.lock_stack(1)
     rows = [net.pack_effect(e, 100.0, [])[0] for e in st if e.kind == "length"]
     assert [r[net.SLOT_BASE] for r in rows] == [1.0, 0.0]
@@ -293,11 +304,11 @@ def test_an_added_length_places_its_points_in_parallel_and_the_base_one_keeps_v0
 def test_the_strands_under_the_top_effect_are_keyed_and_reused():
     """B2 round 8 (t113 should fix 3): a lock with 2 effects or more gets the digest of its stack without the top effect;
     lock_keys turns it into the prefix key, fx_start and fx_load; the loop loads the prefix and runs the top effect
-    alone. W3: a lock of one effect too (its strands before any effect), so adding the first effect on top of the base
-    Clump loads them; the loads and stores are outside the compiled loop (loop_feed, the emissions, loop_store)."""
-    d = _data()
+    alone. W3: a lock of one effect too (its strands before any effect), so adding a second effect
+    loads them; the loads and stores are outside the compiled loop (loop_feed, the emissions, loop_store)."""
+    d = _clumped()
     row, key = grooming_fx.lock_arrays(d, 1, 100.0, {})
-    assert row["fx_pkey"] == config.FX_NO_EFFECT_KEY            # one effect (the base Clump): its strands before it
+    assert row["fx_pkey"] == config.FX_NO_EFFECT_KEY            # one effect (the Clump): its strands before it
     d.add_effect("curl")
     row1, _ = grooming_fx.lock_arrays(d, 1, 100.0, {})
     assert row1["fx_pkey"] == net.stack_key(d.lock_stack(1)[:1])   # the stack under the Curl: the Clump

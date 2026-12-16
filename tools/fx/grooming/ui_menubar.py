@@ -215,7 +215,11 @@ def _fill_locks(ui, m: QMenu) -> None:
 
 
 def _fill_effects(ui, m: QMenu) -> None:
-    _act(m, "Effects tab", fn=ui.show_effects_tab)
+    _act(m, "Show the picked row's effects", fn=ui.show_effects_tab)
+    from tools.fx.grooming.effects_panel import ADD_LABELS
+    sub = m.addMenu("Add effect")
+    for kind, word in ADD_LABELS.items():
+        _act(sub, word, fn=lambda k=kind: ui._fire("effects_add", k))
     m.addSeparator()
     _act(m, "New density layer", fn=lambda: ui._fire("add_density_layer"))
     _act(m, "New mask layer", fn=lambda: ui._fire("add_mask_layer"))

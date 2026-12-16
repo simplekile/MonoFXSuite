@@ -41,11 +41,9 @@ On this page: [Page bar](#page-bar) · [Node line](#node-line) · [Top bar](#top
 
 | Control | What it does |
 |---|---|
-| **New density layer** (icon, no words on screen) | On the selected row (All locks, a group, one lock) |
-| **New paint layer** (icon, no words on screen, greyed until it can act) | In the selected density layer's mask (a fill layer: right click) |
-| **Move up** (icon, no words on screen, greyed until it can act) | The layer (the upper layer wins) |
-| **Move down** (icon, no words on screen, greyed until it can act) | The layer |
-| **Delete** (icon, no words on screen, greyed until it can act) | The layer (Del); a density layer goes with its mask; a drawn lock; missing locks. Ctrl+Z brings it back |
+| **Density** (button) | New density layer on the row picked: its own roots per cm² |
+| **Paint mask** (button, greyed until it can act) | New paint mask on the selected density layer: where it applies |
+| **Fill mask** (button, greyed until it can act) | New fill mask on the selected density layer: one value over all the skin |
 | **Filter: name, or new, check, hidden, edited, drawn, own, excluded** (field) | Shows the locks whose name holds the text. Words: new, check (match to check), hidden, edited (shape edited), drawn, own (own settings), excluded, flipped |
 | **Collapse all** (icon, no words on screen) | The groups and every open stack |
 

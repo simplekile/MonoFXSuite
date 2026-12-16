@@ -112,14 +112,14 @@ def test_a_measured_number_and_the_facts_are_set_in_place_as_a_rebuild_shows_the
     adapter, ui, c = _panel(app)
     try:
         c.select_locks([1])
-        c.set_value("clump", 0.33)
+        c.set_value("width_mult", 0.33)
         _settle(app)
-        row, title = ui._setting_rows["clump"], ui._props_parts["title"]
+        row, title = ui._setting_rows["width_mult"], ui._props_parts["title"]
         adapter.lock_infos = _infos(1234, 12.5)
-        c.set_value("clump", 0.37)
+        c.set_value("width_mult", 0.37)
         _settle(app)
         assert ui._in_place, ui._in_place_miss
-        assert ui._setting_rows["clump"] is row and ui._props_parts["title"] is title
+        assert ui._setting_rows["width_mult"] is row and ui._props_parts["title"] is title
         cells = {lab.text() for lab in ui._props_parts["measured"]}
         assert "1,234" in cells, cells
         _same_as_rebuilt(app, ui)
@@ -127,23 +127,32 @@ def test_a_measured_number_and_the_facts_are_set_in_place_as_a_rebuild_shows_the
         ui.close()
 
 
-def test_an_effect_turned_off_sets_its_row_and_the_effects_fact_in_place(app, prefs) -> None:
-    """The Effects tab's rows dim and say why, the Effects fact counts again ("changed: effects_here" rebuilt)."""
+def _effect_on(app, c, kind: str, rid, effect: str = "frizz") -> int:
+    """An effect on a row, Properties back on nothing."""
+    from tools.fx.grooming import controller as ctl
+    c.pick_cell(kind, rid, "guide")
+    eid = c.effects_add(effect)
+    c.effects_set_param(eid, "value", 0.4)
+    c.select(ctl.SEL_DEFAULTS)
+    _settle(app)
+    return eid
+
+
+def test_an_effect_turned_off_sets_its_row_in_place(app, prefs) -> None:
+    """The Effects tab's rows dim and say why ("changed: effects_here" rebuilt)."""
     adapter, ui, c = _panel(app)
     try:
+        _effect_on(app, c, "locks", 1)
         c.select_locks([1])
         _settle(app)
         here = ui._props["effects_here"]
-        runs = next(r for r in here if r["runs"] and r["effect"] != "tilt")
-        button, why = ui._props_parts["effects"][here.index(runs)]
-        fact = dict(zip([d[0] for d in ui._props["details"]], ui._props_parts["facts"]))["Effects"]
-        before = fact.text()
+        runs = next(r for r in here if r["runs"])
+        button, why, _value = ui._props_parts["effects"][here.index(runs)]
         assert c.effects_toggle(runs["id"])
         _settle(app)
         assert ui._in_place, ui._in_place_miss
-        assert ui._props_parts["effects"][here.index(runs)] == (button, why)
+        assert ui._props_parts["effects"][here.index(runs)][:2] == (button, why)
         assert why.text() == "off" and "62626c" in button.styleSheet().lower()
-        assert fact.text() != before, before
         _same_as_rebuilt(app, ui)
     finally:
         ui.close()
@@ -180,13 +189,13 @@ def test_a_flag_makes_the_checkboxes_line_again_in_its_place(app, prefs) -> None
     try:
         c.select_locks([1])
         _settle(app)
-        line, row = ui._props_parts["state"], ui._setting_rows["clump"]
+        line, row = ui._props_parts["state"], ui._setting_rows["width_mult"]
         at = ui._props_lay.indexOf(line)
         assert c.set_root_flip([1], True)
         _settle(app)
         assert ui._in_place, ui._in_place_miss
         new = ui._props_parts["state"]
-        assert new is not line and ui._props_lay.indexOf(new) == at and ui._setting_rows["clump"] is row
+        assert new is not line and ui._props_lay.indexOf(new) == at and ui._setting_rows["width_mult"] is row
         flip = _box(new, "Flip root")
         assert flip.isChecked() and flip.isVisible()
         _same_as_rebuilt(app, ui)
@@ -203,11 +212,11 @@ def test_the_selection_hidden_adds_a_fact_and_builds_again(app, prefs) -> None:
     try:
         c.select_locks([1])
         _settle(app)
-        row = ui._setting_rows["clump"]
+        row = ui._setting_rows["width_mult"]
         assert c.set_visible("locks", [1], False)
         _settle(app)
         assert not ui._in_place and "details" in ui._in_place_miss
-        assert ui._setting_rows["clump"] is not row
+        assert ui._setting_rows["width_mult"] is not row
         assert _box(ui._props_parts["state"], "Hide ").isChecked()
     finally:
         ui.close()
@@ -225,29 +234,30 @@ def test_the_line_with_the_focus_is_rebuilt_as_before(app, prefs) -> None:
         _settle(app)
         if not flip.hasFocus():   # a platform that gives no focus offscreen: nothing to check here
             return
-        row = ui._setting_rows["clump"]
+        row = ui._setting_rows["width_mult"]
         assert c.set_root_flip([1], True)
         _settle(app)
         assert not ui._in_place and ui._in_place_miss == "changed: state, with the focus on its line"
-        assert ui._setting_rows["clump"] is not row
+        assert ui._setting_rows["width_mult"] is not row
     finally:
         ui.close()
 
 
 def test_another_lock_with_the_same_rows_is_shown_in_place_as_a_rebuild_shows_it(app, prefs) -> None:
     """A pick of another lock whose Properties have the same parts (t199 row 5: a tree pick rebuilt them); lock 1's
-    Reset shape (its shape edited) leaves the line with lock 2."""
+    Reset shape (its shape edited) leaves the line with lock 2, and the Effects tab says lock 2's name."""
     from tools.fx.grooming import controller as ctl
     adapter, ui, c = _panel(app)
     try:
+        _effect_on(app, c, ctl.SEL_DEFAULTS, "")
         c.select_locks([1])
         _settle(app)
-        row = ui._setting_rows["clump"]
+        row = ui._setting_rows["width_mult"]
         assert ui._props["state"]["reset_ids"] == [1]
         c.select_locks([2])
         _settle(app)
         assert ui._in_place, ui._in_place_miss
-        assert ui._setting_rows["clump"] is row and ui._props_parts["title"].text() == "fringe_02"
+        assert ui._setting_rows["width_mult"] is row and ui._props_parts["title"].text() == "fringe_02"
         boxes = ui._props_parts["state"].layout().itemAt(0).widget()._buttons
         assert "Reset shape" not in [b.text().strip() for b in boxes]
         _same_as_rebuilt(app, ui)
@@ -265,26 +275,26 @@ def test_a_tool_switch_sets_the_line_in_place(app, prefs) -> None:
     try:
         c.select_locks([1])
         _settle(app)
-        row = ui._setting_rows["clump"]
+        row = ui._setting_rows["width_mult"]
         c.set_tool(S.TOOL_POINTS)
         _settle(app)
         assert c.tool_now() == S.TOOL_POINTS
         assert ui._in_place, ui._in_place_miss
-        assert ui._setting_rows["clump"] is row
+        assert ui._setting_rows["width_mult"] is row
         _same_as_rebuilt(app, ui)
     finally:
         ui.close()
 
 
-def test_the_effects_head_follows_the_lock_count(app, prefs) -> None:
-    """"On this lock" / "On these locks" is part of the Effects tab's shape: one lock to two builds again."""
+def test_a_lock_with_an_effect_of_its_own_builds_the_effects_tab_again(app, prefs) -> None:
+    """The effects a lock has are the Effects tab's shape: a lock with one of its own, then one without, builds again."""
     adapter, ui, c = _panel(app)
     try:
+        _effect_on(app, c, "locks", 1)
         c.select_locks([1])
         _settle(app)
-        assert config.EFFECT_LABELS   # the fake groom has effects on its locks
         assert ui._props.get("effects_here")
-        c.select_locks([1, 2])
+        c.select_locks([2])
         _settle(app)
         assert not ui._in_place
     finally:

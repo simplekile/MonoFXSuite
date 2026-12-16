@@ -17,7 +17,7 @@ def _data() -> GroomData:
     return GroomData(
         asset="char_Helen",
         defaults={"density": 160.0},
-        groups=[Group(id="mai", name="Mái", overrides={"clump": 0.6})],
+        groups=[Group(id="mai", name="Mái", overrides={"depth_mult": 0.6})],
         locks=[
             Lock(id=1, name="fringe_01", group="mai", overrides={"width_mult": 1.2}),
             Lock(id=2, name="fringe_02", group="mai"),
@@ -31,21 +31,21 @@ def test_resolve_follows_builtin_defaults_group_lock():
     d = _data()
     s = d.resolve(1)
     assert s["density"] == 160.0          # data defaults
-    assert s["clump"] == 0.6              # group
+    assert s["depth_mult"] == 0.6              # group
     assert s["width_mult"] == 1.2         # lock
-    assert s["frizz"] == BUILTIN_DEFAULTS["frizz"]
+    assert s["twist_add"] == BUILTIN_DEFAULTS["twist_add"]
 
 
 def test_resolve_missing_group_falls_back_to_defaults():
-    assert _data().resolve(3)["clump"] == BUILTIN_DEFAULTS["clump"]
+    assert _data().resolve(3)["width_mult"] == BUILTIN_DEFAULTS["width_mult"]
 
 
 def test_source_of_names_the_level():
     d = _data()
     assert d.source_of(1, "width_mult") == "lock"
-    assert d.source_of(2, "clump") == "group"
+    assert d.source_of(2, "depth_mult") == "group"
     assert d.source_of(2, "density") == "defaults"
-    assert d.source_of(2, "frizz") == "builtin"
+    assert d.source_of(2, "twist_add") == "builtin"
 
 
 def test_next_lock_id_skips_orphans():

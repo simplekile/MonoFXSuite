@@ -4,10 +4,10 @@
 
 Needs: All locks, a group or one lock selected: the layer belongs to that row.
 
-1. Tree buttons: `New density layer`. It changes nothing yet: its mask is black.
+1. Click the row's Skin cell, then `Density` over the tree. It changes nothing yet: its mask is black.
 2. Select the layer. Type its `Density`, or press `0`, `75`, `150` or `300`. 0 = no hair.
-3. Tree buttons: `New paint layer`, then paint where it applies ([paint.md](paint.md)).
-   Everywhere instead: right click the density layer > New fill layer, and set its `Value` to 1.
+3. `Paint mask` over the tree, then paint where it applies ([paint.md](paint.md)).
+   Everywhere instead: `Fill mask`, and set its `Value` to 1.
 
 Check: `Result` (while painting) shows the density the groom now has.
 

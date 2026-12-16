@@ -563,7 +563,7 @@ def roots_and_density(pos, starts, counts, lock_of_strand, infos, unit_cm, whorl
         n = int(sel.sum())
         if n < 3:
             continue
-        area = max(info.region_area_cm2, 1e-6)
+        area = grow_area(info)
         spacing = 1.0 / np.sqrt(n / area)                    # cm, if the roots sat evenly on the area
         d = nn_dist(roots[sel]) * unit_cm
         spacing_ratio, clumped = float(np.median(d) / spacing), float(np.mean(d < 0.3 * spacing))
@@ -618,6 +618,12 @@ i@qc_extra = w || e;
 """
 
 
+def grow_area(info) -> float:
+    """The skin a lock's count is for, cm2: what `lock_infos` counted it on (a lock held to its root oval: the oval's
+    skin), so count / area is its set density; the prims it owns for a suite that does not say."""
+    return max(getattr(info, "grow_cm2", 0.0) or info.region_area_cm2, 1e-6)
+
+
 def skin_density(hair, regions, mesh, spines, infos, unit_cm, radius_cm=0.5, far_cm=ROOT_FAR_CM, cover=None):
     """The skin between locks: per scalp prim of the frozen split (SCALP_REGIONS), the roots within
     `radius_cm` of it against what its regions ask for there (each owner's strands / its region area; a
@@ -660,7 +666,7 @@ def skin_density(hair, regions, mesh, spines, infos, unit_cm, radius_cm=0.5, far
     cen = np.array([P[[v.point().number() for v in pr.vertices()]].mean(0) for pr in rg.prims()]) * unit_cm
     # each owner's automatic density (its count without layers over its skin); under layers a prim asks
     # automatic x keep + the layers' density of each owner (logic.layer_density), without layers the automatic
-    dens = {i.id: (getattr(i, "auto_strands", 0) or i.strands) / max(i.region_area_cm2, 1e-6) for i in infos}
+    dens = {i.id: (getattr(i, "auto_strands", 0) or i.strands) / grow_area(i) for i in infos}
     keep_of, add_of = {}, {}
     for lock_id, (prims, keep, add) in (cover or {}).items():
         k = np.ones(len(area))
@@ -1886,12 +1892,18 @@ def judge_section(stations, ring_off=None):
 
 def _with_effects_on(data, on_ids):
     """A copy of the groom data whose effects are on only where their id is in `on_ids` (and were on); Lock tilt is
-    the lock's edit and always runs."""
+    the lock's edit and always runs. An effect that replaces the one of its kind above it (schema 20) goes to opacity 0
+    instead: off, it would bring the one above back on those locks."""
     from tools.fx.grooming import model
     d = model.GroomData.from_json(data.to_json())
+    replacing = {by for lk in data.locks for by in data.replaced_on(lk.id).values()}
     for e in d.effects:
-        if e.kind != "tilt":
-            e.on = bool(e.on and e.id in on_ids)
+        if e.kind == "tilt" or e.id in on_ids:
+            continue
+        if e.on and e.id in replacing:
+            e.opacity = 0.0
+        else:
+            e.on = False
     return d
 
 
@@ -2146,19 +2158,26 @@ def _spine_tangents(P):
     return t / np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
 
 
-def _made_rings(made_node, lid, n_ring):
-    """The made mesh's points of a lock as rings (n_ring, K, 3), when it is made ring by ring along the spine; else
-    None (the section's size and frame then cannot be read)."""
-    if made_node is None:
-        return None
-    g = made_node.geometry()
+def _made_points(made_node):
+    """The made mesh's points by lock, {lock id: P (n, 3) in point order}, read in one pass over its prims: one pass a
+    lock took minutes on Helen's 61 locks."""
+    g = made_node.geometry() if made_node is not None else None
     if g is None or g.findPrimAttrib("card_lock") is None:
+        return {}
+    by_lock = {}
+    for pr, lid in zip(g.prims(), g.primIntAttribValues("card_lock")):
+        by_lock.setdefault(lid, set()).update(v.point().number() for v in pr.vertices())
+    P = np.frombuffer(g.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3).astype(float)
+    return {lid: P[sorted(pts)] for lid, pts in by_lock.items()}
+
+
+def _made_rings(made, lid, n_ring):
+    """A lock's points of the made mesh (`_made_points`) as rings (n_ring, K, 3), when it is made ring by ring along
+    the spine; else None (the section's size and frame then cannot be read)."""
+    P = made.get(lid)
+    if P is None or not len(P) or len(P) % n_ring:
         return None
-    pts = sorted({v.point().number() for pr in g.prims() if pr.attribValue("card_lock") == lid for v in pr.vertices()})
-    if not pts or len(pts) % n_ring:
-        return None
-    P = np.frombuffer(g.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3).astype(float)[pts]
-    return P.reshape(n_ring, len(pts) // n_ring, 3)
+    return P.reshape(n_ring, len(P) // n_ring, 3)
 
 
 def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
@@ -2176,11 +2195,12 @@ def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
     fb = np.array(g.primFloatAttribValues("fit_blend")) if g.findPrimAttrib("fit_blend") is not None else None
     u0 = np.array(g.primFloatAttribValues("fit_u0")) if g.findPrimAttrib("fit_u0") is not None else None
     stations, offs, notes = [], [], []
+    made = _made_points(made_node)
     rails_left = 0
     for lid in sorted({r[0] for r in rows}):
         le = next(r[1] for r in rows if r[0] == lid)
         P, _A = spines.get(lid, (None, None))
-        rings = _made_rings(made_node, lid, len(P)) if P is not None else None
+        rings = _made_rings(made, lid, len(P)) if P is not None else None
         A = spines.get(lid, (None, None))[1]
         if A is None:
             notes.append(f"lock {lid}: no lock_axis on the spine")
@@ -2282,15 +2302,21 @@ def base_groom(data):
     locks): a measured lock runs its record, an unmeasured one today's section (Section does not run on it)."""
     from tools.fx.grooming import model
     measured = any(getattr(lk, "is_measured", False) for lk in data.locks)
-    keep = {e.id for e in data.effects if e.base and (e.kind != "section" or measured)}
+    keep = {e.id for e in data.effects if (e.base and (e.kind != "section" or measured)) or _plain(e)}
     d = _with_effects_on(data, keep)
     if measured:
         for level in [d.defaults] + [g.overrides for g in d.groups] + [lk.overrides for lk in d.locks]:
             level.pop(model.SECTION_SETTING, None)
     for e in d.effects:
-        if e.kind == "clump" and e.base and len(e.params.get("levels") or []) > 1:
+        if e.kind == "clump" and _plain(e) and len(e.params.get("levels") or []) > 1:
             e.params["levels"] = e.params["levels"][:1]
     return d
+
+
+def _plain(e):
+    """A Clump, Length or Frizz that is the lock's one of its kind: what v0.2b's settings of those names are since schema
+    20 (one `on_top` is a second one, added)."""
+    return not e.base and not e.on_top and e.kind in ("clump", "length", "frizz")
 
 
 def stack_reasons(data):
@@ -2305,16 +2331,17 @@ def stack_reasons(data):
     for e in effects:
         if not e.on or e.kind == "tilt" or e.id not in reach:
             continue
-        if not e.base:
+        if not e.base and not _plain(e):
             out.append(f"{e.kind}#{e.id} added")
         elif e.kind == "clump" and len(e.params.get("levels") or []) > 1:
             out.append(f"clump#{e.id} {len(e.params['levels'])} levels")
         elif e.kind == "section":
             out.append(f"section#{e.id} runs")
         elif e.kind in ("length", "frizz"):
-            key = "length_mult" if e.kind == "length" else "frizz"
-            neutral = 1.0 if e.kind == "length" else 0.0
-            if any(abs(float(data.resolve(lk.id).get(key, neutral)) - neutral) > 1e-6 for lk in data.locks):
+            p = e.params
+            if float(p["value"]) > 0 if e.kind == "frizz" else (
+                    p["mode"] != "multiply" or any(abs(float(p[k]) - 1.0) > 1e-6
+                                                   for k in ("value", "random_min", "random_max"))):
                 out.append(f"{e.kind}#{e.id} set on some lock")
     return out
 
@@ -3060,7 +3087,19 @@ def main():
     return 0 if report["passed"] else 1
 
 
-if __name__ == "__main__":
-    code = main()
+def leave(code):
+    """End the process with this exit code, at once. hython's normal exit can hang with Qt modules loaded, and
+    os._exit on Windows lets Houdini import a module while it unloads, which crashes in PySide's import hook: exit code
+    139 and "Segmentation fault" after a report that was complete."""
     sys.stdout.flush()
-    os._exit(code)   # hython's normal exit can hang with Qt modules loaded
+    sys.stderr.flush()
+    if os.name == "nt":
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        k.TerminateProcess(ctypes.c_void_p(k.GetCurrentProcess()), code)
+    os._exit(code)
+
+
+if __name__ == "__main__":
+    leave(main())

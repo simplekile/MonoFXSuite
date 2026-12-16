@@ -85,9 +85,58 @@ def effects_add(node, kind: str, index: int | None = None, name: str = "", **fie
     return fx.NewId(e.id, fx.cleaned_fields(fields, asdict(e)))
 
 
+def _starting(node, kind: str, fields: dict) -> dict:
+    """The fields with their numbers held to the hard ranges (the node's unit for the ones stored in scene units)."""
+    if not isinstance(fields.get("params"), dict):
+        return fields
+    unit = max(float(node.evalParm("unit_cm")), 1e-9) if node.parm("unit_cm") is not None else None
+    return dict(fields, params=limits.clamp_params(kind, fields["params"], unit, fields["params"].get("mode")))
+
+
+def effects_put(node, kind: str, owner: tuple, **fields) -> list[int]:
+    """A new effect of `kind` on the row(s) `owner` (`Effect.owner`: ("all",), ("group", gid), ("locks", ids)), by the
+    replace rule (`GroomData.plan_effect` / `put_effect`). One undo step. Returns the new ids (several when the picked
+    locks fare differently)."""
+    data = _read(node)
+    made = data.put_effect(kind, owner, **_starting(node, kind, fields))
+    _write(node, "add", data, made[0].name)
+    return [e.id for e in made]
+
+
+def effects_copy(node, effect_id: int, owner: tuple) -> list[int]:
+    """A copy of an effect, its masks with it, on the row(s) `owner`. One undo step. Returns the new ids."""
+    data = _read(node)
+    made = data.copy_effect(effect_id, owner)
+    _write(node, "copy", data, made[0].name)
+    return [e.id for e in made]
+
+
+def effects_rehome(node, effect_id: int, owner: tuple) -> list[int]:
+    """Move an effect, its masks with it, to the row(s) `owner`. One undo step. Returns its id, first, and the ids of
+    the copies several picked locks needed; [] when it lies there already."""
+    data = _read(node)
+    e = data.effect(effect_id)
+    if e is None:
+        raise KeyError(effect_id)
+    if e.owner() == owner:
+        return []
+    made = data.rehome_effect(effect_id, owner)
+    _write(node, "move", data, made[0].name)
+    return [x.id for x in made]
+
+
+def effects_step(node, effect_id: int, owner: tuple, index: int) -> bool:
+    """Put an effect at place `index` among the effects of its row `owner` (0 = bottom). False when it is there."""
+    data = _read(node)
+    if not data.step_effect(effect_id, owner, index):
+        return False
+    _write(node, "move", data, data.effect(effect_id).name)
+    return True
+
+
 def effects_remove(node, effect_id: int) -> list[int]:
-    """Delete an added effect with its mask layers and what they hold painted, in one step. Returns the mask ids
-    that went. A base effect: ValueError; an unknown id: KeyError."""
+    """Delete an effect with its mask layers and what they hold painted, in one step. Returns the mask ids
+    that went. Section shape, Lock tilt: ValueError; an unknown id: KeyError."""
     data = _read(node)
     e = data.effect(effect_id)
     if e is None:
@@ -133,13 +182,10 @@ def effects_set(node, effect_id: int, **fields) -> bool:
     new = data.set_effect(effect_id, **fields)
     cleaned = fx.cleaned_fields(asked, asdict(new))
     if new.kind == "length" and new.params["mode"] != old.params["mode"]:
-        # back to Multiply, centimetres past 5 come down: the effect's own, or (base) the locks' Length x. Said.
+        # back to Multiply, centimetres past 5 come down. Said.
         was, now = old.params["value"], new.params["value"]
         if was != now and "value" not in (asked.get("params") or {}):
             cleaned.append(f"params/value {was:g} -> {now:g}")
-        moved = data.clamp_length_setting() if new.base else 0
-        if moved:
-            cleaned.append(f"Length x of {moved} level{'s' if moved > 1 else ''} brought to 0 to 5")
     if json.dumps(asdict(new), sort_keys=True) == before:
         return fx.SetResult(False, cleaned)
     key = "toggle" if set(fields) == {"on"} else "rename" if set(fields) == {"name"} else "set"
@@ -286,8 +332,8 @@ def _set_parm(node, name: str, value) -> bool:
 
 
 def effects_solo(node, ids: Iterable[int]) -> bool:
-    """The soloed effects (view state): while any is soloed the other ADDED effects stop; every base effect (Clump,
-    Length, Frizz, Section shape, Lock tilt) still runs (`grooming_fx.solo_view`, B2 round 2). Through B2's
+    """The soloed effects (view state): while any is soloed the other effects stop; the lock's own shape
+    (Section shape, Lock tilt) still runs (`grooming_fx.solo_view`, B2 round 2). Through B2's
     `grooming_fx.set_solo` (parm `fx_solo`, undo off). True when the node runs it, False when the value is only kept
     for the panel (a node or build without `fx_solo`)."""
     ids = sorted({int(i) for i in ids})
@@ -329,7 +375,8 @@ def effects_network(node) -> dict[str, bool]:
 
 
 __all__ = [
-    "effects_add", "effects_remove", "effects_move", "effects_set", "effects_mask_add", "effects_mask_move",
+    "effects_add", "effects_put", "effects_copy", "effects_rehome", "effects_step", "effects_remove", "effects_move",
+    "effects_set", "effects_mask_add", "effects_mask_move",
     "effects_section", "effects_outline_add", "effects_outline_set", "effects_outline_remove",
     "effects_solo", "effects_solo_ids", "effects_view", "effects_view_id", "effects_network",
     "EFFECT_VIEW_PARM", "NEW_OUTLINE",

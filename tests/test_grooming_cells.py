@@ -45,14 +45,14 @@ def test_pick_cell_selects_the_row_and_opens_its_guide_stack(env) -> None:
     rows = _rows(c)
     lock = rows[(ctl.SEL_LOCKS, 1)]
     assert lock["cell"] == "guide" and lock["cell_cur"]
-    assert [r["id"] for r in lock["guide"] if r["kind"] == SEL_EFFECT]   # the base effects reach every lock
+    assert [r["id"] for r in lock["guide"]] == ["none"]                  # a new groom: no effect, one quiet line
     assert all(r["owner"] == (ctl.SEL_LOCKS, 1) for r in lock["guide"])
     assert rows[(ctl.SEL_LOCKS, 2)]["cell"] == "skin"                    # each row keeps its own cell
     assert c.stack_target() == {"kind": ctl.SEL_LOCKS, "id": 1, "cell": "guide", "name": "fringe_01"}
     assert len(adapter.writes) == n                                      # view state: nothing written, no undo step
 
 
-def test_a_lock_guide_stack_holds_only_the_effects_that_reach_it(env) -> None:
+def test_a_rows_guide_stack_holds_its_own_effects_and_says_what_reaches_it(env) -> None:
     adapter, view, c = env
     c.pick_cell(ctl.SEL_GROUP, "fringe", "guide")
     curl = c.effects_add("curl")                       # added on the fringe group: its scope is the group
@@ -61,7 +61,10 @@ def test_a_lock_guide_stack_holds_only_the_effects_that_reach_it(env) -> None:
     ids = [r["id"] for r in _rows(c)[(ctl.SEL_LOCKS, 3)]["guide"]]
     assert curl not in ids
     c.pick_cell(ctl.SEL_LOCKS, 1, "guide")
-    assert curl in [r["id"] for r in _rows(c)[(ctl.SEL_LOCKS, 1)]["guide"]]
+    note, = _rows(c)[(ctl.SEL_LOCKS, 1)]["guide"]
+    assert note["kind"] == "note" and note["name"] == "+ 1 from Fringe" and note["go"] == (ctl.SEL_GROUP, "fringe")
+    c.pick_cell(ctl.SEL_GROUP, "fringe", "guide")
+    assert [r["id"] for r in _rows(c)[(ctl.SEL_GROUP, "fringe")]["guide"]] == [curl]
     assert _rows(c)[(ctl.SEL_LOCKS, 1)]["strand"] == "curl"   # the Guide cell says what the effects do
     all_ids = [r["id"] for r in _rows(c)[(ctl.SEL_DEFAULTS, "")]["guide"]] if c.cell_of("defaults", "") == "guide" \
         else None
@@ -78,8 +81,9 @@ def test_an_effect_added_on_a_lock_row_takes_that_lock(env) -> None:
 
 def test_selecting_a_stack_row_makes_its_owner_the_target(env) -> None:
     adapter, view, c = env
+    c.pick_cell(ctl.SEL_LOCKS, 2, "guide")
+    frizz = c.effects_add("frizz")
     c.pick_cell(ctl.SEL_GROUP, "back", "skin")
-    frizz = config.EFFECT_BASE_IDS["frizz"]
     c.select_in_stack(ctl.SEL_LOCKS, 2, SEL_EFFECT, (frizz,))
     assert c.selection == (SEL_EFFECT, (frizz,))
     assert c.stack_target()["kind"] == ctl.SEL_LOCKS and c.stack_target()["cell"] == "guide"
@@ -87,12 +91,14 @@ def test_selecting_a_stack_row_makes_its_owner_the_target(env) -> None:
     assert c.cell_of(ctl.SEL_GROUP, "back") == "skin"   # the group keeps its own cell
 
 
-def test_open_effect_and_section_open_the_selected_rows_guide(env) -> None:
+def test_section_opens_for_the_selected_row_and_goes_back_to_it(env) -> None:
     adapter, view, c = env
     c.select(ctl.SEL_LOCKS, (3,))
     c.section_open()
     assert c.selection == (SEL_EFFECT, (config.EFFECT_BASE_IDS["section"],))
-    assert c.cell_of(ctl.SEL_LOCKS, 3) == "guide" and c.reach_from == (ctl.SEL_LOCKS, (3,))
+    assert c.reach_from == (ctl.SEL_LOCKS, (3,)) and c.cell_of(ctl.SEL_LOCKS, 3) == "skin"   # no stack row: Shape's page
+    c.section_back()
+    assert c.selection == (ctl.SEL_LOCKS, (3,))
 
 
 def test_masks_under_an_effect_carry_the_owner(env) -> None:
@@ -136,13 +142,14 @@ def test_tree_cells_switch_the_stack_and_the_toolbar(app, prefs) -> None:  # noq
             app.processEvents()
         lock = ui._rows[(ctl.SEL_LOCKS, 1)]
         assert lock.isExpanded() and ui._stack_cell == "guide" and ui._stack_owner == (ctl.SEL_LOCKS, 1)
-        assert _guide_item(ui, SEL_EFFECT, config.EFFECT_BASE_IDS["frizz"], (ctl.SEL_LOCKS, 1)) is not None
-        assert ui._fx_tools["add"].isVisibleTo(ui) and not ui._layer_tools["density"].isVisibleTo(ui)
-        assert "fringe_01" in ui._stack_on.text() and "Guide" in ui._stack_on.text()
+        assert _guide_item(ui, "note", "none", (ctl.SEL_LOCKS, 1)) is not None
+        assert ui._fx_tools["frizz"].isVisibleTo(ui) and not ui._layer_tools["density"].isVisibleTo(ui)
+        assert ui._stack_on.text().endswith("to fringe_01") or "Guide" in ui._stack_on.text()
+        assert ui._fx_data[1]["target"] == "fringe_01"
         c.pick_cell(ctl.SEL_LOCKS, 1, "skin")
         app.processEvents()
-        assert ui._layer_tools["density"].isVisibleTo(ui) and not ui._fx_tools["add"].isVisibleTo(ui)
-        assert _guide_item(ui, SEL_EFFECT, config.EFFECT_BASE_IDS["frizz"], (ctl.SEL_LOCKS, 1)) is None
+        assert ui._layer_tools["density"].isVisibleTo(ui) and not ui._fx_tools["frizz"].isVisibleTo(ui)
+        assert _guide_item(ui, "note", "none", (ctl.SEL_LOCKS, 1)) is None
         # rows: a lock 36 px, a stack row 30, a mask 24 (at scale 1)
         assert ST.row_px({"kind": ctl.SEL_LOCKS}) == 36 and ST.row_px({"kind": SEL_EFFECT}) == 30
         assert ST.row_px({"kind": SEL_EFFECT_MASK}) == 24 and ST.row_px({"kind": "layer", "layer": "paint"}) == 24

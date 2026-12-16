@@ -2,7 +2,7 @@
 
 *The brush paints into one paint layer, of a density layer or of an effect.*
 
-Needs: one paint layer selected in the LOCKS tree. None: `New paint layer` on a density layer, or `Add mask` on an
+Needs: one paint layer selected in the LOCKS tree. None: `Paint mask` on a density layer, or `Add mask` on an
 effect.
 
 1. Menu bar: Tools > Paint (or B).

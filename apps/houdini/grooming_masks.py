@@ -519,7 +519,32 @@ def stored_layers(geo) -> dict[int, set[str]]:
     return out
 
 
-def read_masks(node, scalp=None, stored=None) -> MaskData:
+def fill_copies(md: MaskData, layers: Iterable[model.MaskLayer]) -> None:
+    """A copied effect paint layer (`MaskLayer.src`) that was never painted itself holds what the layer it comes from
+    holds (a copy of the arrays: a stroke on one leaves the other)."""
+    by_id = {m.id: m for m in layers}
+    for m in by_id.values():
+        at, seen = m, set()
+        while at is not None and at.id not in md.a and at.src is not None and at.id not in seen:
+            seen.add(at.id)
+            if at.src in md.a:
+                md.a[m.id] = md.a[at.src].copy()
+                if at.src in md.v:
+                    md.v[m.id] = md.v[at.src].copy()
+                break
+            at = by_id.get(at.src)
+
+
+def read_masks(node, scalp=None, stored=None, layers=None) -> MaskData:
+    """`_read_stored` with the copied layers filled in (`fill_copies`); `layers`: the list that names them (the
+    node's)."""
+    md = _read_stored(node, scalp, stored)
+    if md.a:
+        fill_copies(md, _read(node).masks if layers is None else layers)
+    return md
+
+
+def _read_stored(node, scalp=None, stored=None) -> MaskData:
     """What the node holds, on the current fine scalp. Stored on the same points it is read as it is; on
     another scalp (a new mesh version, another Region subdivisions) each point takes the stored point
     nearest in uv, or in space when either has no uv, and `moved` is set (`mask_problem` says it; the next
@@ -573,7 +598,11 @@ def _write(node, label: str, data: model.GroomData | None = None, md: MaskData |
     before = _read(node)
     with hou.undos.group(UNDO_PREFIX + label):
         if md is not None:
-            keep = [m.id for m in (data or before).masks if m.kind in model.PAINT_KINDS]   # effect paint too
+            rows = [m for m in (data or before).masks if m.kind in model.PAINT_KINDS]   # effect paint too
+            keep = [m.id for m in rows]
+            for m in rows:
+                if m.src is not None and m.id not in md.a:
+                    md.ensure(m.id)             # a copied layer, cleared: stored empty, or it would fill again
             node.parm(config.MASK_PARM).set(mask_geometry(node, md, keep))
         if data is not None:
             from apps.houdini import grooming_store
@@ -831,7 +860,7 @@ def cook_mask_read(sop) -> None:
         return
     stored = parm.evalAsGeometry()       # read even when nothing uses it: the node depends on the parm
     np = _np()
-    md = read_masks(top, scalp=geo, stored=stored)
+    md = read_masks(top, scalp=geo, stored=stored, layers=data.masks)
     if md.moved:
         sop.addWarning(md.moved_text())
     sets, set_of = logic.mask_scope_sets(data.masks, [(lk.id, lk.group) for lk in data.locks])
@@ -1673,7 +1702,7 @@ def import_masks(node, tool_dir: str) -> int:
     data = _read(node)
     data.masks = layers
     data.mask_id_high = max([data.mask_id_high] + [m.id for m in layers])
-    md = read_masks(node, stored=geo) if geo is not None else MaskData(_points(_scalp(node)))
+    md = read_masks(node, stored=geo, layers=layers) if geo is not None else MaskData(_points(_scalp(node)))
     md.a = {i: a for i, a in md.a.items() if data.mask(i) is not None}     # a dropped layer's paint stays behind
     md.v = {i: v for i, v in md.v.items() if data.mask(i) is not None}
     _write(node, "Layers from a publish", data=data, md=md)

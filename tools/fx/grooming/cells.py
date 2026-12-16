@@ -5,10 +5,8 @@ A lock is a layer row with two cells, Skin and Guide, as a Painter layer's conte
 the groups are folders and carry the same two cells. Each row remembers which cell is picked; the row whose cell was
 picked last is the one the Layers toolbar acts on (`cell_row`). Under a row its picked cell's stack shows:
   - Skin: the row's density and influence layers with their masks (v0.2a, `layers.LayersMixin`);
-  - Guide: the effects that act on the row (v0.3, `effects_panel.EffectsMixin`), top first, each with its masks:
-    a lock's Guide stack holds every effect whose scope takes the lock (All locks', its group's and its own), a
-    group's every effect that takes any of its locks, All locks' the whole stack. An effect added there takes that
-    row as its scope (`reach_from`, as the Effects tab did).
+  - Guide: the effects lying on that row (t231, `effects_panel.EffectsMixin`), top first, each with its masks, and one
+    quiet line saying what reaches it from the rows above.
 Everything here is view state: never in groom_data, never undone, not saved with the scene. No Qt, no `hou`.
 """
 
@@ -16,13 +14,15 @@ from __future__ import annotations
 
 from typing import Any
 
+from tools.fx.grooming import effects as fx
 from tools.fx.grooming import model
+from tools.fx.grooming.effects_panel import NO_EFFECT
 
 CELL_SKIN, CELL_GUIDE = "skin", "guide"
 CELLS = (CELL_SKIN, CELL_GUIDE)
 CELL_WORDS = {CELL_SKIN: "Skin", CELL_GUIDE: "Guide"}
 CELL_ROW_KINDS = ("defaults", "group", "locks")
-# The Guide cell's strand: what the added effects that reach the row (and are on) do to it, first match wins
+# The Guide cell's strand: what the effects that run on the row do to it, first match wins
 STRAND_OF_KIND = (("curl", "curl"), ("kink", "frizz"), ("frizz", "frizz"), ("bend", "twist"))
 
 
@@ -80,25 +80,33 @@ class CellsMixin:
     def _strand(self, data: model.GroomData, kind: str, locks: list) -> str:
         if kind != "locks":
             return "many"
-        kinds = {e.kind for e in data.effects if not e.base and e.on and any(e.applies(lk.id, lk.group) for lk in locks)}
+        kinds = {e.kind for lk in locks for e in fx.running(data.effects, lk.id, lk.group) if not e.base}
         return next((icon for k, icon in STRAND_OF_KIND if k in kinds), "plain")
 
     def guide_rows(self, data: model.GroomData, kind: str, rid: Any, rows: list[dict] | None = None) -> list[dict]:
-        """The Guide stack of a row: the effect rows (top first, with their masks) whose scope takes any of the row's
-        locks, Lock tilt's divider kept. Each row and mask carries its owner row (`owner`), since one effect can show
-        under several rows."""
+        """The Guide stack of a row: the effects lying on it (top first, with their masks), then one quiet line saying what
+        reaches it from the rows above (`note`). Effects whose group or locks are gone show under All locks, as their
+        density layers do. Each row and mask carries its owner row (`owner`): several locks can share an effect."""
         rows = rows if rows is not None else self.effect_rows(data)
-        locks = self._row_locks(data, kind, rid)
-        ids = None
-        if kind != "defaults":
-            ids = {e.id for e in data.effects if any(e.applies(lk.id, lk.group) for lk in locks)}
+        row_owner = self.owner_of(kind, rid)
+        ids = {e.id for e in data.effects_of(row_owner)}
+        if kind == "defaults":
+            ids |= {e.id for e in data.lost_effects()}
         owner = _key(kind, rid)
-        out = []
-        for r in rows:
-            if r["kind"] != "divider" and ids is not None and r["id"] not in ids:
-                continue
-            out.append(dict(r, owner=owner, reach=None,
-                            masks=[dict(m, owner=owner) for m in r.get("masks", [])]))
+        out = [dict(r, owner=owner, masks=[dict(m, owner=owner) for m in r.get("masks", [])])
+               for r in rows if r["id"] in ids]
+        words = self.inherited_words(data, row_owner)
+        if words:
+            up = next((e.owner() for e in data.added_effects() if e.level < fx.LEVELS[row_owner[0]]
+                       and e.scope == "all"), None) or ("group", data.lock(rid).group if kind == "locks" else rid)
+            out.append({"kind": "note", "id": "from", "owner": owner, "go": self.row_of(up), "masks": [],
+                        "name": self.inherited_words(data, row_owner, brief=True),
+                        "tip": words + ". Effects on a row above act on this one too. Click to go there. An effect of the same"
+                               " kind added here replaces it on these locks"})
+        elif not out:
+            out.append({"kind": "note", "id": "none", "name": NO_EFFECT, "owner": owner, "go": None, "masks": [],
+                        "tip": "Add one from the shelf above, with the + of this row, or a right click on its Guide"
+                               " cell"})
         return out
 
     def attach_cells(self, data: model.GroomData, rows: list[dict]) -> list[dict]:
@@ -129,18 +137,24 @@ class CellsMixin:
     # ------------------------------------------------------------------
     # Events from the view
     # ------------------------------------------------------------------
-    def pick_cell(self, kind: str, rid: Any, cell: str) -> None:
+    def pick_cell(self, kind: str, rid: Any, cell: str, keep: bool = False) -> None:
         """A click on a row's Skin or Guide cell: that cell's stack shows under the row and the toolbar acts on it.
         The row is selected as a click on it would (its Properties show). Only a lock row opens: a group row's fold
-        also shows its locks, so a click on its cell keeps the fold as it is (the user's report, t147)."""
+        also shows its locks, so a click on its cell keeps the fold as it is (the user's report, t147). `keep`: several
+        locks picked with it stay picked (a cell's menu, the +)."""
         if kind not in CELL_ROW_KINDS or cell not in CELLS:
             return
         key = _key(kind, rid)
         self._cell_map()[key] = cell
         self.cell_row = key
         ids = () if kind == "defaults" else (rid,)
+        if keep and kind == "locks" and self.selection[0] == "locks" and rid in self.selection[1]:
+            ids = tuple(self.selection[1])
         if kind == "locks":   # t147: a group's or All locks' fold is the artist's; a cell click leaves it as it is
             self._open(key)
+        cell_tab = getattr(self.view, "cell_tab", None)
+        if cell_tab is not None:
+            cell_tab(cell)
         self.select(kind, ids)
         self.view.show_tree(self.tree_rows(self.data()))
         self.view.set_selection(self.selection)
@@ -177,14 +191,30 @@ class CellsMixin:
         self.reach_from = (key[0], (key[1],)) if key[0] in ("group", "locks") else ("none", ())
         self._open(key)
         data = self.data()
-        if effect_id is not None and data.effect(effect_id) is not None:
+        e = data.effect(effect_id) if effect_id is not None else None
+        if e is not None:
+            if e not in data.effects_of(self.owner_of(*key)):      # it lies on a row above: go there
+                self._show_effect(effect_id)
+                return
             self.select("effect", (effect_id,))
         self.view.show_tree(self.tree_rows(data))
         self.view.set_selection(self.selection)
 
+    def go_row(self, kind: str, rid: Any) -> None:
+        """"Go to All locks": that row with its effects open."""
+        self.pick_cell(kind, rid, CELL_GUIDE)
+
     def section_open(self) -> None:
-        """The lock settings' Section row: the lock row's Guide stack opens on Section shape (it edits that row)."""
-        self.open_effect(self.data().base_effect("section").id)
+        """The lock settings' Section row: Properties turn into the Section shape editor of that row."""
+        data = self.data()
+        self._section_level(data)          # the rows selected are the ones it edits
+        self.select("effect", (data.base_effect("section").id,))
+
+    def section_back(self) -> None:
+        """Back from the Section shape editor to the row it edits."""
+        kind, ids = self.reach_from
+        self.select(*(("defaults", ()) if kind not in ("group", "locks") else (kind, tuple(ids))))
+        self.view.set_selection(self.selection)
 
     def guide_stacks(self, data: model.GroomData) -> dict:
         """Every open Guide stack (by its row) and the row the toolbar acts on: the view refreshes them in place when

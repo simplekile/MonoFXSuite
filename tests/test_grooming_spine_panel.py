@@ -25,7 +25,7 @@ CURVE = [(0.0, 0.0, 0.0), (0.0, 0.05, 0.0), (0.0, 0.1, 0.02), (0.0, 0.14, 0.05)]
 def _data() -> GroomData:
     data = GroomData(asset="char_Helen", groups=[Group(id="fringe", name="Fringe"), Group(id="back", name="Back")],
                      locks=[Lock(id=1, name="fringe_01", group="fringe", spine=[(0.0, 0.0, 0.0)] * 5),
-                            Lock(id=2, name="fringe_02", group="fringe", overrides={"clump": 0.8}),
+                            Lock(id=2, name="fringe_02", group="fringe", overrides={"width_mult": 0.8}),
                             Lock(id=3, name="back_01", group="back"),
                             Lock(id=4, name="back_02", group="back")])
     data.locks.append(Lock(id=5, name="drawn_01", group="back", source=config.SOURCE_DRAWN, curve=list(CURVE),
@@ -844,7 +844,6 @@ def test_panel_reset_in_properties_drawn_section_and_delete_key(app, prefs) -> N
     c.select_locks([5])
     ui.set_selection(c.selection)
     app.processEvents()
-    assert ui._layer_tools["delete"].isEnabled()
     assert any(b.objectName() == "DeleteLock" for b in ui._props_widget.findChildren(QToolButton))
     ui._tree.setFocus()
     QTest.keyClick(ui._tree, Qt.Key.Key_Delete)
@@ -916,7 +915,7 @@ def _helen(adapter) -> None:
                      locks=locks)
     for lid in (2, 4):
         data.lock(lid).spine = [(0.0, 0.0, 0.0)] * 5
-    data.lock(8).overrides = {"clump": 0.6}
+    data.lock(8).overrides = {"width_mult": 0.6}
     moved = [(0.0, 0.0, 0.0), (0.0, 0.07, 0.0), (0.0, 0.1, 0.02), (0.0, 0.14, 0.09)]
     data.locks.append(Lock(id=901, name="drawn_02", group="back", source=config.SOURCE_DRAWN, curve=moved,
                            drawn_curve=list(CURVE), width_cm=2.0, depth_cm=0.8, taper=0.5))
