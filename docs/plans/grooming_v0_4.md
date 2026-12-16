@@ -3268,3 +3268,7 @@ user's look in the GUI.
 - **The user looks at Helen on main** (2026-12-16, "Mở bản mới"): Houdini with main 9501c30f on a copy, helen_user_176.hiplc
   (t233_user_main, port 8101); the old build's window stays open with the user's unsaved Random min 0.75 on All locks.
   Trạng thái: ◐ 105 waits for the user's word on the hair (hair_base_08's tip), then a Karma test render.
+- **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
+  Display menu bring them back (panel prefs); a node that holds shells shows the section anyway; Add cap / Add sheet go in the
+  Tools menu. This changes mockup D's shelf: effects come from the + and the right click. Hidden by hand in the user's open
+  window. Trạng thái: ◐ 157 (claude/groom-hide-shelf).
