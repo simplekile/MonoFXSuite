@@ -2567,6 +2567,8 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("set_side", controller.set_side)
     ui.on("preview_value", controller.preview_value)
     ui.on("reset_value", controller.reset_value)
+    ui.on("set_strand_ramp", controller.set_strand_ramp)        # the Thickness ramp, and its Reset
+    ui.on("reset_strand_ramp", controller.reset_strand_ramp)
     ui.on("reset_settings", controller.reset_settings)   # W1 (note 25): the row menu's Reset settings
     ui.on("set_visible", controller.set_visible)
     ui.on("set_row_display", controller.set_row_display)

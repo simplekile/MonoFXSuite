@@ -4179,6 +4179,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     the taller curve are user prefs (`ramp_controls`, `ramp_tall`). A drag writes once, on release. Bezier handles are ordinary
     points (2nd and 3rd of each four, `tangents`), as in hou.Ramp. Presets only in the gear's menu, ours first, the one
     the ramp is marked; no button row for them, on any ramp (the user, 2026-12-16).
+    A new panel event needs its `ui.on` line in `controller.bind`: `_fire` drops an event nobody listens to without a word
+    (this ramp was drawn and never written until the user's look); `tests/test_grooming_events.py` scans them all.
   - SHELLS and the shelf are off by default (the user, 2026-12-16): Display > Shells / Effect shelf, prefs `show_shells` /
     `show_effect_shelf`, one place decides (`ui._fit_tree_top`, which lays each level out again: hidden widgets kept the
     old height). SHELLS still shows while the node has shells. So everything the shelf adds must be reachable without
