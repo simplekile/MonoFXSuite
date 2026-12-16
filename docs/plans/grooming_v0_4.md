@@ -3338,4 +3338,5 @@ user's look in the GUI.
   110 -> 39; the frozen picture alone took 120 that run against 88 before, so the machine was slower; none -> lock 431, clearing 817, as before; eight kinds
   of lock show the same page kept, rebuilt and gone back to, no errors; ✅ in main as 92b35fa9 ("Merge cả hai"; main's tree = the tree tested in Houdini)), the panel's click (157_click_profile.md: the Properties page rebuilt ~45 ms on 36 of 61 picks, the groom data read four times 16 ms,
   'Outside root area' 10 ms; its estimate for lock to lock in the GUI after: 115-135 ms); none -> lock is 410-440 ms, not 605 (the script counted a later
-  event); ○ +390 MB for clearing (the user's call).
+  event); ◐ 157 keeps the merged groom with X off for
+  clearing a pick (the user, 2026-12-17: "Dùng thêm RAM", about +390 MB on Helen).
