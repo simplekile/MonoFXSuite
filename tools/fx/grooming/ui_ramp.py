@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFontMetrics, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from tools.fx.auto_material.ui import ACCENT, BG_APP, BG_RAISED, LINE, LUCIDE, TEXT_LABEL, TEXT_PRIMARY
@@ -576,7 +576,8 @@ class RampField(QWidget):
 
 class RampEditor(QWidget):
     """The whole ramp parameter. `title`: the widget in its upper left corner; `commit(ramp)`: one write a change;
-    `presets`: the panel's own, {name: ramp}; `label_px`, `gap_px`: the panel's label column and what lies
+    `presets`: the panel's own, {name: (ramp, tooltip)}, first in the gear's menu, which marks the one the ramp is (none while
+    `unset`: what is shown is nobody's value, or not everybody's); `label_px`, `gap_px`: the panel's label column and what lies
     between it and the fields, to line up with them."""
 
     WORDS = {"point": "Point No.", "position": "Position", "value": "Value", "basis": "Interpolation"}
@@ -588,7 +589,7 @@ class RampEditor(QWidget):
         super().__init__()
         U = _ui()
         self.ui, self.z, self.unit, self.name = ui, ui.z, ramp.get("unit", "share"), name
-        self._commit, self._presets, self._filling = commit, presets or {}, False
+        self._commit, self._presets, self._filling, self.unset = commit, presets or {}, False, False
         z = self.z
         prefs = U.load_prefs()
         self._open, self._tall = bool(prefs.get("ramp_controls", True)), bool(prefs.get("ramp_tall", False))
@@ -722,14 +723,46 @@ class RampEditor(QWidget):
 
     def _preset_menu(self) -> QMenu:
         m = QMenu(self.preset_btn)
-        for n, ramp in self._presets.items():
-            m.addAction(n).triggered.connect(lambda _c=False, k=ramp["keys"]: self.field.load(k))
+        m.setToolTipsVisible(True)
+        self._preset_acts = {}
+        for n, (ramp, tip) in self._presets.items():
+            a = self._preset_acts[n] = m.addAction(n)
+            a.setToolTip(tip)
+            a.triggered.connect(lambda _c=False, n=n: self._take_preset(n))
         if self._presets:
             m.addSeparator()
-        for n, keys in R.HOUDINI_PRESETS.items():
-            m.addAction(n).triggered.connect(lambda _c=False, keys=keys: self.field.load(
-                [(k[0] * self.field.span, k[1], R.basis_of(k)) for k in keys]))
+        for n in R.HOUDINI_PRESETS:
+            a = self._preset_acts[n] = m.addAction(n)
+            a.setToolTip("Houdini's own preset")
+            a.triggered.connect(lambda _c=False, n=n: self._take_preset(n))
+        m.aboutToShow.connect(self.mark_preset)
         return m
+
+    def _preset_keys(self, name: str) -> list[list]:
+        if name in self._presets:
+            return self._presets[name][0]["keys"]
+        return [R.key(k[0] * self.field.span, k[1], R.basis_of(k)) for k in R.HOUDINI_PRESETS[name]]
+
+    def _take_preset(self, name: str) -> None:
+        keys = self._preset_keys(name)
+        if self.preset_name(keys) == self.preset_name(self.keys):
+            self._send()            # shown already, but maybe from the level above, or not on every lock picked
+        else:
+            self.field.load(keys)
+
+    def preset_name(self, keys=None) -> str | None:
+        """The preset the ramp (or `keys`) is."""
+        now = {"unit": self.unit, "keys": self.keys if keys is None else keys}
+        return next((n for n in self._preset_acts
+                     if R.same(now, {"unit": self.unit, "keys": self._preset_keys(n)}, 1e-4)), None)
+
+    def mark_preset(self) -> None:
+        on = self.marked = None if self.unset else self.preset_name()
+        z = self.z
+        blank = QPixmap(z.px(16), z.px(16))
+        blank.fill(Qt.GlobalColor.transparent)
+        for n, a in self._preset_acts.items():
+            a.setIcon(_ui()._lucide_icon("check", z.px(16)) if n == on else QIcon(blank))
 
     def _toggle_open(self) -> None:
         self._open = not self._open

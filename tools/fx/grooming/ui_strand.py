@@ -1,12 +1,11 @@
 """Properties › Settings › Thickness ramp: the row under Thickness (2026-12-16), Houdini's ramp parameter (`ui_ramp`, root
-left, tip right) with the groom's presets over it:
+left, tip right); the groom's presets come first in the gear's menu (the user, 2026-12-16: no buttons for them):
 
   Thickness ramp |                              [tools]
-  [Taper to a point] [Thick middle] [Even]
   [ the ramp and its point's fields, the panel's whole width ]
-  Hair Generate's taper                          (reset)
+  set here, Thick middle                         (reset)
 
-A level without a ramp shows Hair Generate's own taper and no chip lit; its first edit starts from that shape. Every edit
+A level without a ramp shows Hair Generate's own taper and no preset marked; its first edit starts from that shape. Every edit
 writes the whole ramp once, on release (`set_strand_ramp`, one undo step)."""
 from __future__ import annotations
 
@@ -31,7 +30,6 @@ class StrandRampRow(QWidget):
 
     def __init__(self, ui, spec: dict, compact: bool, tight: bool) -> None:
         super().__init__()
-        from tools.fx.grooming import ui_spine as SP
         U = _ui()
         self.ui, self.z = ui, ui.z
         z = self.z
@@ -66,20 +64,8 @@ class StrandRampRow(QWidget):
         hh.addStretch(1)
         self.curve = RampEditor(ui, spec.get("value") or strand_width.preset(strand_width.TAPER_NAME), 1.0,
                                 lambda r: self.ui._fire("set_strand_ramp", r), title=title, name=strand_width.RAMP_LABEL,
-                                presets={n: strand_width.preset(n) for n in strand_width.PRESETS}, tip=RAMP_TIP,
+                                presets={n: (strand_width.preset(n), strand_width.PRESET_TIPS[n]) for n in strand_width.PRESETS}, tip=RAMP_TIP,
                                 label_px=column, gap_px=2 * hh.spacing() + hold.width() if column else 0)
-        self.chips: dict[str, QToolButton] = {}
-        chips = []
-        for name in strand_width.PRESETS:
-            b = QToolButton()
-            b.setProperty("toggle", True)
-            b.setCheckable(True)
-            b.setText(name)
-            b.setToolTip(strand_width.PRESET_TIPS[name] + " (one undo step)")
-            b.clicked.connect(lambda _c=False, n=name: self._pick(n))
-            self.chips[name] = b
-            chips.append((b, False))
-        self.curve.layout().insertWidget(1, SP._Flow(chips, z.px(4)))
         outer.addWidget(self.curve)
         foot = QWidget()
         fl = QHBoxLayout(foot)
@@ -102,13 +88,8 @@ class StrandRampRow(QWidget):
         outer.addWidget(foot)
         self.update_from(spec)
 
-    def _pick(self, name: str) -> None:
-        self.chips[name].setChecked(strand_width.preset_of(self.spec.get("value")) == name)   # lit by the data, not the click
-        self.ui._fire("set_strand_preset", name)
-
     def update_from(self, spec: dict) -> None:
         """The same row with other values, no widget made again."""
-        self.spec = spec
         mark, own, value = spec.get("mark") or "", bool(spec.get("own")), spec.get("value")
         self._mark.setFixedWidth(_ui()._mark_width(self.z, mark))
         for w, prop, val in ((self._mark, "mark", mark), (self._name, "own", own)):
@@ -116,23 +97,22 @@ class StrandRampRow(QWidget):
                 w.setProperty(prop, val)
                 w.style().unpolish(w)
                 w.style().polish(w)
-        on = None if spec.get("mixed") else strand_width.preset_of(value)
-        for n, b in self.chips.items():
-            b.setChecked(n == on)
+        self.curve.unset = value is None or bool(spec.get("mixed"))
         self.curve.show_keys((value or strand_width.preset(strand_width.TAPER_NAME))["keys"])
-        self.source.setText(self.words(spec))
+        self.source.setText(self.words(spec, None if self.curve.unset else self.curve.preset_name()))
         self.source.setToolTip(TIP)
         self._reset.setVisible(own and mark != "some")
         self._reset.setToolTip("Reset: take the ramp from the levels below again")
 
     @staticmethod
-    def words(spec: dict) -> str:
+    def words(spec: dict, preset: str | None = None) -> str:
         below = spec.get("below")
         n = len(below["groups"]) + len(below["locks"]) if below else 0
-        tail = f"; {n} below set their own" if n else ""
+        shape = f", {preset}" if preset else ""
+        tail = shape + (f"; {n} below set their own" if n else "")
         if spec.get("mark") == "some":
             k, m = spec["set_on"]
-            return f"set on {k} of {m}" + (", mixed" if spec.get("mixed") else "")
+            return f"set on {k} of {m}" + (", mixed" if spec.get("mixed") else shape)
         if spec.get("mixed"):
             return "mixed"
         if spec.get("own"):

@@ -4177,7 +4177,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - `ui_ramp.py`: `RampEditor` (title and tools over the curve, remove / add / fold / taller at its left, the point's fields
     under it) and `RampField` (the curve, mouse, keys), laid out and worded as Houdini 22's float ramp. Folded fields and
     the taller curve are user prefs (`ramp_controls`, `ramp_tall`). A drag writes once, on release. Bezier handles are ordinary
-    points (2nd and 3rd of each four, `tangents`), as in hou.Ramp.
+    points (2nd and 3rd of each four, `tangents`), as in hou.Ramp. Presets only in the gear's menu, ours first, the one
+    the ramp is marked; no button row for them, on any ramp (the user, 2026-12-16).
   - SHELLS and the shelf are off by default (the user, 2026-12-16): Display > Shells / Effect shelf, prefs `show_shells` /
     `show_effect_shelf`, one place decides (`ui._fit_tree_top`, which lays each level out again: hidden widgets kept the
     old height). SHELLS still shows while the node has shells. So everything the shelf adds must be reachable without
