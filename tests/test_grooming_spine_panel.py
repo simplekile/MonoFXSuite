@@ -1172,6 +1172,25 @@ def test_the_selection_follows_the_picks_parm_only(penv) -> None:
     assert view.tools[1]["who"] == S.SELECT_A_LOCK
 
 
+def test_a_click_on_hair_fills_properties_once(penv) -> None:
+    """The click changes the picks and the state's record: the rows and Properties came twice in one poll (two reads of
+    the node, 2 x ~100 ms on Helen)."""
+    adapter, view, c = penv
+    c.select_locks([1])
+    c.set_tool(S.TOOL_POINTS)
+    c.poll()
+    shown: list = []
+    show = view.show_properties
+    view.show_properties = lambda props: (shown.append(props["title"]), show(props))
+    adapter.picks_text = adapter.pk.Picks([2]).to_json()
+    c._tool_dirty = True                                    # `_on_tool_record`: the state's message, its tool
+    c.poll()
+    assert c.selection == ("locks", (2,)) and view.selection == ("locks", (2,)) and len(shown) == 1
+    adapter.picks_text = adapter.pk.Picks([3]).to_json()    # the picks alone (N, an undo)
+    c.poll()
+    assert c.selection == ("locks", (3,)) and len(shown) == 2
+
+
 def test_the_tilt_field_sets_the_picked_handles_in_one_step(penv) -> None:
     import math
 

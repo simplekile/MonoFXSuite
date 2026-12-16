@@ -210,7 +210,7 @@ for gesture in ("move", "tilt", "width", "thick"):
           not next(h for w, h in LOG[::-1] if w == "gone"), LOG[:4] + LOG[-2:], "show, [] ... gone, []")
     C.add(f"state, {gesture}: as it was after, no error", drawn() == before and len(gps.STATS["errors"]) == n_err,
           gps.STATS["errors"][n_err:], [])
-# X on, Shade off: the same; the other locks' strands are merged once (`_strands_apart`)
+# X on, Shade off: the same; the other locks' strands stay merged (`_whole_strands`), its own fold on one point (and its packed prim's)
 ga.set_strands(node, ga.STRANDS_ALL)
 node.cook()
 
@@ -239,7 +239,7 @@ node.cook()
 ms = 1000 * (time.perf_counter() - t)
 gone = by_lock()
 C.add("X on, Shade off: the dragged locks are left out, the others as they were", ga.carried_ids(node) == sorted(ids) and
-      all(len(gone[i]) < len(before[i]) for i in ids) and all(gone[i] == before[i] for i in before if i not in ids),
+      all(len(set(np.frombuffer(gone[i], "V12").tolist())) <= 2 < len(before[i]) // 12 for i in ids) and all(gone[i] == before[i] for i in before if i not in ids),
       {"hide_ms": round(ms, 1)})
 tool._carry_clear(cur)
 node.cook()

@@ -1361,9 +1361,11 @@ class SpineMixin:
         if was == TOOL_POINTS and self.tool != TOOL_POINTS:
             self._picks_seen = None
             self._view_back()                     # the state gave the view back
-        picks = self._follow_picks()       # a pick: its selection and properties when the locks changed, no more
+        alive = changed and self.node is not None and self.node_alive()
+        picks = self._follow_picks(show=not alive)      # a pick: its selection and properties when the locks changed, no
+        # more; with a change of the state's record too (a click on hair), the rows and properties come once, below
         if changed:
-            if self.node is not None and self.node_alive():
+            if alive:
                 self._show_tool_change()
             else:
                 self.show_tools()
@@ -1401,10 +1403,10 @@ class SpineMixin:
             self._tool_dirty = True
         return True
 
-    def _follow_picks(self) -> bool:
+    def _follow_picks(self, show: bool = True) -> bool:
         """While the state owns the view, the panel's selection is the state's picked locks (`adapter.picks`): a
         click on hair, a box, N, an undo of a pick. Read only, never written back. True when the picks changed
-        (the strip's handles and tilt follow too)."""
+        (the strip's handles and tilt follow too). `show` False: the caller shows the selection."""
         if not self.state_owns_view():
             self._picks_seen = None
             return False
@@ -1423,8 +1425,9 @@ class SpineMixin:
         shown, _why = self.edit_targets(data)
         if sorted(ids) != sorted(shown):
             self.selection = ("locks", tuple(ids)) if ids else ("none", ())
-            self.view.set_selection(self.selection)
-            self.view.show_properties(self.properties(data))
+            if show:
+                self.view.set_selection(self.selection)
+                self.view.show_properties(self.properties(data))
         return True
 
     def _follow_state_locks(self, rec: Any) -> None:
