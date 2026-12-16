@@ -3294,3 +3294,7 @@ user's look in the GUI.
   close after it without a crash. ✅ #178 merged 51f06d9d ("Merge #178", after a window
   opened for the user to try the drag).
   ◐ 157: the other locks fade while a lock is dragged; up to 5 locks get 250k points (one lock keeps every strand).
+- 2026-12-16, strand thickness ramp. The user asked if the strands are as thick as old Helen's. Measured: old groom v006 0.05 mm root, 0.1 mm in the
+  middle, 0.01 tip, 85,145 strands; new Helen 0.05 / 0.049 / 0, 173,233 strands. Root + tip cannot thicken the middle. The user: "ramp thickness giống
+  hairgen đi": Thickness (mm) x a ramp replaces Strand root / Strand tip. Points a strand: node > Advanced > Strand segment (cm), whole head, never under
+  33. Trạng thái: ◐ 157 (claude/groom-thickness-ramp).
