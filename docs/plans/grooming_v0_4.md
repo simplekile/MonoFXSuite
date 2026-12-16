@@ -3287,6 +3287,8 @@ user's look in the GUI.
   through the drag), X on hides the old hair (~0.4 GB more RAM), 150k points a tick (back_01 1 in 2, 5 locks 1 in 7, 20 locks
   1 in 27); the stop was the script's timer inside a cook (157's finding). ✅ Second GUI run ("Cho mở test", t234 / t235):
   one lock 10 ms a frame in all, 5 locks 17, 20 locks 34; released hair in place. ✅ #177 seen: both off, the menus work;
-  merged 354eefe3 ("Merge #177"). ◐ 157: Houdini crashed in libFUSE.dll at the end of both measuring runs (numbers complete;
-  script or tool not known yet).
+  merged 354eefe3 ("Merge #177"). Houdini crashed in libFUSE.dll at the end of both measuring runs (numbers complete):
+  157 finds the script's `os._exit` (the same crash on 12-11, before this code); changed in 11933447. ◐ #178 at 11933447: one
+  strand of zero length stays so the others should not fade, 250k up to 5 locks. ○ Not seen in the GUI: the fade, and a normal
+  close of Houdini after a drag. Waits for the user's yes.
   ◐ 157: the other locks fade while a lock is dragged; up to 5 locks get 250k points (one lock keeps every strand).
