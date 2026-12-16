@@ -27,9 +27,6 @@ On this page: [Properties](#properties) · [Properties › tabs](#properties--ta
 | **Thickness ramp: Position** (field) | The point's place along the ramp |
 | **Thickness ramp: Value** (field) | The point's height |
 | **Interpolation** (menu) | How the curve goes from this point to the next |
-| **Taper to a point** (button) | Full from the root to the middle, then thinner to a point: Hair Generate's own taper (one undo step) |
-| **Thick middle** (button) | Half at the root, full from a tenth of the strand to past its middle, a tenth at the tip (measured on Helen's hand groom) (one undo step) |
-| **Even** (button) | The same thickness from root to tip (one undo step) |
 | **Lock width ×** (slider and field) | Multiplies the lock's measured width (its hair mesh piece). Not the strand thickness |
 | **Lock depth ×** (slider and field) | Multiplies the lock's measured depth (across the ribbon, square to its width). Not Hair Generate's strand Thickness |
 | **Twist +** (slider and field) | Degrees added to the lock's measured twist along its length |

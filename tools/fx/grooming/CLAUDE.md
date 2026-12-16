@@ -4177,7 +4177,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - `ui_ramp.py`: `RampEditor` (title and tools over the curve, remove / add / fold / taller at its left, the point's fields
     under it) and `RampField` (the curve, mouse, keys), laid out and worded as Houdini 22's float ramp. Folded fields and
     the taller curve are user prefs (`ramp_controls`, `ramp_tall`). A drag writes once, on release. Bezier handles are ordinary
-    points (2nd and 3rd of each four, `tangents`), as in hou.Ramp.
+    points (2nd and 3rd of each four, `tangents`), as in hou.Ramp. Presets only in the gear's menu, ours first, the one
+    the ramp is marked; no button row for them, on any ramp (the user, 2026-12-16).
   - The effects' ramps are the same (`RampEditor` with `keep`: the page is made again after every write, so the point in
     hand and the view stay under that name; `fx.clean_ramp` = `ramp_curve.clean`). `fx_r` holds `samples`' pairs, read by
     binary search in `fx_ramp`. A ramp in cm is evaluated scaled to 0..1: hou.Ramp clamps positions to 1. A Clump's

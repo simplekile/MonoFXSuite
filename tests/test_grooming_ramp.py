@@ -101,7 +101,7 @@ def ramp(tmp_path, monkeypatch):
     made: list = []
 
     def make(keys, unit="share", span=1.0):
-        e = RampEditor(Panel(), {"unit": unit, "keys": keys}, span, wrote.append, presets={"Ours": {"keys": [[0, 1], [1, 0]]}})
+        e = RampEditor(Panel(), {"unit": unit, "keys": keys}, span, wrote.append, presets={"Ours": ({"keys": [[0, 1], [1, 0]]}, "its tip")})
         e.resize(400, 300)
         e.show()
         app.processEvents()

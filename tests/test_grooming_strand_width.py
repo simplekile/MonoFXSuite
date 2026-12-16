@@ -242,14 +242,21 @@ def test_the_row_updates_in_place():
     spec = {"value": None, "mixed": False, "source": "builtin", "own": False, "mark": "", "set_on": None,
             "source_name": TAPER_SOURCE, "below": None, "level": "lock"}
     row = StrandRampRow(Panel(), spec, False, False)
-    assert row.source.text() == TAPER_SOURCE and not any(b.isChecked() for b in row.chips.values())
+    assert row.source.text() == TAPER_SOURCE and row.curve.unset
     assert row.curve.keys == sw.preset(sw.TAPER_NAME)["keys"] and row._reset.isHidden()
-    row.chips["Even"].click()
-    assert Panel.fired == [("set_strand_preset", "Even")] and not row.chips["Even"].isChecked()
+    acts = {a.text(): a for a in row.curve.preset_btn.menu().actions() if a.text()}
+    assert list(acts)[:3] == list(sw.PRESETS) and acts["Thick middle"].toolTip() == sw.PRESET_TIPS["Thick middle"]
+    row.curve.mark_preset()
+    assert row.curve.marked is None                             # shown, set by nobody
+    acts[sw.TAPER_NAME].trigger()                               # the shape shown already: set here all the same
+    app.processEvents()
+    assert Panel.fired == [("set_strand_ramp", {"unit": "share", "keys": sw.preset(sw.TAPER_NAME)["keys"]})]
     curve = row.curve
     row.update_from(dict(spec, value=sw.preset("Even"), source="lock", own=True, mark="own"))
-    assert row.curve is curve and curve.keys == [[0.0, 1.0], [1.0, 1.0]] and row.chips["Even"].isChecked()
-    assert row.source.text() == "set here" and not row._reset.isHidden()
+    assert row.curve is curve and curve.keys == [[0.0, 1.0], [1.0, 1.0]]
+    row.curve.mark_preset()
+    assert row.curve.marked == "Even" and not acts["Even"].icon().isNull()
+    assert row.source.text() == "set here, Even" and not row._reset.isHidden()
 
 
 def test_every_name_fits_the_label_column_in_bold():

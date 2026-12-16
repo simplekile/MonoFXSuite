@@ -807,10 +807,12 @@ def _profile_row(ui, eid: int, s: dict) -> QWidget:
     holder = QWidget()
     hv = QVBoxLayout(holder)
     hv.setContentsMargins(z.px(4), z.px(2), z.px(4), z.px(4))
-    hv.addWidget(RampEditor(ui, s["value"] or {"unit": "share", "keys": s["default"]}, 1.0,
-                            lambda r: ui._fire("effects_set_param", eid, s["key"], r), name=f"{s['label']} ramp",
-                            tip=f"{s.get('tip', '')}. At most {s['max_keys']} points", max_keys=s["max_keys"],
-                            keep=f"{eid}/{s['key']}"))
+    editor = RampEditor(ui, s["value"] or {"unit": "share", "keys": s["default"]}, 1.0,
+                       lambda r: ui._fire("effects_set_param", eid, s["key"], r), name=f"{s['label']} ramp",
+                       tip=f"{s.get('tip', '')}. At most {s['max_keys']} points", max_keys=s["max_keys"],
+                       keep=f"{eid}/{s['key']}")
+    editor.unset = s["value"] is None
+    hv.addWidget(editor)
     bv.addWidget(holder)
     return box
 
@@ -970,10 +972,12 @@ def _influence(ui, eid: int, inf: dict, section: bool = False) -> None:
     hv = QVBoxLayout(holder)
     hv.setContentsMargins(z.px(4), z.px(2), z.px(4), z.px(4))
     span = max(inf.get("span_cm", 40.0), ramp["keys"][-1][0] if ramp and unit == "cm" else 0.0, 1e-6)
-    hv.addWidget(RampEditor(ui, ramp or {"unit": "share", "keys": [[0.0, 1.0], [1.0, 1.0]]}, span,
-                            lambda r: ui._fire("effects_set_ramp", eid, r), name="Ramp along the strand",
-                            tip="Weight along the strand", ends=("root", f"tip, {span:g} cm" if unit == "cm" else "tip"),
-                            keep=f"{eid}/ramp"))
+    editor = RampEditor(ui, ramp or {"unit": "share", "keys": [[0.0, 1.0], [1.0, 1.0]]}, span,
+                       lambda r: ui._fire("effects_set_ramp", eid, r), name="Ramp along the strand",
+                       tip="Weight along the strand", ends=("root", f"tip, {span:g} cm" if unit == "cm" else "tip"),
+                       keep=f"{eid}/ramp")
+    editor.unset = ramp is None
+    hv.addWidget(editor)
     lay.addWidget(holder)
 
 
