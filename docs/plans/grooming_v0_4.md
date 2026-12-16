@@ -3272,3 +3272,9 @@ user's look in the GUI.
   Display menu bring them back (panel prefs); a node that holds shells shows the section anyway; Add cap / Add sheet go in the
   Tools menu. This changes mockup D's shelf: effects come from the + and the right click. Hidden by hand in the user's open
   window. Trạng thái: ◐ 157 (claude/groom-hide-shelf).
+- **The lock's hair follows a handle drag** (the user, 2026-12-16): now a drag moves a yellow preview (the spine, some tens of
+  strands, the lock's outline) and the hair stays until the release; "Live hair while dragging" sits in the right-click menu
+  under Handles and falloff ("bất tiện"). Picked as a trial: "thử A đi. vậy thì ko cần preview Khối bao của lọn": the lock's own
+  cached strands are carried along in their colour, no toggle, no cook; the outline goes where hair is shown (Mesh and Guide
+  display keep it). If it does not run smoothly: B, Live hair as a button beside Shade. Trạng thái: ○ 157 measures first
+  (claude/groom-drag-hair), after the shelf.
