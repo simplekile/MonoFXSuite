@@ -2554,6 +2554,22 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     checkboxes and folder tabs in their old columns and the page 1 px short; main's rebuild still does). Check: pytest
     `tests/test_grooming_t200_props_in_place.py` (each case against the panel's own rebuild: texts, visibility,
     tooltips, icons, places, Tab order).
+  - t157 (the user, 2026-12-16: a pick of another lock stalls): a pick from lock to lock keeps the page also where the
+    locks differ in rows. Made again alone in their place (`_swap_part`, only for parts without a Tab stop): the facts'
+    box, the Measured box (a cell more or less, or a value that starts or stops taking a row of its own, `_stat_shape`),
+    the marks' legend, the Motion / Side notes; set in place: the Motion and Side rows (a menu's words may differ, its
+    values not: "Auto (Left)"), the Tilt row's word. "Auto (Left)" -> "Auto (Right)" alone rebuilt the page before. Still
+    built again: other effect rows, another Section shape, a drawn lock's section, one lock -> several, another kind. A
+    new row in Properties that differs from lock to lock needs its place in `IN_PLACE_PARTS` and `_parts_in_place`, else
+    it is the rebuild again (`_in_place_miss` names it).
+    A pick reads the groom once: `select`'s copy is handed on (`paint_needs(data=)`, `tool_cells(data)`,
+    `bone_detail(id, data)`, `adapter.outside_oval(..., data)`, `rig_bone_info(..., data)`); a read is ~4 ms on Helen
+    (3 MB of measured text, then the copy) and there were four. "Outside root area" is kept per lock by
+    `adapter.outside_stamp` (a number the store gives each text it reads, the split's key, the spines' cook), not by
+    `data.to_json()` (6 ms a pick). Helen, hython, the tree click alone, medians: 78-79 -> 17-19 ms for pairs that rebuilt
+    the page, 38-40 -> 16-18 ms for the others, ~3 ms more the first time a lock is picked; 4 of 140 picks rebuild (84 of
+    140 before). Not measured in the GUI. Check: `tests/test_grooming_t157_pick_in_place.py` (every ordered pair of
+    seven selections, three tabs, 400 / 760 / 1100 px).
   - A drawn lock is named after its group (`logic.drawn_lock_prefix`: the group's name as shown, spaces to "_";
     drawn_NN only with no group or in Deleted locks), the next free number (`logic.lock_name`). Duplicate and Paste
     lock go through the same `_new_drawn` and are named so too.

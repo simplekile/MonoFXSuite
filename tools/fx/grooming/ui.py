@@ -1731,10 +1731,13 @@ class _LayerTree(QTreeWidget):
 # Properties keys whose setting rows a value refresh sets in place (t147)
 IN_PLACE_KEYS = ("settings", "advanced")
 # P1 (t200, the lag audit t199): keys whose widgets a refresh also sets in place while their parts stay the same (the
-# same fact names, measured cells, effect rows: `GroomingUI._in_place_shape`): the head, the checkboxes line, the
+# same effect rows: `GroomingUI._in_place_shape`; t157: a fact or cell more or less makes its box alone again): the head, the checkboxes line, the
 # Measured and Effects tabs
 IN_PLACE_PARTS = ("title", "subtitle", "details", "state", "measured", "attribs", "effects_here",
-                  "effects_name", "effects_words", "effects_none_at_all", "strand_ramp")
+                  "effects_name", "effects_words", "effects_none_at_all", "strand_ramp", "legend", "tilt_row",
+                  "motion_row", "motion_note", "side_row", "side_note")
+# t157: the rows with a setting of the lock itself: (the row's key, its note's, the note's object name)
+OWN_ROWS = (("motion_row", "motion_note", "MotionNote"), ("side_row", "side_note", "SideNote"))
 
 
 def label_width(z: Sz, compact: bool) -> int:
@@ -1766,6 +1769,11 @@ def _motion_note(note: tuple, z: Sz, compact: bool, tight: bool, name: str = "Mo
     label.setObjectName(name + "Text")
     lay.addWidget(label, 1)
     return w
+
+
+def _stat_shape(cell: tuple) -> tuple[str, bool]:
+    """What places a measured cell (`_measured_box`): its name, and whether its value takes a row of its own."""
+    return str(cell[0]), len(cell[1]) > LONG_STAT
 
 
 def _fact_color(row: tuple) -> str:
@@ -2107,9 +2115,11 @@ class _SettingRow(QWidget):
         return "\n\nThis value is beyond the slider's range; type in the field to change it"
 
     def can_update(self, s: dict) -> bool:
-        """The same row with other values: same setting, label, range and menu, the same "below" cell."""
-        same = ("key", "label", "unit", "range", "scale", "choices", "tip")
+        """The same row with other values: same setting, label, range and menu (its words may differ: "Auto (Left)"),
+        the same "below" cell."""
+        same = ("key", "label", "unit", "range", "scale", "tip")
         return all(s.get(k) == self._spec.get(k) for k in same) \
+            and [v for v, _w in s.get("choices") or ()] == [v for v, _w in self._spec.get("choices") or ()] \
             and self.below_view(s.get("below"), self._compact) == self._below_view
 
     def update_from(self, s: dict) -> None:
@@ -2131,6 +2141,9 @@ class _SettingRow(QWidget):
                 self.combo.removeItem(0)
             elif self._mixed and (not self.combo.count() or self.combo.itemData(0) is not None):
                 self.combo.insertItem(0, "mixed", None)
+            for n, (_value, word) in enumerate(s["choices"], self.combo.count() - len(s["choices"])):
+                if self.combo.itemText(n) != word:
+                    self.combo.setItemText(n, word)
             self.combo.setCurrentIndex(0 if self._mixed else
                                        choice_index(self.key, float(s["value"])) + (1 if self._mixed else 0))
             self.combo.blockSignals(False)
@@ -3973,7 +3986,8 @@ class GroomingUI(QWidget):
         if props.get("details"):
             lay.addSpacing(z.px(4))
             parts["facts"] = []
-            lay.addWidget(self._facts(props["details"], lw, parts["facts"]))
+            parts["facts_box"] = self._facts(props["details"], lw, parts["facts"])
+            lay.addWidget(parts["facts_box"])
         elif props.get("subtitle"):
             lay.addSpacing(z.px(2))
             sub = _label(_breakable(props["subtitle"]), "meta")
@@ -4011,7 +4025,8 @@ class GroomingUI(QWidget):
         if props.get("settings") or props.get("section_row"):
             w, pl = page()
             if props.get("legend") and not self._narrow:   # narrow: each mark's tooltip says it
-                pl.addWidget(self._marks_legend(props["legend"], lw))
+                parts["legend"] = self._marks_legend(props["legend"], lw)
+                pl.addWidget(parts["legend"])
             self._overlap_row = None
             self._more_rows = []
             rows = props.get("settings") or []
@@ -4047,25 +4062,31 @@ class GroomingUI(QWidget):
                     lambda key: self._fire("set_motion", 0.0), None, compact=compact, level=level,
                     tight=bool(getattr(self, "_tight", False)))
                 pl.addWidget(motion_row)
+                parts["motion_row"] = motion_row
                 if props.get("motion_note"):   # the user's pick B (t210, 2026-12-14): what the pick does, under it
                     motion_row.setProperty("noted", True)   # the row's line goes under its note
-                    pl.addWidget(_motion_note(props["motion_note"], z, compact, bool(getattr(self, "_tight", False))))
+                    parts["motion_note"] = _motion_note(props["motion_note"], z, compact,
+                                                        bool(getattr(self, "_tight", False)))
+                    pl.addWidget(parts["motion_note"])
             if props.get("side_row"):     # v0.4 P8 (the user's pick A, 2026-12-14): the lock's Side under its Motion
                 side_row = _SettingRow(
                     props["side_row"], z, lambda key, value: self._fire("set_side", value),
                     lambda key: self._fire("set_side", 0.0), None, compact=compact, level=level,
                     tight=bool(getattr(self, "_tight", False)))
                 pl.addWidget(side_row)
+                parts["side_row"] = side_row
                 if props.get("side_note"):   # what the bones end in; amber when a frozen chain keeps another side
                     side_row.setProperty("noted", True)
-                    pl.addWidget(_motion_note(props["side_note"], z, compact, bool(getattr(self, "_tight", False)),
-                                              name="SideNote"))
+                    parts["side_note"] = _motion_note(props["side_note"], z, compact,
+                                                      bool(getattr(self, "_tight", False)), name="SideNote")
+                    pl.addWidget(parts["side_note"])
             counts["settings"] = self._settings_count(props)
             pages["settings"] = w
         if props.get("measured"):
             w, pl = page()
             parts["measured"] = []
-            pl.addWidget(self._measured_box(props["measured"], parts["measured"]))
+            parts["measured_box"] = self._measured_box(props["measured"], parts["measured"])
+            pl.addWidget(parts["measured_box"])
             parts["attribs"] = self._attribs_line(props, pl)
             pages["measured"] = w
         if "effects_here" in props:
@@ -4100,8 +4121,9 @@ class GroomingUI(QWidget):
         in setting values (a slider or field edit, an undo of one), those rows are set in place; True then. P1 (t200,
         the lag audit t199: a rebuild took 55-104 ms of each edit's refresh): the head (title, facts), the checkboxes
         line, the Measured and Effects tabs and the tabs' counts too, while their parts stay the same
-        (`_in_place_shape`: the same fact names, measured cells and effect rows), as a rebuild would show them. Anything
-        else (another row, a fact or a measured cell more or less, a badge of the settings legend, the panel's width
+        (`_in_place_shape`: the same effect rows), as a rebuild would show them. t157: a fact or a measured cell more or
+        less, the marks' legend, the Motion / Side rows' words and their notes, the Tilt row too, so a pick of another
+        lock keeps the page. Anything else (another setting row, another effect, another Section shape, the panel's width
         class) rebuilds as before, and `_in_place_miss` says why. The panel's own callers pass the shown dict itself to
         rebuild it (a resize, Back): that never goes in place."""
         old = getattr(self, "_props_shown", None)
@@ -4142,15 +4164,13 @@ class GroomingUI(QWidget):
     @staticmethod
     def _in_place_shape(key: str, p: dict) -> Any:
         """P1 (t200): what must stay the same of an `IN_PLACE_PARTS` key for its widgets to be set in place: the
-        widgets made for it (the fact names, the measured cells' names, the effect rows and their head), never the texts
-        a refresh sets on them."""
+        widgets made for it (the effect rows and their head), never the texts a refresh sets on them, nor the boxes
+        and lines it makes again in their place (`_parts_in_place`)."""
         v = p.get(key)
-        if key == "details":
-            return [str(row[0]) for row in v or []]
+        if key in ("details", "measured", "tilt_row", "motion_row", "side_row"):
+            return bool(v)
         if key == "subtitle":       # shown only without facts
             return bool(v) and not p.get("details")
-        if key == "measured":
-            return [str(name) for name, _value in v or []]
         if key == "attribs":        # its line is on the Measured tab
             return bool(v) and bool(p.get("measured"))
         if key == "effects_here":
@@ -4169,13 +4189,18 @@ class GroomingUI(QWidget):
         kept = {"title": True, "subtitle": bool(props.get("subtitle")) and not props.get("details"),
                 "state": bool(props.get("state")),
                 "attribs": bool(props.get("attribs")) and bool(props.get("measured")),
-                "strand_ramp": bool(props.get("strand_ramp")),
+                "strand_ramp": bool(props.get("strand_ramp")), "facts_box": bool(props.get("details")),
+                "measured_box": bool(props.get("measured")), "tilt": bool(props.get("tilt_row")),
+                "motion_row": bool(props.get("motion_row")), "side_row": bool(props.get("side_row")),
                 "more": any(s.get("section") == "more" for s in settings)}
         sized = {"facts": "details", "measured": "measured", "effects": "effects_here"}
         if (any((parts.get(k) is not None) != on for k, on in kept.items())
-                or any(len(parts.get(k) or ()) != len(props.get(key) or ()) for k, key in sized.items())
+                or any(len(parts.get(k) or ()) != len(old.get(key) or ()) for k, key in sized.items())
                 or self._props_tabs is None or "settings" not in self._props_tabs.buttons):
             return "a part was not kept"
+        for key, _note, _name in OWN_ROWS:
+            if parts.get(key) is not None and not parts[key].can_update(props[key]):
+                return f"changed: {key}"
         line = parts.get("state")
         focus = QApplication.focusWidget()
         if line is not None and props.get("state") != old.get("state") and focus is not None \
@@ -4196,6 +4221,32 @@ class GroomingUI(QWidget):
         put(parts["title"], _breakable(props["title"]))
         if parts.get("subtitle") is not None:
             put(parts["subtitle"], _breakable(props["subtitle"]))
+        compact, tight = self._compact(), bool(getattr(self, "_tight", False))
+        lw = label_width(self.z, compact)
+        if [r[0] for r in props.get("details") or ()] != [r[0] for r in old.get("details") or ()]:
+            parts["facts"] = []
+            self._swap_part("facts_box", self._facts(props["details"], lw, parts["facts"]))
+        if [_stat_shape(c) for c in props.get("measured") or ()] != [_stat_shape(c) for c in old.get("measured") or ()]:
+            parts["measured"] = []
+            self._swap_part("measured_box", self._measured_box(props["measured"], parts["measured"]))
+        if props.get("legend") != old.get("legend"):
+            new = self._marks_legend(props["legend"], lw) if props.get("legend") and not self._narrow else None
+            self._swap_part("legend", new, (self._props_pages["settings"].layout(), 0))
+        if parts.get("tilt") is not None:
+            put(parts["tilt"], props["tilt_row"]["text"])
+        for key, note, name in OWN_ROWS:
+            row = parts.get(key)
+            if row is None:
+                continue
+            row.update_from(props[key])
+            if props.get(note) != old.get(note):
+                new = _motion_note(props[note], self.z, compact, tight, name=name) if props.get(note) else None
+                lay = row.parentWidget().layout()
+                self._swap_part(note, new, (lay, lay.indexOf(row) + 1))
+                if bool(row.property("noted")) != bool(new):   # its line goes under the note
+                    row.setProperty("noted", True if new else None)
+                    row.style().unpolish(row)
+                    row.style().polish(row)
         for label, row in zip(parts.get("facts") or (), props.get("details") or ()):
             put(label, _breakable(str(row[1])))
             sheet = f"color: {_fact_color(row)};"
@@ -4231,6 +4282,25 @@ class GroomingUI(QWidget):
             line.hide()
             line.deleteLater()
             parts["state"] = new
+
+    def _swap_part(self, key: str, new: QWidget | None, at: tuple[QVBoxLayout, int] | None = None) -> None:
+        """t157: the part `key` of Properties made again in its place, gone (`new` None) or added (`at`: layout, index).
+        Only for parts Tab does not stop on (words, no field): a new widget is last in the Tab chain."""
+        parts = self._props_parts
+        old = parts.pop(key, None)
+        lay, n = (old.parentWidget().layout(), -1) if old is not None else at or (None, -1)
+        if old is not None:
+            n = lay.indexOf(old)
+            if n < 0:
+                raise RuntimeError(f"{key} is not in Properties")   # build again
+        if new is not None:
+            lay.insertWidget(n, new)   # into the layout first: shown without a parent it would flash up as a window
+            new.show()
+            parts[key] = new
+        if old is not None:
+            lay.removeWidget(old)
+            old.hide()
+            old.deleteLater()
 
     @staticmethod
     def _settings_count(props: dict) -> str:

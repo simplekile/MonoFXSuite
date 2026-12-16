@@ -281,12 +281,12 @@ class BonesMixin:
     # ------------------------------------------------------------------
     # Properties
     # ------------------------------------------------------------------
-    def bone_detail(self, lock_id: int) -> str:
+    def bone_detail(self, lock_id: int, data: model.GroomData | None = None) -> str:
         call = getattr(self.adapter, "rig_bone_info", None)
         if call is None or self.node is None:
             return ""
         try:
-            return str(call(self.node, lock_id) or "")
+            return str(call(self.node, lock_id, data) or "")
         except Exception:
             return ""
 
@@ -295,7 +295,7 @@ class BonesMixin:
         kind, ids = self.selection
         if kind != "locks" or len(ids) != 1:
             return props
-        text = self.bone_detail(ids[0])
+        text = self.bone_detail(ids[0], data)
         if text:
             props.setdefault("details", []).append(("Bones", text))
         return props

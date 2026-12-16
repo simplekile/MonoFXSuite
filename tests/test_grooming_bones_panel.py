@@ -69,7 +69,7 @@ class BonesAdapter(FakeAdapter):
         self.renamed.append(list(ids))
         return "Bones of fringe_01 take their new names at the next publish"
 
-    def rig_bone_info(self, node, lock_id) -> str:
+    def rig_bone_info(self, node, lock_id, data=None) -> str:
         return {1: "4, frozen at v003"}.get(lock_id, "")
 
     def publish(self, node, version):

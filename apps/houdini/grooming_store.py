@@ -11,10 +11,12 @@ place, only replaced). Every reader and writer of the groom's data goes through 
 from __future__ import annotations
 
 import copy
+import itertools
 
 from tools.fx.grooming import config, model
 
-_CACHE: dict = {}     # node session id -> (main text, measured text, legacy key, GroomData)
+_CACHE: dict = {}     # node session id -> (main text, measured text, legacy key, GroomData, its `stamp`)
+_STAMPS = itertools.count(1)
 
 
 def texts(node) -> tuple[str, str]:
@@ -47,8 +49,15 @@ def view(node, legacy: dict | None = None, _texts: tuple | None = None) -> model
     if hit is not None and hit[2] == lkey and hit[0] == main and hit[1] == mtext:
         return hit[3]
     data = model.GroomData.from_json(main, legacy=legacy, measured=mtext)
-    _CACHE[key] = (main, mtext, lkey, data)
+    _CACHE[key] = (main, mtext, lkey, data, next(_STAMPS))
     return data
+
+
+def stamp(node) -> int:
+    """t157: a number for the texts `view` / `read` last read for the node: another one once they read other texts (0:
+    never read). Reads no text (a 3 MB measured text costs ~2 ms), so ask right after a read."""
+    hit = _CACHE.get(_key(node))
+    return hit[4] if hit is not None else 0
 
 
 # t169f: the groom's top-level fields no per-lock cook reads (the skip list of `part_keys`'s shared digest; every other

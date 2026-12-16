@@ -66,7 +66,7 @@ class _Adapter(tc.FakeAdapter):
         super().__init__()
         self.asked = []
 
-    def outside_oval(self, node, ids):
+    def outside_oval(self, node, ids, data=None):
         self.asked.append(list(ids))
         return {2: 0.61}
 
