@@ -97,3 +97,20 @@ def test_the_thickness_ramp_of_the_panel_is_written_and_reset(panel) -> None:
     row._reset.click()
     app.processEvents()
     assert "strand_ramp" not in c.data().lock(1).overrides
+
+
+def test_an_effects_ramps_of_the_panel_are_written(app, prefs) -> None:  # noqa: F811
+    from tools.fx.grooming.ui_ramp import RampEditor
+
+    from test_grooming_effects_panel import _panel
+    _adapter, ui, c = _panel(app)
+    ui._fire("select", "effect", (c.effects_add("clump"),))
+    app.processEvents()
+    shape = [[0.0, 0.2, "bspline"], [0.5, 0.9, "constant"], [1.0, 0.4]]
+    for name in ("Ramp along the strand", "Profile ramp"):
+        ed = next(w for w in ui.findChildren(RampEditor) if w.name == name and w.isVisibleTo(ui))
+        ed.field.load(shape)
+        app.processEvents()
+    e = next(e for e in c.data().effects if e.kind == "clump")
+    assert e.ramp["keys"] == shape and e.params["levels"][0]["profile"]["keys"] == shape
+    ui.close()

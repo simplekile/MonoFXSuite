@@ -9,7 +9,8 @@ The Python SOP `fx_stack` (apps/houdini/grooming_fx.py) writes, per keyed spine 
   fx_p      float[]    STRIDE floats each (common slots, then the kind's, see SLOT_* and pack_effect)
   fx_s      string[]   STR_STRIDE strings each: numbers hscript reads as doubles (hairclump's size and tightness:
                        the v0.2b node gave hairclump the parm's double, a float32 attribute would not be the same)
-  fx_r      float[]    every ramp of the lock's stack, (u, v) pairs; an effect's slots give offset and key count
+  fx_r      float[]    every ramp of the lock's stack, (u, v) pairs on its curve (a Clump's Profile: u, v, basis); an
+                       effect's slots give offset and count
   fx_sec_*  float[]    the Section shape's keys (u, aspect or -1, SECTION_RAYS radii each), its flags (fx_sec: present,
                        override mesh, full, and 1 when the lock grows on its card's rails, t165 round 3)
   fx_key    string     the effects' part of the lock's cache key (effects.lock_key: "" when nothing reaches it)
@@ -21,10 +22,11 @@ strand), so a migrated scene's loop gets the same floats it got from the parms.
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 
-from tools.fx.grooming import config
+from tools.fx.grooming import config, ramp_curve
 from tools.fx.grooming import effects as fx
 
 KIND_CODES: dict[str, int] = {"section": 1, "clump": 2, "tilt": 3, "length": 4, "frizz": 5, "curl": 6, "kink": 7,
@@ -70,24 +72,27 @@ def _ramp(ramp: dict | None, unit_cm: float, out: list[float]) -> tuple[float, f
         return -1.0, 0.0, 0.0
     off = len(out)
     cm = ramp.get("unit") == "cm"
-    for u, v in ramp["keys"]:
+    pairs = fx.ramp_pairs(ramp)
+    for u, v in pairs:
         out.extend((float(u) / unit_cm if cm else float(u), float(v)))
-    return float(off), float(len(ramp["keys"])), 1.0 if cm else 0.0
+    return float(off), float(len(pairs)), 1.0 if cm else 0.0
 
 
-PROFILE_LINEAR, PROFILE_BSPLINE = 1, 5          # hou.rampBasis as Hair Clump's ramp keys take it (interp parm)
+@functools.lru_cache(maxsize=256)
+def _slots(keys: tuple) -> tuple:
+    return tuple(tuple(k) for k in ramp_curve.in_slots(keys, config.CLUMP_PROFILE_SLOTS))
 
 
-def _profile(profile: dict | None, out: list[float]) -> tuple[float, float, float]:
-    """(offset, keys, basis) of a clump level's Profile appended to `out` as (u, v) pairs: its keys, linear, or Hair
-    Clump's default ramp (B-spline) when it has none. VEX_FX_CUR pads them to config.CLUMP_PROFILE_KEYS for the
-    ramp's parms (`fx_pf<level>`)."""
-    keys = profile["keys"] if profile else config.CLUMP_PROFILE_DEFAULT
+BASIS_CODES = {b: i for i, b in enumerate(ramp_curve.BASES)}    # hou.rampBasis, as a ramp parm's interp takes it
+
+
+def _profile(profile: dict | None, out: list[float]) -> tuple[float, float]:
+    """(offset, points) of a clump level's Profile appended to `out`: config.CLUMP_PROFILE_SLOTS points (u, v, basis),
+    what Hair Clump's own ramp parm holds (`fx_pf<level>`); Hair Clump's default when the level has none."""
     off = len(out)
-    for u, v in keys[:config.CLUMP_PROFILE_KEYS]:
-        out.extend((float(u), float(v)))
-    return float(off), float(min(len(keys), config.CLUMP_PROFILE_KEYS)), \
-        float(PROFILE_LINEAR if profile else PROFILE_BSPLINE)
+    for u, v, b in _slots(tuple(tuple(k) for k in (profile["keys"] if profile else config.CLUMP_PROFILE_DEFAULT))):
+        out.extend((float(u), float(v), float(BASIS_CODES[b])))
+    return float(off), float(config.CLUMP_PROFILE_SLOTS)
 
 
 def _num(v) -> float:
@@ -119,7 +124,7 @@ def pack_effect(e: fx.LockEffect, unit_cm: float, ramps: list[float]) -> tuple[l
             p[P0 + 6 + i] = float(lv["tightness"])
             s[i] = repr(float(lv["size"]))           # hscript atof(): the double hairclump got from the parm
             s[3 + i] = repr(float(lv["tightness"]))
-            p[P0 + 9 + i], p[P0 + 12 + i], p[P0 + 15 + i] = _profile(lv.get("profile"), ramps)
+            p[P0 + 9 + i], p[P0 + 12 + i] = _profile(lv.get("profile"), ramps)
     elif k == "length":
         mode = LENGTH_MODES[q["mode"]]
         p[P0] = float(mode)
@@ -173,7 +178,7 @@ def section_full(e: fx.LockEffect) -> bool:
     1, no painted mask. Then the made mesh is the shape itself, else the outer envelope (Q13 D)."""
     if e.opacity < 1.0 or e.amount < 1.0 or e.masked:
         return False
-    return not e.ramp or all(v >= 1.0 for _, v in e.ramp["keys"])
+    return not e.ramp or all(v >= 1.0 for _, v in fx.ramp_pairs(e.ramp))
 
 
 _TABLES: dict[str, list] = {}

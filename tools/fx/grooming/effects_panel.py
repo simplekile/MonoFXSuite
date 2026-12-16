@@ -1293,7 +1293,7 @@ class EffectsMixin:
         if {"scope", "group", "locks"} & set(fields):
             parts.append(f"on {self._scope_words(self.data(), e)}")
         if "ramp" in fields:
-            parts.append("ramp along the strand " + ("off" if e.ramp is None else f"{len(e.ramp['keys'])} keys"))
+            parts.append("ramp along the strand " + ("off" if e.ramp is None else f"{len(e.ramp['keys'])} points"))
         if "params" in fields:
             for k, v in fields["params"].items():
                 v = e.params.get(k, v)          # what was stored, not what was asked (t113 nit 1)

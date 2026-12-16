@@ -489,30 +489,30 @@ def test_panel_drop_index_maps_the_visual_slot_to_the_stack(app, prefs) -> None:
 
 def test_panel_draws_the_clump_rows(app, prefs) -> None:
     """Offscreen: the Clump's Stray amount is greyed at share 0, its Profile ramp and Default button are there and a
-    Profile ramp takes no key past CLUMP_PROFILE_KEYS."""
+    Profile ramp takes no point past CLUMP_PROFILE_KEYS."""
     from PySide6.QtWidgets import QSlider, QToolButton
-    from tools.fx.grooming import ui_effects as UE
+    from tools.fx.grooming.ui_ramp import RampEditor
     adapter, ui, c = _panel(app)
     try:
         cl = c.effects_add("clump")
         ui._fire("select", SEL_EFFECT, (cl,))
         app.processEvents()
-        ramps = [w for w in ui.findChildren(UE._Ramp) if w.accessibleName() == "Profile ramp" and w.isVisibleTo(ui)]
-        assert len(ramps) == 1 and ramps[0]._max == config.CLUMP_PROFILE_KEYS
-        assert len(ramps[0].keys) == len(config.CLUMP_PROFILE_DEFAULT)
+        ramps = [w for w in ui.findChildren(RampEditor) if w.name == "Profile ramp" and w.isVisibleTo(ui)]
+        assert len(ramps) == 1 and ramps[0].field.max_keys == config.CLUMP_PROFILE_KEYS
+        assert ramps[0].keys == [list(k) for k in config.CLUMP_PROFILE_DEFAULT]      # Hair Clump's own, B-spline
         default = [b for b in ui.findChildren(QToolButton) if b.accessibleName() == "Default profile" and b.isVisibleTo(ui)]
         assert len(default) == 1 and not default[0].isEnabled()
         stray = [s for s in ui.findChildren(QSlider) if s.accessibleName() == "Stray amount" and s.isVisibleTo(ui)]
         assert len(stray) == 1 and not stray[0].isEnabled()
-        ramps[0].keys = [[i / 7, 0.5] for i in range(config.CLUMP_PROFILE_KEYS)]
-        from PySide6.QtCore import QPointF, Qt
+        ramps[0].show_keys([[i / 7, 0.5] for i in range(config.CLUMP_PROFILE_KEYS)])
+        from PySide6.QtCore import Qt
         from PySide6.QtGui import QMouseEvent
         before = len(ramps[0].keys)
-        ev = QMouseEvent(QMouseEvent.Type.MouseButtonPress, QPointF(ramps[0].width() / 2 + 3, 12),
-                         QPointF(ramps[0].width() / 2 + 3, 12), Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
+        at = ramps[0].field.to_px([0.5, 0.9])
+        ev = QMouseEvent(QMouseEvent.Type.MouseButtonPress, at, at, Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
                          Qt.KeyboardModifier.NoModifier)
-        ramps[0].mousePressEvent(ev)
-        assert len(ramps[0].keys) == before
+        ramps[0].field.mousePressEvent(ev)
+        assert len(ramps[0].keys) == before and not ramps[0].add_btn.isEnabled()
         c.effects_set_param(cl, "stray_rate", 0.5)
         app.processEvents()
         stray = [s for s in ui.findChildren(QSlider) if s.accessibleName() == "Stray amount" and s.isVisibleTo(ui)]

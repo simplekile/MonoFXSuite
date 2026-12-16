@@ -25,7 +25,7 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (QBoxLayout, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QToolButton,
                                QVBoxLayout, QWidget)
 
@@ -36,6 +36,7 @@ from tools.fx.grooming import limits
 from tools.fx.grooming import numfield
 from tools.fx.grooming import ui_look as K
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK, SHAPE_LABELS, SHAPE_TIPS
+from tools.fx.grooming.ui_ramp import RampEditor
 
 # Kind icons (Lucide's 24-unit box; drawn here for the effect kinds, as t107's mockups did)
 ICONS = {
@@ -208,153 +209,12 @@ def set_selection(ui, selection: tuple[str, tuple]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Painted editors: the ramp along the strand, the keys along the lock, the outline, the curl's cost
+# Painted editors (ramps are `ui_ramp.RampEditor`): the keys along the lock, the outline, the curl's cost
 # ---------------------------------------------------------------------------
 def _font(z, px: int = 13):
     f = _ui().Sz(z.scale).font("small")
     f.setPixelSize(z.px(px))
     return f
-
-
-class _Ramp(QWidget):
-    """The ramp along the strand (Houdini's Curve Mask): root left, tip right. Click adds a key, drag moves one,
-    double-click or Del removes it (two keys at least); one write on release. None = 1 all along."""
-
-    def __init__(self, ui, ramp: dict | None, span_cm: float, commit, height: int = 68, max_keys: int | None = None,
-                 keys: list | None = None, tip: str = "", name: str = "Ramp along the strand") -> None:
-        super().__init__()
-        self._ui, self.z, self._commit = ui, ui.z, commit
-        self._max = max_keys or config.EFFECT_RAMP_KEYS[1]
-        self.unit = (ramp or {}).get("unit", "share")
-        self.keys = [list(k) for k in (ramp or {}).get("keys", keys or [[0.0, 1.0], [1.0, 1.0]])]
-        self.span = span_cm if self.unit == "cm" else 1.0
-        self.picked: int | None = None
-        self._moving = False
-        self.setMinimumHeight(self.z.px(height))
-        self.setMinimumWidth(self.z.px(140))
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-        self.setToolTip(tip or "Weight along the strand: click adds a key, drag moves it, double-click or Del removes"
-                        " it")
-        self.setAccessibleName(name)
-
-    def show_keys(self, keys) -> None:
-        """Other keys on the same widget (a refresh in place); a key being dragged stays in hand."""
-        new = [list(k) for k in keys]
-        if not self._moving and new != self.keys:
-            self.keys = new
-            if self.picked is not None and self.picked >= len(new):
-                self.picked = None
-            self.update()
-
-    def _inner(self) -> QRectF:
-        z = self.z
-        return QRectF(self.rect()).adjusted(z.px(10), z.px(8), -z.px(10), -z.px(18))
-
-    def _to_px(self, k) -> QPointF:
-        r = self._inner()
-        return QPointF(r.left() + min(1.0, k[0] / self.span) * r.width(), r.bottom() - k[1] * r.height())
-
-    def _from_px(self, p: QPointF) -> list[float]:
-        r = self._inner()
-        u = min(1.0, max(0.0, (p.x() - r.left()) / max(r.width(), 1))) * self.span
-        v = min(1.0, max(0.0, (r.bottom() - p.y()) / max(r.height(), 1)))
-        return [round(u, 4), round(v, 4)]
-
-    def _hit(self, p: QPointF) -> int | None:
-        best, at = self.z.px(9), None
-        for i, k in enumerate(self.keys):
-            d = (self._to_px(k) - p).manhattanLength()
-            if d < best:
-                best, at = d, i
-        return at
-
-    def mousePressEvent(self, e) -> None:  # noqa: N802
-        if e.button() != Qt.MouseButton.LeftButton:
-            return
-        i = self._hit(e.position())
-        if i is None:
-            if len(self.keys) >= self._max:     # a ramp the HDA drives holds so many keys at most
-                return
-            new = self._from_px(e.position())
-            self.keys.append(new)
-            self.keys.sort(key=lambda k: k[0])
-            i = self.keys.index(new)
-        self.picked, self._moving = i, True
-        self.update()
-
-    def mouseMoveEvent(self, e) -> None:  # noqa: N802
-        if not self._moving or self.picked is None:
-            return
-        k = self._from_px(e.position())
-        i = self.picked
-        lo = self.keys[i - 1][0] if i > 0 else 0.0
-        hi = self.keys[i + 1][0] if i + 1 < len(self.keys) else self.span
-        k[0] = min(max(k[0], lo), hi)
-        self.keys[i] = k
-        self.update()
-
-    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
-        if self._moving:
-            self._moving = False
-            self._send()
-
-    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
-        i = self._hit(e.position())
-        if i is not None and len(self.keys) > 2:
-            self.keys.pop(i)
-            self.picked = None
-            self._send()
-
-    def keyPressEvent(self, e) -> None:  # noqa: N802
-        if e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.picked is not None and len(self.keys) > 2:
-            self.keys.pop(self.picked)
-            self.picked = None
-            self._send()
-            return
-        super().keyPressEvent(e)
-
-    def _send(self) -> None:
-        keys = sorted(([round(u, 4), round(v, 4)] for u, v in self.keys), key=lambda k: k[0])
-        ramp = {"unit": self.unit, "keys": keys}
-        QTimer.singleShot(0, lambda: self._commit(ramp))
-
-    def paintEvent(self, _e) -> None:  # noqa: N802
-        U = _ui()
-        z, p = self.z, QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setPen(QPen(QColor(LINE), 1))
-        p.setBrush(QColor(BG_RAISED))
-        p.drawRoundedRect(r, z.px(6), z.px(6))
-        inner = self._inner()
-        p.setPen(QPen(QColor(U.ROW_LINE), 1))
-        for f in (0.25, 0.5, 0.75):
-            x = inner.left() + f * inner.width()
-            p.drawLine(QPointF(x, inner.top()), QPointF(x, inner.bottom()))
-        pts = [self._to_px(k) for k in self.keys]
-        path = QPainterPath(QPointF(inner.left(), inner.bottom()))
-        path.lineTo(QPointF(inner.left(), pts[0].y()))
-        for q in pts:
-            path.lineTo(q)
-        path.lineTo(QPointF(inner.right(), pts[-1].y()))
-        path.lineTo(QPointF(inner.right(), inner.bottom()))
-        path.closeSubpath()
-        p.fillPath(path, QColor(91, 140, 255, 40))
-        p.setPen(QPen(QColor(ACCENT), z.px(2)))
-        p.drawPolyline(QPolygonF([QPointF(inner.left(), pts[0].y())] + pts + [QPointF(inner.right(), pts[-1].y())]))
-        p.setPen(Qt.PenStyle.NoPen)
-        for i, q in enumerate(pts):
-            p.setBrush(QColor(ACCENT if i == self.picked else TEXT_PRIMARY))
-            p.drawEllipse(q, z.px(4.5), z.px(4.5))
-        p.setFont(_font(z))
-        p.setPen(QColor(TEXT_LABEL))
-        tip = f"tip, {self.span:g} cm" if self.unit == "cm" else "tip"
-        p.drawText(QRectF(inner.left(), inner.bottom() + z.px(2), z.px(80), z.px(16)), Qt.AlignmentFlag.AlignLeft,
-                   "root")
-        p.drawText(QRectF(inner.right() - z.px(120), inner.bottom() + z.px(2), z.px(120), z.px(16)),
-                   Qt.AlignmentFlag.AlignRight, tip)
-        p.end()
 
 
 def _glyph(points, cx: float, cy: float, size: float) -> QPolygonF:
@@ -932,7 +792,7 @@ def _profile_row(ui, eid: int, s: dict) -> QWidget:
     th = QHBoxLayout(top)
     th.setContentsMargins(0, 0, 0, 0)
     th.setSpacing(z.px(6))
-    words = _ui()._label("Hair Clump's default" if s["value"] is None else f"{len(s['value']['keys'])} keys", "small")
+    words = _ui()._label("Hair Clump's default" if s["value"] is None else f"{len(s['value']['keys'])} points", "small")
     th.addWidget(words, 1)
     reset = QToolButton()
     reset.setText("Default")
@@ -947,10 +807,12 @@ def _profile_row(ui, eid: int, s: dict) -> QWidget:
     holder = QWidget()
     hv = QVBoxLayout(holder)
     hv.setContentsMargins(z.px(4), z.px(2), z.px(4), z.px(4))
-    hv.addWidget(_Ramp(ui, s["value"], 1.0, lambda r: ui._fire("effects_set_param", eid, s["key"], r), height=56,
-                       max_keys=s.get("max_keys"), keys=s.get("default"),
-                       tip=f"{s.get('tip', '')}. Click adds a key (at most {s.get('max_keys')}), drag moves it,"
-                           " double-click or Del removes it", name=f"{s['label']} ramp"))
+    editor = RampEditor(ui, s["value"] or {"unit": "share", "keys": s["default"]}, 1.0,
+                       lambda r: ui._fire("effects_set_param", eid, s["key"], r), name=f"{s['label']} ramp",
+                       tip=f"{s.get('tip', '')}. At most {s['max_keys']} points", max_keys=s["max_keys"],
+                       keep=f"{eid}/{s['key']}")
+    editor.unset = s["value"] is None
+    hv.addWidget(editor)
     bv.addWidget(holder)
     return box
 
@@ -1109,7 +971,13 @@ def _influence(ui, eid: int, inf: dict, section: bool = False) -> None:
     holder = QWidget()
     hv = QVBoxLayout(holder)
     hv.setContentsMargins(z.px(4), z.px(2), z.px(4), z.px(4))
-    hv.addWidget(_Ramp(ui, ramp, inf.get("span_cm", 40.0), lambda r: ui._fire("effects_set_ramp", eid, r)))
+    span = max(inf.get("span_cm", 40.0), ramp["keys"][-1][0] if ramp and unit == "cm" else 0.0, 1e-6)
+    editor = RampEditor(ui, ramp or {"unit": "share", "keys": [[0.0, 1.0], [1.0, 1.0]]}, span,
+                       lambda r: ui._fire("effects_set_ramp", eid, r), name="Ramp along the strand",
+                       tip="Weight along the strand", ends=("root", f"tip, {span:g} cm" if unit == "cm" else "tip"),
+                       keep=f"{eid}/ramp")
+    editor.unset = ramp is None
+    hv.addWidget(editor)
     lay.addWidget(holder)
 
 
@@ -1119,9 +987,9 @@ def _ramp_unit(ui, eid: int, ramp: dict | None, unit: str, inf: dict) -> None:
     keys = (ramp or {"keys": [[0.0, 1.0], [1.0, 1.0]]})["keys"]
     span = max(inf.get("span_cm", 40.0), 1e-6)
     if unit == "cm":
-        keys = [[round(u * span, 3), v] for u, v in keys]
+        keys = [[round(k[0] * span, 3), *k[1:]] for k in keys]
     else:
-        keys = [[round(min(1.0, u / span), 4), v] for u, v in keys]
+        keys = [[round(min(1.0, k[0] / span), 4), *k[1:]] for k in keys]
     ui._fire("effects_set_ramp", eid, {"unit": unit, "keys": keys})
 
 

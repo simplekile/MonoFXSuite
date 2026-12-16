@@ -542,7 +542,6 @@ EFFECT_SETTING_LINK = "setting:"        # a param "setting:<key>" = the lock's r
 # An effect's painted mask: MaskLayer rows with these kinds and `parent` = the effect's id (plan section 5). Their
 # per-point data sits on MASK_PARM like a density mask's; the density code never reads them.
 EFFECT_MASK_KINDS: tuple[str, ...] = ("effect_paint", "effect_fill")
-EFFECT_RAMP_KEYS = (2, 32)             # keys of a ramp along the strand (or of a param ramp)
 EFFECT_RAMP_UNITS: tuple[str, ...] = ("share", "cm")   # u = arc share of the strand, or cm from the root
 CLUMP_BLEND_NEW = 0.2     # a Clump the artist adds (the user's pick, 2026-12-16: what every groom's own Clump was); one
                           # stored without a blend still reads 1 (`effects._clean_params`)
@@ -553,8 +552,12 @@ EFFECT_CLUMP_LEVELS = (1, 3)
 # CLUMP_PROFILE_KEYS keys. No profile = Hair Clump's own default ramp (B-spline, CLUMP_PROFILE_DEFAULT): what every
 # Clump gave before the Profile reached the HDA.
 CLUMP_PROFILE_KEYS = 8
-CLUMP_PROFILE_DEFAULT: tuple[tuple[float, float], ...] = (
-    (0.0, 1.0), (0.14254385232925415, 0.48605579137802124), (0.5679824352264404, 0.11952191591262817), (1.0, 0.0))
+# the points of Hair Clump's ramp parm the HDA drives: 8 points whose segments are all Monotone Cubic, as Bezier ones
+# (`ramp_curve.in_slots`)
+CLUMP_PROFILE_SLOTS = 3 * (CLUMP_PROFILE_KEYS - 1) + 1
+CLUMP_PROFILE_DEFAULT: tuple[tuple[float, float, str], ...] = (
+    (0.0, 1.0, "bspline"), (0.14254385232925415, 0.48605579137802124, "bspline"),
+    (0.5679824352264404, 0.11952191591262817, "bspline"), (1.0, 0.0, "bspline"))
 EFFECT_SEED_MAX = 2 ** 31 - 1
 # The node's Advanced parms that v0.2b read and the base effects now hold (scene units / cycles over the strand, as
 # the parms were). `migrate(raw, legacy=...)` takes a scene's own values; these are the HDA's defaults.

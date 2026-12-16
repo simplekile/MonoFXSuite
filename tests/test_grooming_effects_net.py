@@ -338,9 +338,9 @@ def test_loop_feed_and_emissions_name_the_same_kinds():
 
 
 def test_clump_profiles_reach_hair_clumps_ramp():
-    """A clump level's Profile is Hair Clump's Clump Profile ramp: its keys (linear) in fx_r, or Hair Clump's own
-    default ramp (B-spline) when it has none; VEX_FX_CUR pads them to CLUMP_PROFILE_KEYS (`fx_pf<level>`), each level's
-    hairclump reads every key from there. Stray share / amount and Preserve length go to hairclump as they are."""
+    """A clump level's Profile is Hair Clump's Clump Profile ramp: CLUMP_PROFILE_SLOTS points (u, v, basis) in fx_r, the
+    last one repeated, or Hair Clump's own default (B-spline) when it has none; each level's hairclump reads every point
+    (`fx_pf<level>`). Stray share / amount and Preserve length go to hairclump as they are."""
     d = _data()
     prof = {"unit": "share", "keys": [[0, 0.2], [0.5, 0.9], [1, 0.0]]}
     d.add_effect("clump", params={"levels": [{"size": 0.004, "tightness": 0.5},
@@ -349,16 +349,15 @@ def test_clump_profiles_reach_hair_clumps_ramp():
     row = net.pack_lock(d.lock_stack(1), 100.0)
     p, r = row["fx_p"][-net.STRIDE:], row["fx_r"]
     assert (p[net.P0 + 2], p[net.P0 + 3], p[net.P0 + 4]) == (pytest.approx(0.6), pytest.approx(0.4), 0.0)
-    off0, n0, b0 = int(p[net.P0 + 9]), int(p[net.P0 + 12]), p[net.P0 + 15]
-    assert (n0, b0) == (4, net.PROFILE_BSPLINE)
-    assert r[off0:off0 + 8] == [x for k in config.CLUMP_PROFILE_DEFAULT for x in k]
-    off1, n1, b1 = int(p[net.P0 + 10]), int(p[net.P0 + 13]), p[net.P0 + 16]
-    assert (n1, b1) == (3, net.PROFILE_LINEAR) and r[off1:off1 + 6] == [0.0, 0.2, 0.5, 0.9, 1.0, 0.0]
-    assert p[net.P0 + 14] == 0.0                                       # no third level: no keys
-    assert net.P0 + 17 < net.STRIDE
+    n = config.CLUMP_PROFILE_SLOTS
+    off0, off1 = int(p[net.P0 + 9]), int(p[net.P0 + 10])
+    assert (p[net.P0 + 12], p[net.P0 + 13], p[net.P0 + 14]) == (n, n, 0.0)         # no third level: no points
+    want = [x for u, v, _b in config.CLUMP_PROFILE_DEFAULT for x in (u, v, 5.0)]
+    assert r[off0:off0 + 3 * n] == want + want[-3:] * (n - 4)
+    assert r[off1:off1 + 3 * n] == [0.0, 0.2, 1.0, 0.5, 0.9, 1.0] + [1.0, 0.0, 1.0] * (n - 2)
     src = open(inspect.getsourcefile(net).replace("effects_net.py", "build_hda.py"), encoding="utf-8").read()
     assert 'setdetailattrib(0, "fx_pf" + itoa(L), pf);' in src
-    assert 'c.parm("clumpprofile").set(config.CLUMP_PROFILE_KEYS)' in src
+    assert 'c.parm("clumpprofile").set(config.CLUMP_PROFILE_SLOTS)' in src
     assert '\'detail("%s", "fx_pf%d", %d)\' % (cur, level, 3 * i + k)' in src
     assert 'c.parm("strayamount").setExpression(\'detail("%s", "fx_stray_amount", 0)\' % cur)' in src
     assert 'if(detail("%s", "fx_stray_rate"' not in src
@@ -373,3 +372,20 @@ def test_a_clump_profile_is_cleaned_to_what_hair_clump_takes():
     params = fx.clean_params("clump", {"levels": [{"size": 0.01, "profile": many}]})
     assert len(params["levels"][0]["profile"]["keys"]) == config.CLUMP_PROFILE_KEYS
     assert fx.default_params("clump")["stray_amount"] == 1.0                     # Hair Clump's Stray Amount default
+
+
+@pytest.mark.parametrize("basis", ["constant", "catmull-rom", "monotonecubic", "bezier", "bspline", "hermite"])
+def test_every_ramp_of_every_effect_packs_with_an_interpolation(basis):
+    from tools.fx.grooming import ramp_curve
+    r = {"unit": "share", "keys": [[0.0, 0.1, basis], [0.3, 0.9, basis], [0.5, 0.8], [1.0, 0.2, basis]]}
+    flat = {"unit": "share", "keys": [[0.0, 1.0, basis], [1.0, 1.0, basis]]}
+    d = _data()
+    for kind in ("clump", "length", "frizz", "curl", "kink", "bend"):
+        d.add_effect(kind, ramp=r)
+    d.add_effect("curl", params={"radius_ramp": r, "turns_ramp": r}, ramp=flat)
+    d.add_effect("bend", params={"stiffness": r})
+    row = net.pack_lock(d.lock_stack(1), 100.0)
+    assert row["fx_n"] >= 6 and all(isinstance(x, float) for x in row["fx_r"])
+    curl = next(e for e in d.lock_stack(1) if e.kind == "curl" and e.params["turns_ramp"])
+    top = max(ramp_curve.curve(r["keys"])(i / 500) for i in range(501))
+    assert fx.curl_turns_max(curl.params) == pytest.approx(curl.params["turns_per_cm"] * top, abs=1e-3)

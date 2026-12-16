@@ -229,7 +229,11 @@ def use_houdini(make: Callable | None) -> None:
 
 def curve(keys) -> Callable[[float], float]:
     """The ramp's value at a position (the unit of its points), as hou.Ramp gives it; held past the ends."""
-    return (_houdini or python_curve)(keys)
+    make, end = _houdini or python_curve, float(keys[-1][0])
+    if end <= 1.0:
+        return make(keys)
+    f = make([[k[0] / end, *k[1:]] for k in keys])      # cm: hou.Ramp holds positions in 0..1, and no basis minds the scale
+    return lambda u: f(u / end)
 
 
 # ---- the curve as straight pieces -------------------------------------------------------------------------------------
@@ -241,6 +245,9 @@ def samples(keys, tol: float = TOL) -> list[tuple[float, float]]:
     """(position, value) pairs whose straight lines lie within `tol` of the curve: what the strands read. Linear points
     apart from each other are themselves; a step is two pairs one float apart, the later one at the step, as a lookup
     there answers."""
+    end = float(keys[-1][0])
+    if end > 1.0 and not is_linear(keys):       # cm, as `curve`
+        return [(u * end, v) for u, v in samples([[k[0] / end, *k[1:]] for k in keys], tol)]
     if len(keys) == 1:
         return [(0.0, float(keys[0][1])), (max(1.0, float(keys[0][0])), float(keys[0][1]))]
     ks = [f32(k[0]) for k in keys]
@@ -290,5 +297,32 @@ def samples(keys, tol: float = TOL) -> list[tuple[float, float]]:
     return out
 
 
+def in_slots(keys, n: int) -> list[list]:
+    """`keys` as exactly `n` points [u, v, basis] of the same curve, for a ramp parameter whose number of points is fixed
+    (Hair Clump's Clump Profile): the last one repeated, which changes no basis but Monotone Cubic (its slopes weigh the
+    number of points). Its segments become Bezier ones: give 3 x segments + 1."""
+    full = [[float(k[0]), float(k[1]), basis_of(k)] for k in keys[:n]]
+    padded = full + [full[-1]] * (n - len(full))
+    if len(full) == n or all(k[2] != "monotonecubic" for k in full[:-1]):
+        return padded
+    vs, out = [k[1] for k in full], []
+    for i, (u, v, b) in enumerate(full):
+        out.append([u, v, "bezier" if b == "monotonecubic" else b])
+        if b == "monotonecubic" and i < len(full) - 1:
+            h = (full[i + 1][0] - u) / 3
+            m0 = _slope(vs[i - 1], v, vs[i + 1], len(full)) if i else 0.0
+            m1 = _slope(v, vs[i + 1], vs[i + 2], len(full)) if i + 2 < len(full) else 0.0
+            out += [[u + h, v + m0 / 3, "bezier"], [u + 2 * h, vs[i + 1] - m1 / 3, "bezier"]]
+    if len(out) > n:
+        return padded
+    out += [out[-1]] * (n - len(out))
+    f = curve(full)
+
+    def off(points) -> float:
+        g = curve(points)
+        return max(abs(f(i / 64) - g(i / 64)) for i in range(65))
+    return min((out, padded), key=off)      # Bezier points after a Bezier run of the artist's own may pair up wrongly
+
+
 __all__ = ["LINEAR", "BASES", "UNITS", "KEYS_MAX", "TOL", "HOUDINI_PRESETS", "basis_of", "key", "clean", "same",
-           "python_curve", "use_houdini", "curve", "f32", "is_linear", "samples"]
+           "python_curve", "use_houdini", "curve", "f32", "is_linear", "samples", "in_slots"]

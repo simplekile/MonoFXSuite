@@ -4189,6 +4189,18 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     the ramp is marked; no button row for them, on any ramp (the user, 2026-12-16).
     A new panel event needs its `ui.on` line in `controller.bind`: `_fire` drops an event nobody listens to without a word
     (this ramp was drawn and never written until the user's look); `tests/test_grooming_events.py` scans them all.
+  - The effects' ramps are the same (`RampEditor` with `keep`: the page is made again after every write, so the point in
+    hand and the view stay under that name; `fx.clean_ramp` = `ramp_curve.clean`). `fx_r` holds `samples`' pairs, read by
+    binary search in `fx_ramp`. A ramp in cm is evaluated scaled to 0..1: hou.Ramp clamps positions to 1. A Clump's
+    Profile is Hair Clump's own ramp parm, a fixed `CLUMP_PROFILE_SLOTS` 22 points (with an expression on the parm's
+    COUNT its points read 0), so `fx_r` holds 22 (u, v, basis) and fewer repeat the last (`ramp_curve.in_slots`). That
+    changes no basis but Monotone Cubic, whose slopes weigh the number of points: its segments go as Bezier ones. The artist
+    has at most `CLUMP_PROFILE_KEYS` 8.
+    Clump's ramp along the strand (t238; before, its nodes never read it): Hair Clump has one blend a strand and no curve
+    for it, so `fx_clump_ramp` puts each point back towards its place before Clump by 1 - the ramp, after the last level and
+    before the edge and tip steps (one level: a flat 0.5 = Blend 0.5 to the bit). A check of a ramp compares with the same
+    effect without it, never with no effect.
+    Check: `accept_effect_ramps.py <suite> <scene> <out> <old suite>` (one thread a process).
   - SHELLS and the shelf are off by default (the user, 2026-12-16): Display > Shells / Effect shelf, prefs `show_shells` /
     `show_effect_shelf`, one place decides (`ui._fit_tree_top`, which lays each level out again: hidden widgets kept the
     old height). SHELLS still shows while the node has shells. So everything the shelf adds must be reachable without

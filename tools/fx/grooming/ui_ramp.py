@@ -119,8 +119,10 @@ class RampField(QWidget):
     """The curve, its points and their handles. `on_pick()` when the selection or a point in hand changes, `on_change()`
     once when the mouse lets go of a changed ramp (or a key changed it)."""
 
-    def __init__(self, z, keys, span: float, on_pick, on_change, name: str, ends=("root", "tip")) -> None:
+    def __init__(self, z, keys, span: float, on_pick, on_change, name: str, ends=("root", "tip"),
+                 max_keys: int = R.KEYS_MAX) -> None:
         super().__init__()
+        self.max_keys = max_keys
         self.z, self.span, self.on_pick, self.on_change, self.ends = z, span, on_pick, on_change, ends
         self.pts = points(keys)
         self.sel: list[int] = [0]           # the last one is the point the fields show
@@ -144,6 +146,10 @@ class RampField(QWidget):
         return [R.key(*p) for p in self.pts]
 
     @property
+    def full(self) -> bool:
+        return len(self.pts) >= self.max_keys
+
+    @property
     def current(self) -> int:
         return self.sel[-1] if self.sel else 0
 
@@ -153,6 +159,7 @@ class RampField(QWidget):
         if self._drag is not None or new == self.pts:
             return
         self.pts = new
+        self.span = max(self.span, new[-1][0])
         self.sel = [i for i in self.sel if i < len(new)] or [len(new) - 1]
         self.update()
         self.on_pick()
@@ -227,6 +234,8 @@ class RampField(QWidget):
     def add_after(self) -> None:
         """Add Point: between the point in hand and the next (the last one: the one before), on the curve."""
         n = len(self.pts)
+        if self.full:
+            return
         if n == 1:
             u = self.span if self.pts[0][0] < self.span / 2 else 0.0
         else:
@@ -288,6 +297,8 @@ class RampField(QWidget):
         new = False
         if i is None and alt:
             self._drag = {"box": QRectF(q, q), "from": q}
+            return
+        if i is None and self.full:
             return
         if i is None:
             u, v = self.from_px(q)
@@ -428,6 +439,7 @@ class RampField(QWidget):
 
     def _set_order(self, on: bool) -> None:
         self.keep_order = bool(on)
+        self.on_pick()
 
     def set_gray(self, on: bool) -> None:
         self.gray = bool(on)
@@ -578,14 +590,16 @@ class RampEditor(QWidget):
     """The whole ramp parameter. `title`: the widget in its upper left corner; `commit(ramp)`: one write a change;
     `presets`: the panel's own, {name: (ramp, tooltip)}, first in the gear's menu, which marks the one the ramp is (none while
     `unset`: what is shown is nobody's value, or not everybody's); `label_px`, `gap_px`: the panel's label column and what lies
-    between it and the fields, to line up with them."""
+    between it and the fields, to line up with them; `keep`: a name under which the panel
+    holds the points in hand and the view, for a page that is made again after every write."""
 
     WORDS = {"point": "Point No.", "position": "Position", "value": "Value", "basis": "Interpolation"}
     TIPS = {"point": "The point the fields below show", "position": "The point's place along the ramp",
             "value": "The point's height", "basis": "How the curve goes from this point to the next"}
 
     def __init__(self, ui, ramp: dict, span_cm: float, commit, title: QWidget | None = None, name: str = "Ramp",
-                 presets: dict | None = None, tip: str = "", label_px: int = 0, gap_px: int = 0, ends=("root", "tip")) -> None:
+                 presets: dict | None = None, tip: str = "", label_px: int = 0, gap_px: int = 0, ends=("root", "tip"),
+                 max_keys: int = R.KEYS_MAX, keep: str = "") -> None:
         super().__init__()
         U = _ui()
         self.ui, self.z, self.unit, self.name = ui, ui.z, ramp.get("unit", "share"), name
@@ -593,8 +607,11 @@ class RampEditor(QWidget):
         z = self.z
         prefs = U.load_prefs()
         self._open, self._tall = bool(prefs.get("ramp_controls", True)), bool(prefs.get("ramp_tall", False))
-        self.field = RampField(z, ramp["keys"], float(span_cm) if self.unit == "cm" else 1.0, self._fill, self._send, name,
-                               ends)
+        span = max(float(span_cm), float(ramp["keys"][-1][0])) if self.unit == "cm" else 1.0
+        self.field = RampField(z, ramp["keys"], span, self._fill, self._send, name, ends, max_keys)
+        self._kept = ui.__dict__.setdefault("_ramp_views", {}).setdefault(keep, {}) if keep else {}
+        self.field.sel = [i for i in self._kept.get("sel", ()) if i < len(self.field.pts)] or [0]
+        self.field.gray, self.field.keep_order = self._kept.get("gray", False), self._kept.get("order", False)
         self.field.setToolTip((tip + "\n\n" if tip else "") + MOUSE_TIP)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -813,6 +830,7 @@ class RampEditor(QWidget):
         """The fields on the point in hand."""
         self._filling = True
         n = len(self.field.pts)
+        self._kept.update(sel=list(self.field.sel), gray=self.field.gray, order=self.field.keep_order)
         for key, (f, s) in self._rows.items():
             if not (f.hasFocus() and f.isModified()):
                 f.setText(self._text(key))
@@ -829,6 +847,7 @@ class RampEditor(QWidget):
         self.basis.setCurrentIndex(list(R.BASES).index(b))
         self.all_btn.setIcon(basis_icon(b, self.z.px(16)))
         self.remove_btn.setEnabled(n > 1)
+        self.add_btn.setEnabled(not self.field.full)
         self.gray_btn.setChecked(self.field.gray)
         self._filling = False
 

@@ -241,9 +241,12 @@ def test_ramps_are_cleaned_and_read_as_s3s_vex():
     assert [fx.ramp_at(r, u) for u in (-1, 0, 0.125, 0.25, 0.6, 2)] == [0.0, 0.0, 0.5, 1.0, 1.0, 1.0]
     cm = fx.clean_ramp({"unit": "cm", "keys": [[0, 0], [1.5, 1]]})
     assert fx.ramp_at(cm, 0.1, 30.0) == 1.0 and fx.ramp_at(cm, 0.025, 30.0) == pytest.approx(0.5)
-    for bad in (None, [], {"keys": [[0, 1]]}, {"keys": [[0, 1], [1, "x"]]}, {"unit": "m", "keys": [[0, 0], [1, 1]]},
-                {"keys": [[0, 0]] * 33}, {"keys": [[0, float("nan")], [1, 1]]}):
+    for bad in (None, [], {"keys": []}, {"keys": [[0, 1], [1, "x"]]}, {"keys": [[0, 1, "wavy"], [1, 1]]}, {"unit": "m", "keys": [[0, 0], [1, 1]]},
+                {"keys": [[0, 0]] * 257}, {"keys": [[0, float("nan")], [1, 1]]}):
         assert fx.clean_ramp(bad) is None
+    step = fx.clean_ramp({"unit": "cm", "keys": [[0, 0.2, "constant"], [12, 0.8, "bspline"], [30, 0.1]]})
+    assert step["keys"][0] == [0.0, 0.2, "constant"] and len(step["keys"][2]) == 2
+    assert fx.ramp_at(step, 0.3, 30.0) == pytest.approx(0.2) and 0.1 < fx.ramp_at(step, 0.7, 30.0) < 0.8
     assert fx.ramp_at(None, 0.3) == 1.0
     assert fx.influence(0.5, True, 0.5, 0.5) == 0.125 and fx.influence(1, False) == 0.0
     assert fx.influence(1, True, picked=False) == 0.0 and fx.influence(2.0, True, 2.0) == 1.0
