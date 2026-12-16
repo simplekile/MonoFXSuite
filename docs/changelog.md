@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Houdini
-- **MONO Grooming, effects start empty**: a new groom has no effects. Add Clump, Length, Frizz, Curl, Kink or Bend to All locks, a group or a lock: from the buttons over the tree, the + on a row, or a right click on a Guide cell (with a search). A right click on a Skin cell adds a density layer or its masks.
+- **MONO Grooming, effects start empty**: a new groom has no effects. Add Clump, Length, Frizz, Curl, Kink or Bend to All locks, a group or a lock: from the buttons over the tree, the + on a row, or a right click on a Guide cell (with a search). A right click on a Skin cell adds a density layer or its masks. A new Clump starts at Blend 0.2, the light clumping every groom had; it was 1, fully gathered.
 - **MONO Grooming, one rule for effects**: the same kind on a lock takes the place of the one on its group, and that one of All locks'. It starts with the same numbers. "Add on top instead" runs both; deleting the lower one brings the one above back. Properties, Effects says what reaches a lock, with Make own.
 - **MONO Grooming, move and copy effects**: drag an effect onto another row to move it, Ctrl + drag to copy it; a tag says what the drop will do. Move to and Copy to are in its right-click menu. Each is one undo step.
 - **MONO Grooming, settings**: Clump, Frizz and Length are no longer settings, they are effects. Copy settings therefore no longer carries them: use Copy to. Section shape and Tilt moved to Properties, Shape. Scenes and publishes made before keep their hair: their values become effects when they open. Solo now hides those effects too.

@@ -542,6 +542,8 @@ EFFECT_SETTING_LINK = "setting:"        # a param "setting:<key>" = the lock's r
 EFFECT_MASK_KINDS: tuple[str, ...] = ("effect_paint", "effect_fill")
 EFFECT_RAMP_KEYS = (2, 32)             # keys of a ramp along the strand (or of a param ramp)
 EFFECT_RAMP_UNITS: tuple[str, ...] = ("share", "cm")   # u = arc share of the strand, or cm from the root
+CLUMP_BLEND_NEW = 0.2     # a Clump the artist adds (the user's pick, 2026-12-16: what every groom's own Clump was); one
+                          # stored without a blend still reads 1 (`effects._clean_params`)
 EFFECT_CLUMP_LEVELS = (1, 3)
 # A clump level's Profile is Hair Clump's Clump Profile ramp (u along the clump from root to tip; 1 = the strand stays
 # where it is, 0 = it is drawn all the way to the clump's centre). The HDA drives a fixed number of the ramp's keys

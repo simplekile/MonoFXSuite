@@ -70,9 +70,8 @@ def lock_id(d, name):
 def build(d) -> dict:
     """The acceptance stack on groom data `d` (in place); {kind: effect id}."""
     ids = {e.kind: e.id for e in d.effects if e.base}
-    # schema 20: a new groom has no effects. Blend 0.2: the Clump every groom had, which the v0.2b limits are for
-    # (a Clump the artist adds starts at 1)
-    ids["clump"] = d.put_effect("clump", ("all",), params={"blend": 0.2})[0].id
+    # schema 20: a new groom has no effects. One added starts as the Clump every groom had, which the v0.2b limits are for
+    ids["clump"] = d.put_effect("clump", ("all",))[0].id
     d.lock(lock_id(d, LOCKS["section"])).overrides["section"] = {"keys": [dict(STAR, u=0.0)], "override_mesh": True}
     lv = d.effect(ids["clump"]).params["levels"]
     d.set_effect(ids["clump"], params={"levels": [dict(lv[0]), {"size": lv[0]["size"] / 2, "tightness": 0.5,

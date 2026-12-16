@@ -4098,6 +4098,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     that is off replaces nothing. Every reader of "what acts on this lock" goes through `running` / `lock_stack`.
   - Adding goes through `GroomData.put_effect` (never `add_effect` from the panel): one that replaces starts with the
     numbers of the one it replaces, so the hair does not jump; two or more of its kind above make it `on_top`.
+    Else `default_params`: a Clump at `config.CLUMP_BLEND_NEW` 0.2 (the user's pick; at 1 Helen's `uncovered` is 0.14,
+    0.10 at 0.2). A stored Clump without a blend still reads 1: two defaults on purpose, never make them one.
   - Section shape (id 4) and Lock tilt (id 0) stay in `effects` as base rows no stack shows (Properties, SHAPE); ids 1-4
     are never given again. Lock tilt runs after a Clump (t97 should-fix 9): `_seat_tilt` moves it there when a Clump is
     put, copied or moved over it, unless that would change a tilted lock the Clump does not reach.

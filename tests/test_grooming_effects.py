@@ -51,7 +51,7 @@ def test_a_new_groom_holds_the_base_stack_with_section_shape_at_the_bottom():
     assert all(e.base for e in d.effects) and [e.id for e in d.effects] == [4, 0]
     assert {e.kind: e.params for e in d.effects} == {"section": {"value": "setting:section"}, "tilt": {}}
     assert fx.default_params("clump") == {
-        "levels": [{"size": 0.006, "tightness": 0.5, "profile": None}], "blend": 1.0, "stray_amount": 1.0,
+        "levels": [{"size": 0.006, "tightness": 0.5, "profile": None}], "blend": 0.2, "stray_amount": 1.0,
         "stray_rate": 0.0, "preserve_length": True, "crossover": 0.0}
     assert d.effect_id_high == 4 and d.sections == [] and d.section_id_high == -1
 
