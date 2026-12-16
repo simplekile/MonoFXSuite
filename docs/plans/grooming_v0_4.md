@@ -3264,3 +3264,7 @@ user's look in the GUI.
   (1ca49ef9 on #175, f56ffbbb on #176), seen again in Houdini by the lead. #175's `check`: 62 pass, 1 fails (uncovered 0.1007
   against 0.10, 0.1009 on the old build); the 12 new failures were the test's Clump at Blend 1.0. Not checked: a real mouse
   drag, a Karma render. ◐ A new Clump starts at Blend 0.2 (the user's pick, 2026-12-16: "0.2"; it was 1.0): built on #175 (65b657b1), #176 carries it (671b6d33); one stored without a blend still reads 1. `check` again 62 pass, 1 fails (uncovered 0.1007), no change. ✅ Merged on the user's "Merge cả hai" (2026-12-16): #175 c0e01903, #176 9501c30f; main = the tested head 671b6d33.
+
+- **The user looks at Helen on main** (2026-12-16, "Mở bản mới"): Houdini with main 9501c30f on a copy, helen_user_176.hiplc
+  (t233_user_main, port 8101); the old build's window stays open with the user's unsaved Random min 0.75 on All locks.
+  Trạng thái: ◐ 105 waits for the user's word on the hair (hair_base_08's tip), then a Karma test render.
