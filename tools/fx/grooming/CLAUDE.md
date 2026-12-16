@@ -3062,8 +3062,16 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
       any open curve output 0 lost `gl_shadeopencurves`, `width` and more, and the viewport drew the packed locks round it
       far fainter during the drag (t235, MONO Grooming workspace). Output 0 must keep the same attributes and prim types.
     - X on with Shade off hides the old hair too (left under the carried one it covered it, t234). The whole groom is one
-      geometry there (a merge of 0.35 s), so `_strands_apart` keeps the packed prims and the locks out of focus merged
-      and frozen: hide 17-55 ms. One state, ~0.4 GB on Helen, only while X is on with a lock in focus.
+      geometry there (a merge of 0.35 s), kept frozen whatever is picked (`_whole_strands`, 2026-12-16): a merge of one
+      frozen geometry shares its data (1 ms), so a pick with X on takes ~30 ms instead of ~415. A drag folds its locks'
+      range on one point and its release writes the new strands over it, both by VEX on that range (`_wrangle_range`,
+      6 ms; through Python's P they took 85). An edit that changes a lock's strand count cannot: the other locks are
+      merged once without it (`_strands_apart`, ~0.5 s the first time, then as before). One state, ~0.4 GB on Helen, only
+      while the whole groom is drawn: with X off a pick drops it, so deselecting merges again (~0.35 s).
+      Check: `accept_pick.py` (the old and the new cook in one process, the same bytes per lock in 68 states).
+    - What a pick must not do (159's measures): `auto_sides` reads the guides in bulk (81 -> 2 ms), a click on hair
+      fills Properties once (`_follow_picks(show=)`). From the action's end to the picture is the viewport's, 220-490 ms
+      in the GUI, not split yet.
     - One look through press, drag and release: in Edit a lock shown as hair has no yellow tint (`as_hair`; its
       handles and spine mark it). The tint covered the hair and the spine line at rest and was gone in the drag, so the
       lock turned from pale yellow to blue and back. Select, Mesh and Guides keep it. The "X-ray of the edited locks"
