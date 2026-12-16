@@ -4164,6 +4164,20 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     on each poll). The spine carries `strand_ramp` / `strand_ramp_n`, in a lock's key only when it has a ramp. Schema 20
     files: `strand_width.migrate` (needs the node's width: `grooming_fx.legacy_of`'s `strand_mm`). Check:
     `accept_strand_width.py` (viewport, Quick shade, publish, shot cache, the old build's widths and edit time).
+  - Ramps as Houdini's (the user, 2026-12-16, "làm giống hệt"; our own widget, not hou.qt.ParmDialog: that is one ramp a node,
+    ours is one a lock). `ramp_curve.py`: a key is [u, v] (linear, as always stored) or [u, v, basis], the basis ruling the
+    segment AFTER the point; `KEYS_MAX` 256. In Houdini the curve is hou.Ramp's own lookup (`use_houdini`, set by the
+    adapter at import), elsewhere `python_curve`. The network reads straight pieces on the curve (`samples`, within 1e-4;
+    all-linear ramps = their own keys, so the same numbers as before) by binary search. Measured on hou.Ramp: it
+    keeps positions in float32 but compares them with the doubles given, so points of one position come out in another order
+    unless they are rounded first (`f32`, in `_houdini_curve`; a real ramp parm keeps them in order); where a spline's points
+    leave its position no cubic term its own result is jagged (up to 0.08 off in 4 of 200 ramps with coincident points, seen
+    only there): `python_curve` does not copy that. Checks: `accept_ramp_curve.py` (hython, seconds; also writes the
+    pytest fixture), `accept_strand_width.py` (a lock each basis).
+  - `ui_ramp.py`: `RampEditor` (title and tools over the curve, remove / add / fold / taller at its left, the point's fields
+    under it) and `RampField` (the curve, mouse, keys), laid out and worded as Houdini 22's float ramp. Folded fields and
+    the taller curve are user prefs (`ramp_controls`, `ramp_tall`). A drag writes once, on release. Bezier handles are ordinary
+    points (2nd and 3rd of each four, `tangents`), as in hou.Ramp.
   - SHELLS and the shelf are off by default (the user, 2026-12-16): Display > Shells / Effect shelf, prefs `show_shells` /
     `show_effect_shelf`, one place decides (`ui._fit_tree_top`, which lays each level out again: hidden widgets kept the
     old height). SHELLS still shows while the node has shells. So everything the shelf adds must be reachable without

@@ -52,8 +52,23 @@ from apps.houdini.grooming_shells import (  # noqa: F401  (hair shells: the pane
     set_mirror, set_part_stroke, set_sheet_length, shell_lock_ids, shell_mesh, shells_of,
 )
 from apps.houdini.grooming_shot import shot_status  # noqa: F401  (v0.4 W5: the shot from the animated rig mesh)
-from tools.fx.grooming import config, limits, logic, model, shade_ramp, shot_files, strand_width, usd_paths
+from tools.fx.grooming import config, limits, logic, model, ramp_curve, shade_ramp, shot_files, strand_width, usd_paths
 from tools.fx.grooming.logic import DetectReport, LockInfo, MeshPiece, PublishResult
+
+
+def _houdini_curve(keys):
+    """A ramp's value at a position by hou.Ramp itself (`ramp_curve.use_houdini`): the curve the panel draws and the
+    strands read is Houdini's."""
+    basis = {"constant": hou.rampBasis.Constant, "linear": hou.rampBasis.Linear,
+             "catmull-rom": hou.rampBasis.CatmullRom, "monotonecubic": hou.rampBasis.MonotoneCubic,
+             "bezier": hou.rampBasis.Bezier, "bspline": hou.rampBasis.BSpline, "hermite": hou.rampBasis.Hermite}
+    # in float32 as hou.Ramp keeps them: it compares what it is given with what it kept, and 0.4 twice came out swapped
+    return hou.Ramp([basis[ramp_curve.basis_of(k)] for k in keys], [ramp_curve.f32(k[0]) for k in keys],
+                    [k[1] for k in keys]).lookup
+
+
+if isinstance(getattr(hou, "Ramp", None), type):     # Houdini's own, not a test's stand-in
+    ramp_curve.use_houdini(_houdini_curve)
 
 # Color by Root area ("root_area" in the code) is drawn by this adapter (`set_display(node, mode, "root_area")`): the
 # panel offers it only while this is true (lead 077's contract with W3; the same as `config.ROOT_AREA_VIEW`).
@@ -170,7 +185,7 @@ _CACHE_ATTR = "_mono_grooming_hair_cache"
 _PLAYBAR_ATTR = "_mono_grooming_playbar_callback"
 MERGED_LOCK = -1                     # LockCache slot of a whole merge (hair_cache / groom_cache), not a lock
 MERGED_MODE = "merged:"
-CACHE_NET_VERSION = "partial-1-root-spread-8-mask-23-spine-2-tip-b7-fx-9-depth-1-oval-6-measured-1-edge-4-sec-relax-3-tip-open-1-strand-2"      # bump when the per-lock network changes what it makes
+CACHE_NET_VERSION = "partial-1-root-spread-8-mask-23-spine-2-tip-b7-fx-9-depth-1-oval-6-measured-1-edge-4-sec-relax-3-tip-open-1-strand-3"      # bump when the per-lock network changes what it makes
 
 DEFAULT_GROUP = "main"
 UNDO_PREFIX = "MONO Grooming: "

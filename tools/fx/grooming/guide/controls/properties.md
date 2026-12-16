@@ -14,6 +14,19 @@ On this page: [Properties](#properties) · [Properties › tabs](#properties--ta
 | **Reset shape** (button) | Back to the measured spine (a drawn lock: the curve as drawn); one undo step |
 | **Density** (slider and field) | Strands per cm² of skin (Hair Generate › Density); where locks overlap, their densities add unless the overlap row (Strength / Edge / Stack) shares it |
 | **Thickness** (slider and field) | How thick each strand is, in mm (Hair Generate › Thickness), times the Thickness ramp under it. Set nowhere: the node's Strand width. Drawn in the viewport, published and cached in shots |
+| **Thickness ramp: Interpolation for all points** (icon, no words on screen) | Interpolation for all points |
+| **Thickness ramp: Reverse domain** (icon, no words on screen) | Reverse domain: the curve mirrored, end to end |
+| **Thickness ramp: Complement ramp** (icon, no words on screen) | Complement ramp: every value becomes 1 minus it |
+| **Thickness ramp: Presets** (icon, no words on screen) | Presets |
+| **Thickness ramp: Grayscale view** (icon, no words on screen) | Grayscale view: the values as a gradient |
+| **Thickness ramp: Remove point** (icon, no words on screen) | Remove point (Del) |
+| **Thickness ramp: Add point** (icon, no words on screen) | Add point: after the selected one |
+| **Thickness ramp: Hide controls** (icon, no words on screen) | Hide controls |
+| **Thickness ramp: Maximize ramp** (icon, no words on screen) | Maximize ramp |
+| **Thickness ramp: Point No.** (field) | The point the fields below show |
+| **Thickness ramp: Position** (field) | The point's place along the ramp |
+| **Thickness ramp: Value** (field) | The point's height |
+| **Interpolation** (menu) | How the curve goes from this point to the next |
 | **Taper to a point** (button) | Full from the root to the middle, then thinner to a point: Hair Generate's own taper (one undo step) |
 | **Thick middle** (button) | Half at the root, full from a tenth of the strand to past its middle, a tenth at the tip (measured on Helen's hand groom) (one undo step) |
 | **Even** (button) | The same thickness from root to tip (one undo step) |

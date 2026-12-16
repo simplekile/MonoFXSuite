@@ -33,7 +33,7 @@ ASSET = PROJ + "/01_assets/_characters/char_Helen"
 os.makedirs(ASSET + "/04_grooming/work")
 ga, node = lib.open_scene(SUITE, SCENE)
 from apps.houdini import grooming_shot_work as work  # noqa: E402
-from tools.fx.grooming import shot_files, strand_width  # noqa: E402
+from tools.fx.grooming import ramp_curve, shot_files, strand_width  # noqa: E402
 
 C = lib.Checks(OUT, meta={"suite": SUITE, "scene": SCENE, "library": node.type().definition().libraryFilePath()})
 hou.hipFile.save(ASSET + "/04_grooming/work/char_Helen_grooming_v001.hiplc")
@@ -68,8 +68,20 @@ def wanted(rows, number, ramp):
     full = NODE_MM if number < 0 else number
     if ramp is None:
         return np.concatenate([full * w / NODE_MM for _p, w in rows])
-    u, v = zip(*ramp["keys"])
-    return np.concatenate([full * np.interp(np.linspace(0, 1, len(w)), u, v) for _p, w in rows])
+    at = houdini_ramp(ramp["keys"])
+    return np.concatenate([full * np.array([at(u) for u in np.linspace(0, 1, len(w))]) for _p, w in rows])
+
+
+def houdini_ramp(keys):
+    """A real ramp parameter holding these points, read at a place."""
+    n = hou.node("/obj/accept_ramp") or hou.node("/obj").createNode("null", "accept_ramp")
+    if n.parm("rmp") is None:
+        n.addSpareParmTuple(hou.RampParmTemplate("rmp", "Ramp", hou.rampParmType.Float))
+    n.parm("rmp").set(len(keys))
+    for i, k in enumerate(keys, 1):
+        for field, v in (("pos", k[0]), ("value", k[1]), ("interp", list(ramp_curve.BASES).index(ramp_curve.basis_of(k)))):
+            n.parm(f"rmp{i}{field}").set(v)
+    return n.parm("rmp").evalAsRamp().lookup
 
 
 def view_strands(n) -> dict:
@@ -158,6 +170,14 @@ data.group(group).overrides["strand_thickness"] = 0.2
 own.overrides["strand_ramp"] = strand_width.preset("Even")
 alone.overrides.update(strand_thickness=0.1, strand_ramp=MIDDLE)
 free.overrides["strand_ramp"] = MIDDLE
+# a lock each with every interpolation, one with all of them, one with 60 points
+SHAPE = [(0.0, 0.3), (0.12, 0.9), (0.37, 0.55), (0.6, 1.0), (0.83, 0.4), (0.93, 0.7), (1.0, 0.1)]
+KINDS = list(ramp_curve.BASES)
+shapes = [[(u, v, b) for u, v in SHAPE] for b in KINDS] + [[(u, v, b) for (u, v), b in zip(SHAPE, KINDS)]]
+shapes.append([(i / 59, 0.5 + 0.4 * (i % 2), "bspline") for i in range(60)])
+based = [lk for lk in grown if lk.group != group and lk not in (alone, free)][:len(shapes)]
+for lk, keys in zip(based, shapes):
+    lk.overrides.update(strand_thickness=0.1, strand_ramp=ramp_curve.clean({"unit": "share", "keys": keys}))
 asked = {lk.id: (data.resolve(lk.id)["strand_thickness"], data.resolve_strand_ramp(lk.id)) for lk in grown}
 want = {i: wanted(base[i], *asked[i]) for i in asked}
 GROWN: list = []
@@ -178,6 +198,9 @@ took = round(time.perf_counter() - t, 2)
 ga.LockCache.put = _put
 errs = {i: off(widths(now[i]), want[i]) for i in asked}
 C.add("Groom output: every point of every lock at Thickness x its ramp", max(errs.values()) < 1e-4, max(errs.values()), took)
+C.add("every interpolation, mixed, 60 points: the strands are Houdini's ramp (1e-4 of the thickness)",
+      len(based) == 9 and max(errs[lk.id] for lk in based) < 1e-5, {k: f"{errs[lk.id] / 0.1:.1e}" for k, lk in
+                                                                  zip([*KINDS, "mixed", "60 points"], based)})
 HAND = np.array("0.05 .0854 .0942 .0975 .0989 .0995 .0998 .0999 .1 .1 .1 .1 .0999 .0999 .0997 .0995 .0992 .0989 .0984 .0978"
                 " .0971 .0963 .0953 .0941 .0927 .091 .089 .0865 .0835 .0797 .075 .0694 .0623 .0533 .0422 .0271 .01".split(), float)
 miss = max(float(np.abs(np.interp(np.linspace(0, 1, 37), np.linspace(0, 1, len(w)), w) - HAND).max()) for _p, w in now[alone.id])

@@ -3669,10 +3669,11 @@ if (len(R) < 4 && w > 0) {
     int vt = pointvertex(0, @ptnum), n = len(R) / 2;
     float u = float(vertexprimindex(0, vt)) / max(primvertexcount(0, vertexprim(0, vt)) - 1, 1);
     float v = u <= R[0] ? R[1] : R[2 * n - 1];
-    if (u > R[0]) for (int k = 1; k < n; k++) if (u <= R[2 * k]) {
-        float u0 = R[2 * k - 2], v0 = R[2 * k - 1], du = R[2 * k] - u0;
-        v = du > 0 ? lerp(v0, R[2 * k + 1], (u - u0) / du) : R[2 * k + 1];
-        break;
+    if (u > R[0] && u <= R[2 * n - 2]) {
+        int lo = 0, hi = n - 1;    // the first pair at or past u (a curve is some hundred pairs)
+        while (hi - lo > 1) { int m = (lo + hi) / 2; if (u <= R[2 * m]) hi = m; else lo = m; }
+        float u0 = R[2 * lo], v0 = R[2 * lo + 1], du = R[2 * hi] - u0;
+        v = du > 0 ? lerp(v0, R[2 * hi + 1], (u - u0) / du) : R[2 * hi + 1];
     }
     f@width = full * v;
 }

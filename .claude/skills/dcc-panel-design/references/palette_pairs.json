@@ -226,6 +226,8 @@
     {"label": "grooming empty stack: shelf button words on BUTTON under the mouse", "fg": "#ededf0", "bg": "#2e2e36", "kind": "text"},
     {"label": "grooming empty stack: shelf button icon TEXT_LABEL on BUTTON", "fg": "#a3a3ae", "bg": "#25252c", "kind": "ui"},
     {"label": "grooming empty stack: drop tag words on BG_RAISED", "fg": "#ededf0", "bg": "#1f1f25", "kind": "text"},
-    {"label": "grooming empty stack: quiet note under an empty row TEXT_LABEL on STACK_BG", "fg": "#a3a3ae", "bg": "#1c1c21", "kind": "text"}
+    {"label": "grooming empty stack: quiet note under an empty row TEXT_LABEL on STACK_BG", "fg": "#a3a3ae", "bg": "#1c1c21", "kind": "text"},
+    {"label": "grooming ramp: the point in hand on the curve's ground", "fg": "#ffab19", "bg": "#1f1f25", "kind": "ui"},
+    {"label": "grooming ramp: a Bezier handle and its line on the curve's ground", "fg": "#a78bfa", "bg": "#1f1f25", "kind": "ui"}
   ]
 }

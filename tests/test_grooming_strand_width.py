@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from test_grooming_controller import _setting, env  # noqa: F401,E402
 
 from apps.houdini import grooming_adapter as ga  # noqa: E402
-from tools.fx.grooming import config, effects, model  # noqa: E402
+from tools.fx.grooming import config, model, ramp_curve  # noqa: E402
 from tools.fx.grooming import strand_width as sw  # noqa: E402
 from tools.fx.grooming.controller import NODE_STRAND_NAME, SETTING_SECTIONS, setting_text  # noqa: E402
 from tools.fx.grooming.strand import TAPER_SOURCE  # noqa: E402
@@ -42,7 +42,7 @@ def test_the_number_and_the_ramp_are_inherited_apart():
     out = ga.lock_display_attribs(d, [1, 2])
     assert out["strand_thickness"] == [0.3, 0.2]
     assert out["strand_ramp"] == [[0.0, 1.0, 1.0, 1.0], sw.to_flat(sw.preset("Thick middle"))]
-    assert out["strand_ramp_n"] == [2, len(sw.THICK_MIDDLE)]
+    assert out["strand_ramp_n"] == [2, len(sw.to_flat(sw.preset("Thick middle"))) // 2]
     assert d.source_of(1, "strand_ramp") == "group" and d.source_of(2, "strand_ramp") == "lock"
     assert all(isinstance(v, float) for v in d.resolve(2).values())      # `resolve` gives numbers only
 
@@ -72,12 +72,13 @@ HAIRGEN_33 = [1.0] * 10 + [0.99996, 0.99954, 0.99838, 0.99635, 0.99326, 0.98896,
 
 
 def _at(ramp, u):
-    return effects.ramp_at(ramp, u)
+    return ramp_curve.python_curve(ramp["keys"])(u)
 
 
 def test_thick_middle_is_the_hand_grooms_strand():
     r = sw.preset("Thick middle")
-    assert max(abs(0.1 * _at(r, i / 36) - w) for i, w in enumerate(HAND)) < 0.003
+    assert max(abs(0.1 * _at(r, i / 36) - w) for i, w in enumerate(HAND)) < 0.0005
+    assert len(r["keys"]) == 5 and {ramp_curve.basis_of(k) for k in r["keys"]} == {"bspline"}
 
 
 def test_taper_to_a_point_is_hairgens():
@@ -206,6 +207,17 @@ def test_reset_settings_takes_the_ramp_too(env):  # noqa: F811
     c.select_locks([1])
     c.set_strand_preset("Even")
     assert c.reset_settings() and "strand_ramp" not in adapter.read_data(None).lock(1).overrides
+
+
+def test_a_points_interpolation_is_stored_and_read_back(env):  # noqa: F811
+    adapter, _view, c = env
+    c.select_locks([1])
+    keys = [[i / 59, 0.5 + 0.4 * (i % 2), "bspline"] for i in range(59)] + [[1.0, 0.1]]
+    assert c.set_strand_ramp({"unit": "share", "keys": keys})
+    d = model.GroomData.from_json(adapter.read_data(None).to_json())
+    assert d.resolve_strand_ramp(1)["keys"] == keys
+    keys[3] = [*keys[3][:2], "hermite"]         # the same points, another interpolation: a change
+    assert c.set_strand_ramp({"unit": "share", "keys": keys})
 
 
 def test_a_ramp_that_is_none_is_refused(env):  # noqa: F811
