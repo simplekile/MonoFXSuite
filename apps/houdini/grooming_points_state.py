@@ -528,6 +528,7 @@ class PointsTool(object):
         self.passive = False
         self.d_carry_hair = None    # t232: the dragged locks' own hair (a SimpleDrawable, made at a drag's first tick)
         self.carry_hides: set = set()       # the locks the node leaves out for it
+        self.as_hair: set = set()           # the shown picked locks whose own hair is on screen (`load`)
         self.releasing = None       # the gesture being written
         self.prompt = None          # t172: the prompt this state put on the status line (None: none)
         self.bar_put: dict = {}     # t172c: toolbar parm -> the text last written with _setCurrentStateParm
@@ -767,6 +768,8 @@ class PointsTool(object):
             _defer(self.refresh)
         elif name == config.EDIT_XRAY_PARM:
             _defer(self.redraw)                 # the panel's X-ray of the edited locks
+        elif name in (_ga().PARM_DISPLAY, "shot_deform"):
+            _defer(self._display_changed)
 
     def refresh(self, view: bool = True) -> None:
         """What the node holds now (an undo or redo of an edit or a pick, the panel), never during a gesture. A press
@@ -831,6 +834,7 @@ class PointsTool(object):
             self.smesh = None                   # picks by the guide then, as before B7'
             _note(traceback.format_exc())
         self.hl_cache = {}
+        self.as_hair = self._shown_as_hair()
         STATS["shapes"] = {"triangles": len(self.smesh) if self.smesh is not None else None}
         why = ""
         rec = pk.STATE
@@ -1206,8 +1210,10 @@ class PointsTool(object):
         # B7': the hovered lock and the picked locks, their drawn shapes faintly (white / yellow)
         hover_lock = self.hover[1] if self.hover and self.hover[0] in ("lock", "other") else None
         # a lock whose hair a drag carries: its highlight and X-ray wire are the old shape's, left out meanwhile
+        # (nor, in Edit, on a lock shown as hair: the tint went at the press and came back at the release, the lock
+        # turning from yellow to its colour and back; its handles and spine say which lock is edited)
         picked_locks = [i for i in self.picks.locks if i in self.shown and i != hover_lock and
-                        i not in self.carry_hides]
+                        i not in self.carry_hides and not (editing and i in self.as_hair)]
         g_hover = self._shapes([hover_lock] if hover_lock is not None else [])
         g_pick = self._shapes(picked_locks)
         self.d_hl_hover.setGeometry(g_hover)
@@ -1486,6 +1492,21 @@ class PointsTool(object):
             lk = data.lock(i) if data is not None else None
             out[i] = {"name": self.names.get(i, str(i)), "edited": bool(lk.edited) if lk is not None else False}
         return out
+
+    def _display_changed(self) -> None:
+        if self.node is None or self.cur is not None or self.hdrag is not None:
+            return
+        self.as_hair = self._shown_as_hair()
+        self.redraw()
+
+    def _shown_as_hair(self) -> set:
+        """The picked locks whose own hair is on screen, what a drag carries (`grooming_carry.DragPreview`)."""
+        from tools.fx.grooming import carry
+        ga = _ga()
+        ids = [i for i in self.picks.locks if i in self.shown]
+        if not ids or all(ga.deform_state(self.node)):
+            return set()
+        return {int(i) for i, m in ga.display_modes(self.node, ids).items() if carry.shows_strands(m)}
 
     def show(self) -> None:
         self.show_queued = False
@@ -2740,9 +2761,10 @@ class PointsTool(object):
         try:
             spines = {j: self._preview_spine(self.locks[j], w) for j, w in self.preview.items()
                       if j in dp.locks and j in self.locks}
-            lines, faces = dp.geometry(spines)
-            self.d_carry_lines.setGeometry(lines)
-            self.d_carry_faces.setGeometry(faces)
+            if dp.hair is None or set(dp.locks) - dp.hair.locks:     # else the spine line is drawn already
+                lines, faces = dp.geometry(spines)
+                self.d_carry_lines.setGeometry(lines)
+                self.d_carry_faces.setGeometry(faces)
             if dp.hair is not None:
                 still = {j for j, w in self.preview.items() if j in self.locks and
                          not _np().any(w[0] != self.locks[j]["world"][0])}
@@ -2756,8 +2778,7 @@ class PointsTool(object):
 
     def _carry_hair(self, dp, **move) -> None:
         """The carried hair of this tick, drawn by a SimpleDrawable (it keeps the strands' widths, colours and
-        materials); on the first tick the node leaves those locks' hair out, after ours is there. With X on and Shade
-        off it stays, under ours: leaving it out stalls the press there (`adapter.carry_can_hide`)."""
+        materials); on the first tick the node leaves those locks' hair out, after ours is there."""
         g = dp.hair.geometry(**move)
         d = self.d_carry_hair
         first = d is None
@@ -2771,11 +2792,10 @@ class PointsTool(object):
             d.setGeometry(g)
         d.show(True)
         if first:
-            if _ga().carry_can_hide(self.node):
-                self.carry_hides = set(dp.hair.locks)
-                _ga().set_carried(self.node, sorted(self.carry_hides))
+            self.carry_hides = set(dp.hair.locks)
+            _ga().set_carried(self.node, sorted(self.carry_hides))
             STATS["carry_hair"] = {"locks": sorted(dp.hair.locks), "strands": dp.hair.strands,
-                                   "hidden": bool(self.carry_hides), "points": len(dp.hair.P), "one_in": dp.hair.one_in}
+                                   "points": len(dp.hair.P), "one_in": dp.hair.one_in}
 
     def _picked_by(self, value: float) -> dict:
         """{lock: {handle: value}} of the picked handles, as a ring or grip drag writes them."""
@@ -3271,6 +3291,8 @@ class PointsTool(object):
             self.writing = False
         write_s = time.perf_counter() - t
         t = time.perf_counter()
+        if self.carry_hides:
+            _ga().set_carried(self.node, None)      # one cook brings the new hair back; ours stays until `_carry_clear`
         self._cook(res)
         cook_s = time.perf_counter() - t
         self.load()

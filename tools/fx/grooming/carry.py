@@ -303,7 +303,8 @@ def side_by_side(fn, items) -> list:
 
 
 ROOT_HOLD = 0.2             # share of a strand over which a held root lets go (`Affines.place(hold=)`)
-HAIR_POINTS = 250_000       # points of hair a drag moves each tick (one full Helen lock: 247,000); more: 1 in N strands
+HAIR_POINTS = 150_000       # points of hair a drag moves each tick; more: 1 in N strands. All of a full Helen lock
+# (247,000) took 15 ms a tick and 34 ms of draw in the viewport (the groom alone 16), over the 33 ms of a smooth drag
 
 
 def one_in(points: int, budget: int = HAIR_POINTS) -> int:

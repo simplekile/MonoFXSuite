@@ -374,8 +374,7 @@ def panel_preview(node, scale: dict | None) -> bool:
         if not _PANEL.get("hidden"):
             from apps.houdini import grooming_adapter as ga
             _PANEL["hidden"] = True
-            if ga.carry_can_hide(node):
-                ga.set_carried(node, sorted(dp.hair.locks))
+            ga.set_carried(node, sorted(dp.hair.locks))
     _redraw()
     return True
 

@@ -5,16 +5,20 @@ the viewer state's own drag functions are called.
     houdini.exe -foreground drag_hair_gui.py
 
 On its own HOUDINI_USER_PREF_DIR, on the secondary monitor; it closes its Houdini itself (DRAG_KEEP=1 leaves it open). The
-scene is never saved. Writes drag_hair.json, ending with "done": true, and pictures of the viewport widget only (never the screen). Per case:
+scene is never saved. Writes drag_hair.json, ending with "done": true, and pictures of the viewport widget only (never
+the screen). Each step runs from Houdini's idle loop: a Qt timer also fires in the middle of a cook, where reading the
+node fails it ("Error while cooking"; the first run stopped there). "error" comes with the node's errors. Per case:
   press_to_picture    from the press to the first moved picture read back: bind, tick, the old hair out, draw
-  tick_ms, draw_ms    a tick, and the viewport's draw of it with the picture read back (so the GPU has finished)
+  tick_ms             a tick (the state's redraw in it)
+  draw_ms, read_ms    the viewport's draw without reading the picture back (a run of draws, one readback at its end taken
+                      off), and what one readback costs: an artist's drag pays tick_ms + draw_ms
   rest_vs_carried     how far the picture changes when the drag's drawing takes over in place (mean grey levels over
-                      the pixels either covers): 0 = no flash at the press. `line`: the same with a line drawable
+                      the pixels either covers): 0 = no flash at the press
   release_vs_real     the same between the last picture of the drag and the first after the release
-  release_ms, release_to_picture_ms   the write with its cook, then with the picture
+  release_ms, release_plain_ms   the write with its cook; the same write without a carried lock (what main does)
   esc_vs_rest         after Esc: 0 = all back
-Cases: one full lock, a small one, 5 and 20 locks, Shade off and on; "_X" with X on (every lock as strands), where Shade
-off leaves the old hair under the carried one; "_X_hidden" hides it there, to see which is better."""
+Cases: one full lock, a small one, 5 and 20 locks, Shade off and on; "_X" with X on (every lock as strands); and
+"back_01_<points>" with other hair budgets (`carry.HAIR_POINTS`), to set it by what the viewport draws."""
 from __future__ import annotations
 
 import json
@@ -28,6 +32,7 @@ SUITE, SCENE, OUT = (os.environ[k].replace("\\", "/") for k in ("DRAG_SUITE", "D
 os.makedirs(OUT, exist_ok=True)
 sys.path[:0] = [SUITE, SUITE + "/tests/houdini/grooming"]
 
+import hdefereval  # noqa: E402
 import hou  # noqa: E402
 import numpy as np  # noqa: E402
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
@@ -77,6 +82,29 @@ def far(a, b, empty):
     return round(float(np.abs(a - b)[on].mean()), 2) if on.any() else None
 
 
+def draws(step, n=12):
+    """(ms a draw, ms a readback): `n` moved pictures drawn, the last read back (so the GPU has finished them all)."""
+    w, vp = gl(), viewer().curViewport()
+    vp.draw()
+    app.processEvents()
+    w.grabFramebuffer()
+    reads = []
+    for _ in range(3):
+        t = clock()
+        w.grabFramebuffer()
+        reads.append(1000 * (clock() - t))
+    read, spent = statistics.median(reads), 0.0
+    for k in range(n):
+        step(k)
+        t = clock()
+        vp.draw()
+        app.processEvents()
+        if k == n - 1:
+            w.grabFramebuffer()
+        spent += 1000 * (clock() - t)
+    return round((spent - read) / n, 1), round(read, 1)
+
+
 def case(ga, node, gps, label, ids, shade, x=False):
     """`x`: every lock drawn as strands."""
     node.parm("shade").set(int(shade))
@@ -90,8 +118,8 @@ def case(ga, node, gps, label, ids, shade, x=False):
     s = gps.running()
     ga.frame_locks(node, ids)
     yield 600
-    rest, rest_ms = frame(f"{label}_1_rest")
-    row = R["cases"][label] = {"rest_draw_ms": round(rest_ms, 1)}
+    rest, _ = frame(f"{label}_1_rest")
+    row = R["cases"][label] = {"rest_draw_ms": draws(lambda k: None)[0]}
     worlds0 = {i: np.asarray(s.locks[i]["world"], float) for i in ids if i in s.locks}
     unit = float(node.evalParm("unit_cm"))
 
@@ -125,28 +153,24 @@ def case(ga, node, gps, label, ids, shade, x=False):
             keep = sorted(s.carry_hides)
             s.d_carry_hair.show(False)
             empty, _ = frame()
-            line = hou.GeometryDrawable(viewer(), hou.drawableGeometryType.Line, "t232_line",
-                                        params={"line_width": 1.0, "use_cd": True})
-            line.setTransform(s.xf)
-            line.setGeometry(hair.geometry())
-            line.show(True)
-            lined, _ = frame(f"{label}_3_line_in_place")
-            line.show(False)
             s.d_carry_hair.show(True)
             row.update(locks=keep, strands=hair.strands, points=len(hair.P), one_in=hair.one_in,
-                       rest_vs_carried=far(rest, placed, empty), rest_vs_line=far(rest, lined, empty))
-        ticks, draws = [], []
+                       rest_vs_carried=far(rest, placed, empty))
+        ticks = []
         for k in range(1, 25):
             drag(3.0, k / 24.0)
             t = clock()
             s._carry_tick(c)
             s.redraw()
             ticks.append(1000 * (clock() - t))
-            last, ms = frame(f"{label}_4_dragged" if k == 24 else None)
-            draws.append(ms)
+            last, _ = frame(f"{label}_4_dragged" if k == 24 else None)
         if end == "esc":
-            row.update(tick_ms=round(statistics.median(ticks), 1), tick_max_ms=round(max(ticks), 1),
-                       draw_ms=round(statistics.median(draws), 1), draw_max_ms=round(max(draws), 1))
+            def step(k):
+                drag(3.0, 1.0 - k / 24.0)
+                s._carry_tick(c)
+                s.redraw()
+            row["draw_ms"], row["read_ms"] = draws(step)
+            row.update(tick_ms=round(statistics.median(ticks), 1), tick_max_ms=round(max(ticks), 1))
             gps.escape()
             back, _ = frame()
             row["esc_vs_rest"] = far(rest, back, empty)
@@ -171,12 +195,25 @@ def case(ga, node, gps, label, ids, shade, x=False):
         row["release_vs_real"] = far(last, real, empty)
         row["hidden_left"] = list(ga.carried_ids(node))
         hou.undos.performUndo()
-        yield 500
+        yield 800
+        # a write like it with nothing carried: what the release costs without this drag (another 0.2 cm: the undo
+        # cache still holds the first one's hair)
+        other = {i: w + np.linspace(0, 1, len(w))[:, None] ** 2 * [0, 0, 0.2 / unit] for i, w in worlds.items()}
+        s.cur, s.preview = {"kind": "move", "t0": clock(), "events": 1, "moved": True}, {}
+        t = clock()
+        s._write("move", lambda: s._set_points(other, "move"), s.cur)
+        s.cur = None
+        s.redraw()
+        row["release_plain_ms"] = round(1000 * (clock() - t), 1)
+        frame()
+        hou.undos.performUndo()
+        yield 800
     for what, value in (("tilt", 0.7), ("width", 1.6), ("thick", 1.6)):
         c = {"kind": "sdrag", "t0": clock(), "events": 1, "moved": True}
         s.cur = c
         s._carry_section_start(c, list(worlds0))
         s._carry_section(c, what, {i: {1: value, 2: value} for i in worlds0})
+        s.redraw()
         frame(f"{label}_6_{what}")
         row[what + "_carried"] = c.get("carry") is not None
         s.cur = None
@@ -203,6 +240,12 @@ def run():
     yield 2500
     data = ga.read_data(node)
     by = {lk.name: lk.id for lk in data.locks}
+    h = ga.lock_handles(node, [by["hair_back_02"]])     # the session's first edit splits the skin in full: not timed
+    ga.set_points(node, {i: (np.asarray(v["points"], float) + [[0, 0, 0.01 * k] for k in range(v["count"])]).tolist()
+                         for i, v in h.items()})
+    node.cook()
+    hou.undos.performUndo()
+    node.cook()
     first = [by[n] for n in ("hair_back_01", "hair_bang_02")]
     rest = [lk.id for lk in data.locks if lk.id not in first and lk.visible and not lk.excluded and not lk.drawn]
     for shade in (0, 1):
@@ -212,13 +255,23 @@ def run():
             yield from case(ga, node, gps, label + tail, ids, shade)
             if label != "bang_02":
                 yield from case(ga, node, gps, label + tail + "_X", ids, shade, x=True)
-                if not shade:
-                    can, ga.carry_can_hide = ga.carry_can_hide, lambda n: True
-                    try:
-                        yield from case(ga, node, gps, label + "_X_hidden", ids, shade, x=True)
-                    finally:
-                        ga.carry_can_hide = can
+    from apps.houdini import grooming_carry as gc
+    shown = gc.shown_hair
+    for points in (250_000, 80_000):
+        gc.shown_hair = lambda n, i, budget=points: shown(n, i, budget)
+        try:
+            yield from case(ga, node, gps, f"back_01_{points}", first[:1], 0)
+        finally:
+            gc.shown_hair = shown
+
+
+def wrong():
+    """The state's own errors and the node's, inner nodes too."""
+    import accept_lib as lib
+    from apps.houdini import grooming_adapter as ga
+    from apps.houdini import grooming_points_state as gps
     R["state_errors"] = gps.STATS["errors"][-10:]
+    R["node_errors"] = [e for n in ga.find_nodes() for e in lib.node_errors(n)]
 
 
 def drive(gen):
@@ -229,14 +282,18 @@ def drive(gen):
     except Exception:
         R["error"] = traceback.format_exc()
         return finish()
-    QtCore.QTimer.singleShot(int(ms or 0), lambda: drive(gen))
+    QtCore.QTimer.singleShot(int(ms or 0), lambda: hdefereval.executeDeferred(drive, gen))
 
 
 def finish():
+    try:
+        wrong()
+    except Exception:
+        R["wrong"] = traceback.format_exc()
     R["done"] = True
     save()
     if os.environ.get("DRAG_KEEP") != "1":
         os._exit(0)             # hou.exit from a Qt timer crashes (grooming notes); nothing was saved
 
 
-QtCore.QTimer.singleShot(4000, lambda: drive(run()))
+QtCore.QTimer.singleShot(4000, lambda: hdefereval.executeDeferred(drive, run()))

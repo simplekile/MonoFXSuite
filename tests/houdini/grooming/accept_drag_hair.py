@@ -207,17 +207,43 @@ for gesture in ("move", "tilt", "width", "thick"):
           not next(h for w, h in LOG[::-1] if w == "gone"), LOG[:4] + LOG[-2:], "show, [] ... gone, []")
     C.add(f"state, {gesture}: as it was after, no error", drawn() == before and len(gps.STATS["errors"]) == n_err,
           gps.STATS["errors"][n_err:], [])
-# X on, Shade off: the node's hair stays under ours (leaving it out merges the whole groom again)
+# X on, Shade off: the same; the other locks' strands are merged once (`_strands_apart`)
 ga.set_strands(node, ga.STRANDS_ALL)
 node.cook()
-before, cur = drawn(), {}
+
+
+def by_lock():
+    """{lock: its strands' points}, whatever the order of the locks."""
+    g = node.geometry()
+    out = {}
+    for p in g.iterPrims():
+        if p.type() != hou.primType.PackedGeometry:
+            break
+    lid = np.frombuffer(g.primIntAttribValuesAsString("lock_id"), np.int32)
+    vp, pt = gm._vertex_tables(g)
+    P = np.frombuffer(g.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3)
+    for i in np.unique(lid):
+        own = pt[lid[vp] == i]
+        out[int(i)] = P[own].tobytes()
+    return out
+
+
+before, cur = by_lock(), {}
 tool._carry_section_start(cur, ids)
 tool._carry_section(cur, "width", {i: {1: 1.5} for i in ids})
-C.add("X on, Shade off: the node's hair is left as it is", not ga.carried_ids(node) and tool.d_carry_hair is not None,
-      ga.carried_ids(node), [])
+t = time.perf_counter()
+node.cook()
+ms = 1000 * (time.perf_counter() - t)
+gone = by_lock()
+C.add("X on, Shade off: the dragged locks are left out, the others as they were", ga.carried_ids(node) == sorted(ids) and
+      all(len(gone[i]) < len(before[i]) for i in ids) and all(gone[i] == before[i] for i in before if i not in ids),
+      {"hide_ms": round(ms, 1)})
 tool._carry_clear(cur)
 node.cook()
-C.add("X on, Shade off: as it was after", drawn() == before and tool.d_carry_hair is None)
+C.add("X on, Shade off: as it was after", by_lock() == before and tool.d_carry_hair is None)
+ga.set_focus(node, [])
+node.cook()
+C.add("X on, Shade off: the same strands as merged in one go", by_lock() == before)
 hou.SimpleDrawable, hou.drawableDisplayMode = had
 
 # ---- the carried hair against the hair after the release ----

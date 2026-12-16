@@ -2512,12 +2512,6 @@ def coloured_hair(node, lock_ids: Sequence[int]) -> dict:
     return out
 
 
-def carry_can_hide(node) -> bool:
-    """Leaving a lock out of the display is cheap (5-20 ms). Not while every lock is drawn as strands with Shade off (X):
-    the whole groom is one geometry there, merged again at each change (0.35 s on Helen, and sent to the viewport)."""
-    return shade_on(node) or not strands_all(node)
-
-
 def carried_ids(node) -> list[int]:
     p = node.parm(PARM_CARRIED)
     return parse_isolate(p.eval()) if p is not None else []
@@ -4804,6 +4798,9 @@ def cook_hair_packed(sop) -> None:
     near = _near_locks(sop) if others == "Nearby" else None
     gmix = round(config.as_displayed_mix(alpha) if others == config.OTHERS_AS_DISPLAYED else config.GHOST_MIX, 4)
     unpacked = []
+    apart, rows = (focus | carried) if every and not shade else set(), []
+    if not apart:
+        cache.drop(sid, MERGED_LOCK, OTHERS_MODE)
     for lid, name, g, sp in _cached_hair(sop, with_prim=True):
         # The viewport does not tint embedded geometry with the packed prim's Cd (it drew Helen white):
         # the colour goes inside, on a copy of the lock's strands made once per colour and kept in the
@@ -4818,12 +4815,15 @@ def cook_hair_packed(sop) -> None:
             tinted.addAttrib(hou.attribType.Prim, "Cd", cd)
             coloured = tinted.freeze(read_only=True)
             cache.put_derived(sid, lid, mode, key, coloured)
-        prim = geo.createPacked("PackedGeometry")
         gkey = f"{key}|ghost|{alpha}|{gmix}"
         # only the copies of the hair shown now are kept: a copy is made in a few ms from the lock's cached
         # strands, so the copies of earlier states (as large as the hair itself, by the count) would only
         # halve what the undo cache holds
         cache.keep_only(sid, lid, mode, (key, gkey))
+        if apart:
+            rows.append((lid, name, key, coloured))
+            continue
+        prim = geo.createPacked("PackedGeometry")
         if lid in carried:
             prim.setEmbeddedGeometry(empty)      # a drag draws this lock's hair on its new spine
         elif (every or lid in strands) and not (shade and focus and lid not in focus):
@@ -4852,6 +4852,40 @@ def cook_hair_packed(sop) -> None:
         prim.setAttribValue(name_attr, name)
     for g in unpacked:  # the cached strands carry lock_id and name
         geo.merge(g)
+    if apart:
+        _strands_apart(geo, rows, apart, carried, cache, sid, empty)
+
+
+OTHERS_MODE = "others#"
+
+
+def _strands_apart(geo, rows, apart: set, carried: set, cache, sid: int, empty) -> None:
+    """X on, Shade off: every lock as strands, those in focus last. Merging the whole groom (6.5 M points on Helen) took
+    0.35 s at every change; the packed prims and the strands of the locks out of focus are merged once and kept frozen,
+    so a drag's hide costs a few ms and its release the focused locks' own copy. One state is kept (as large as the
+    groom, ~0.4 GB on Helen), only while X is on with a lock in focus, outside the undo cache's count."""
+    key = repr([(lid, name, None if lid in apart else key) for lid, name, key, _g in rows])
+    base = cache.get(sid, MERGED_LOCK, OTHERS_MODE, key)
+    if base is None:
+        cache.drop(sid, MERGED_LOCK, OTHERS_MODE)
+        work = hou.Geometry()
+        lid_attr = work.addAttrib(hou.attribType.Prim, config.ATTR_LOCK_ID, -1)
+        name_attr = work.addAttrib(hou.attribType.Prim, config.ATTR_NAME, "")
+        for lid, name, _key, _g in rows:
+            prim = work.createPacked("PackedGeometry")
+            prim.setEmbeddedGeometry(empty)
+            prim.setAttribValue(lid_attr, lid)
+            prim.setAttribValue(name_attr, name)
+        for lid, _name, _key, g in rows:
+            if lid not in apart:
+                work.merge(g)
+        base = work.freeze(read_only=True)
+        cache.put_derived(sid, MERGED_LOCK, OTHERS_MODE, key, base, 0)
+    geo.clear()
+    geo.merge(base)
+    for lid, _name, _key, g in rows:
+        if lid in apart and lid not in carried:
+            geo.merge(g)
 
 
 _OUTLINE_ATTR = "_monofx_grooming_outline_keep"

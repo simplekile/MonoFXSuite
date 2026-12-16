@@ -3049,14 +3049,23 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
       same. Order, so nothing flashes: ours drawn, then theirs out; at the release the write cooks with the parm still
       set, `show_again`, then ours goes (`self.releasing` keeps it through the write's own redraws; the panel ends the
       carry after `_edit`).
-    - Over `carry.HAIR_POINTS` 250,000 points: 1 in N of every dragged lock, only those bound; a strand standing for N
-      is drawn sqrt(N) wider, 2 x at most (`width_gain`). Helen at 20-30 % CPU, the viewport's draw not in it:
-      hair_back_01 (6,870 strands, all drawn) press 81 ms (bind 61, tick 8, hide 12), then 7-9 ms a tick; 5 locks (1 in 5)
-      66 and 7-9 ms; 20 locks (1 in 16) 99 and 11-13 ms. At 75 % CPU all of it is ~2.5 x slower. The bind runs on
-      threads (`side_by_side`), and with Shade off takes each lock's strands from the cache (`coloured_hair`).
-    - X on with Shade off: the old hair stays under the carried one (`carry_can_hide`). The whole groom is one geometry
-      there; leaving a lock out merges it again (0.10-0.32 s at the press, 0.35 s at the release; the merge verb is no
-      faster than the loop). Hiding later in the drag would only move the stall.
+    - Over `carry.HAIR_POINTS` 150,000 points: 1 in N of every dragged lock, only those bound; a strand standing for N
+      is drawn sqrt(N) wider, 2 x at most (`width_gain`). It was 250,000: in the GUI (1856 x 1703, t234) all 247,000
+      points of hair_back_01 took 15 ms a tick and 34 ms of draw (picture read back; the groom alone 16). Now 1 in 2.
+      Helen headless, idle: press (bind + tick + hide) ~52 ms for one lock, 56 for 5 (1 in 7), 82 for 20 (1 in 27), then
+      5-9 ms a tick; the viewport's draw at this budget is not measured yet. The bind runs on threads (`side_by_side`)
+      and with Shade off takes each lock's strands from the cache (`coloured_hair`).
+    - X on with Shade off hides the old hair too (left under the carried one it covered it, t234). The whole groom is one
+      geometry there (a merge of 0.35 s), so `_strands_apart` keeps the packed prims and the locks out of focus merged
+      and frozen: hide 17-55 ms. One state, ~0.4 GB on Helen, only while X is on with a lock in focus.
+    - One look through press, drag and release: in Edit a lock shown as hair has no yellow tint (`as_hair`; its
+      handles and spine mark it). The tint covered the hair and the spine line at rest and was gone in the drag, so the
+      lock turned from pale yellow to blue and back. Select, Mesh and Guides keep it. The "X-ray of the edited locks"
+      wire (its own setting) is still left out during the drag.
+    - Release: the parm is cleared between the write and its cook, so one cook brings the new hair; the time is main's
+      (hair_back_01 1.35-1.9 s headless both, the lock's hair regrown).
+    - A test's Qt timer fires in the middle of a cook: `shown_hair` then gives None and `node.cook()` raises "Error while
+      cooking" (t234's first run). Step a GUI script from `hdefereval.executeDeferred`.
     - Tilt, width and depth read between the handles as the network does (`section_move`); a measured lock's tip opens by
       tip_profile's rule (`Affines.tip_open`).
     - Against the release: a tip moved 3 cm lies within 0.02 cm; a section's size within 0.1 cm; bending or moving the
