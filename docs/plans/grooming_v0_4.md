@@ -3276,5 +3276,7 @@ user's look in the GUI.
   strands, the lock's outline) and the hair stays until the release; "Live hair while dragging" sits in the right-click menu
   under Handles and falloff ("bất tiện"). Picked as a trial: "thử A đi. vậy thì ko cần preview Khối bao của lọn": the lock's own
   cached strands are carried along in their colour, no toggle, no cook; the outline goes where hair is shown (Mesh and Guide
-  display keep it). If it does not run smoothly: B, Live hair as a button beside Shade. Trạng thái: ○ 157 measures first
-  (claude/groom-drag-hair), after the shelf.
+  display keep it). If it does not run smoothly: B, Live hair as a button beside Shade. Trạng thái: ◐ 157 builds it
+  (claude/groom-drag-hair). Measured headless (157's numbers): hair_back_01, 6,870 strands, 10 ms a tick; 5 locks 40 ms and 20
+  locks 155 ms, so they are thinned to 1 in 3 / 1 in 10; hiding the old hair 4-7 ms. Carried against released hair: under 0.1 cm
+  mean at the tip of hair_back_01, the root handle 0.5-1.2 cm off. The viewport's draw waits for a GUI test.
