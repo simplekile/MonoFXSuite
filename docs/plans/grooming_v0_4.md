@@ -3330,5 +3330,5 @@ user's look in the GUI.
   415 -> 28 ms); the same picture by 157's check. ✅ GUI, #180 + #181 (the user's "Ok", t_157_pick_draw/run3, medians, press to the last
   picture): lock to lock 240 ms (87 written by script, 112 with the panel hidden), none -> lock 605 (334 hidden), clearing 834 (804). So lock to lock
   is the panel's own click, ~130-150 ms; the other locks in a display that stands still would save only ~45 ms of it: not worth building now. Clearing
-  is the cook (422-527 ms: the whole head merged again), which +390 MB would keep. Trạng thái: ○ #181 waits for the user's word to merge; ○ the
+  is the cook (422-527 ms: the whole head merged again), which +390 MB would keep. Trạng thái: ✅ "Merge #181": in main as 8f01121d; ○ the
   panel's click, and +390 MB for clearing (the user's call).
