@@ -3332,7 +3332,7 @@ user's look in the GUI.
   415 -> 28 ms); the same picture by 157's check. ✅ GUI, #180 + #181 (the user's "Ok", t_157_pick_draw/run3, medians, press to the last
   picture): lock to lock 240 ms (87 written by script, 112 with the panel hidden), none -> lock 605 (334 hidden), clearing 834 (804). So lock to lock
   is the panel's own click, ~130-150 ms; the other locks in a display that stands still would save only ~45 ms of it: not worth building now. Clearing
-  is the cook (422-527 ms: the whole head merged again), which +390 MB would keep. Trạng thái: ✅ "Merge #181": in main as 8f01121d; ◐ 157 the
-  panel's click in a PR of its own (157_click_profile.md: the Properties page rebuilt ~45 ms on 36 of 61 picks, the groom data read four times 16 ms,
+  is the cook (422-527 ms: the whole head merged again), which +390 MB would keep. Trạng thái: ✅ "Merge #181": in main as 8f01121d; ◐ #182 (83867baa,
+  draft; headless A -> B 78 -> 18 ms, the kept page the same as a rebuilt one by 157's test; a GUI run waits for the user's yes), the panel's click (157_click_profile.md: the Properties page rebuilt ~45 ms on 36 of 61 picks, the groom data read four times 16 ms,
   'Outside root area' 10 ms; its estimate for lock to lock in the GUI after: 115-135 ms); none -> lock is 410-440 ms, not 605 (the script counted a later
   event); ○ +390 MB for clearing (the user's call).
