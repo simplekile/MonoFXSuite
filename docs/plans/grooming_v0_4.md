@@ -3308,7 +3308,9 @@ user's look in the GUI.
   `set_strand_ramp` / `reset_strand_ramp` are never wired in controller.py's `ui.on` list (the tests call the controller directly).
   Sent to 157. Node side headless: five ramps x 4, widths as drawn (Thick middle 0.05 / 0.098 / 0.01 mm), 173,233 strands, none moved,
   no errors. The test Houdini then crashed: the lead's script read prims from a timer during a cook, not the tool. Left: the
-  GUI run again on the fixed build (undo, reset, inheritance, pictures), on a new yes.
+  GUI run again on the fixed build (undo, reset, inheritance, pictures), on a new yes. 157 fixed the
+  wiring in a1622f5e with a test that scans every event the panel fires (157's report: pytest 3477). The scan confirms four dead Shell
+  controls, on main too: Add sheet, Mirror X, Make symmetric, Part (○ not fixed, the user's call).
 - 2026-12-16, a pick stalls. The user: "khi chọn 1 lọn load bị hơi khựng, là do load UI à". Read in their window: `hair_packed` 515 ms at its last cook (the
   see-through look remakes the whole head's display), mouse handlers ~40 ms, the panel's part not measured. The user: "Sửa sau ramp": measure,
   then only the locks entering and leaving the focus. ✅ 159 measured ("cho 1 ss đo luôn"; headless, 52ae928d, note
