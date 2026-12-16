@@ -3316,7 +3316,9 @@ user's look in the GUI.
   for the user. ✅ "Merge #179": in main as 2126fdf3.
   Trạng thái: ◐ #180 (402ff1d5, draft, on main: the effects' ramps and Clump's Profile; stored ramps the same strands, 157's report):
   ✅ seen in Houdini (t238, 8103, left open): Frizz's ramp and Clump's Profile right, Off / Default back to the exact start, no
-  errors. Clump's "Ramp along the strand" moves nothing, on main too. Trạng thái: ◐ 157 finds why and fixes it in #180.
+  errors. Clump's "Ramp along the strand" moves nothing, on main too. ✅ Fixed in #180 (ba4b989c): Clump's nodes never read the ramp; each point now goes back towards its
+  place before Clump by 1 - the ramp. The lead's check headless: ramp 0 = opacity 0, ramp 1 = no ramp, half = half way, no errors.
+  Trạng thái: ○ #180 waits for the user's word to merge.
 - 2026-12-16, a pick stalls. The user: "khi chọn 1 lọn load bị hơi khựng, là do load UI à". Read in their window: `hair_packed` 515 ms at its last cook (the
   see-through look remakes the whole head's display), mouse handlers ~40 ms, the panel's part not measured. The user: "Sửa sau ramp": measure,
   then only the locks entering and leaving the focus. ✅ 159 measured ("cho 1 ss đo luôn"; headless, 52ae928d, note
@@ -3330,5 +3332,7 @@ user's look in the GUI.
   415 -> 28 ms); the same picture by 157's check. ✅ GUI, #180 + #181 (the user's "Ok", t_157_pick_draw/run3, medians, press to the last
   picture): lock to lock 240 ms (87 written by script, 112 with the panel hidden), none -> lock 605 (334 hidden), clearing 834 (804). So lock to lock
   is the panel's own click, ~130-150 ms; the other locks in a display that stands still would save only ~45 ms of it: not worth building now. Clearing
-  is the cook (422-527 ms: the whole head merged again), which +390 MB would keep. Trạng thái: ✅ "Merge #181": in main as 8f01121d; ○ the
-  panel's click, and +390 MB for clearing (the user's call).
+  is the cook (422-527 ms: the whole head merged again), which +390 MB would keep. Trạng thái: ✅ "Merge #181": in main as 8f01121d; ◐ 157 the
+  panel's click in a PR of its own (157_click_profile.md: the Properties page rebuilt ~45 ms on 36 of 61 picks, the groom data read four times 16 ms,
+  'Outside root area' 10 ms; its estimate for lock to lock in the GUI after: 115-135 ms); none -> lock is 410-440 ms, not 605 (the script counted a later
+  event); ○ +390 MB for clearing (the user's call).
