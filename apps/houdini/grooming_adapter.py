@@ -1000,6 +1000,14 @@ def view_data(node) -> model.GroomData:
     return grooming_store.view(node, legacy=grooming_fx.legacy_of(node))
 
 
+def outside_stamp(node) -> tuple:
+    """t157: what `outside_oval` reads, named without reading it: the groom last read (`grooming_store.stamp`), the
+    split and the fine scalp (`_region_area_key`), the spines' cook."""
+    _cooked(node, NODE_SPINES)
+    spines = _inner(node, NODE_SPINES)
+    return grooming_store.stamp(node), _region_area_key(node), spines.sessionId(), spines.cookCount()
+
+
 _LIVE = {"depth": 0}
 
 
@@ -4353,15 +4361,16 @@ def _cached_hair(sop, with_prim: bool = False):
         sop.addWarning(f"{missing} locks have no hair in the cache: change Display and back to cook them")
 
 
-def outside_oval(node, lock_ids: Sequence[int]) -> dict[int, float]:
+def outside_oval(node, lock_ids: Sequence[int], data: model.GroomData | None = None) -> dict[int, float]:
     """t152 (the user's pick C): per lock, the share of its skin in the frozen split that lies outside its root oval
     (`logic.share_outside_oval`, its root moved onto the skin as the split does). Locks owning no skin, or with no
-    split yet, are left out. Reads only: the spines and the fine scalp as cooked, the frozen split."""
+    split yet, are left out. Reads only: the spines and the fine scalp as cooked, the frozen split. `data`: the groom
+    when the caller has just read it."""
     import numpy as np
     frozen = node.parm(PARM_REGIONS).evalAsGeometry()
     if frozen is None or not len(frozen.iterPoints()):
         return {}
-    data = read_data(node)
+    data = data or view_data(node)
     want = {int(i) for i in lock_ids if data.lock(int(i)) is not None}
     if not want:
         return {}
@@ -7597,16 +7606,17 @@ def radial_off() -> bool:
 
 
 
-def rig_bone_info(node, lock_id: int) -> str:
-    """v0.4 W3: Guide Properties' "Bones" meta ("6, frozen at v003"; "" before the lock's first rig publish)."""
+def rig_bone_info(node, lock_id: int, data: model.GroomData | None = None) -> str:
+    """v0.4 W3: Guide Properties' "Bones" meta ("6, frozen at v003"; "" before the lock's first rig publish). `data`:
+    the groom when the caller has just read it."""
     from apps.houdini import grooming_rig
-    return grooming_rig.bone_info(read_data(node), lock_id)
+    return grooming_rig.bone_info(data or view_data(node), lock_id)
 
 
 __all__ = [
     "radial_on", "radial_off",
     "undo_cache_usage",
-    "find_nodes", "selected_groom_nodes", "select_node", "show_in_network", "create_node", "read_data", "write_data", "write_data_live", "lock_infos", "detect", "split_regions",
+    "find_nodes", "selected_groom_nodes", "select_node", "show_in_network", "create_node", "read_data", "outside_stamp", "write_data", "write_data_live", "lock_infos", "detect", "split_regions",
     "set_display", "display_state", "selected_lock_ids", "select_locks", "publish_context", "publish",
     "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "outside_oval", "inject_measured", "measure_again", "measure_locks", "measure_offer", "measure_records", "measured_by", "measure_summary", "section_edits", "unmeasured_ids", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "set_carried", "carried_ids", "xray_opacity", "set_xray_opacity", "others_mode", "set_others_mode", "edit_xray", "set_edit_xray", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlays_lost", "viewer_states", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
     "set_excluded",

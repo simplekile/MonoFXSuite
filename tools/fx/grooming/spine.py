@@ -556,14 +556,14 @@ class SpineMixin:
                    f" ({'press I to isolate it' if out != 'hidden' else 'turn its eye on to edit it'})")
         return drawn, why
 
-    def tool_cells(self) -> list[dict]:
+    def tool_cells(self, data: model.GroomData | None = None) -> list[dict]:
         """The Tool bar: one cell a tool, the one in hand on. Paint dimmed with the reason unless one paint layer is
         selected; a click on it still says why (review 7)."""
         now = self.tool_now()
         problem = ""
         if self.node is not None and now != TOOL_PAINT:
             try:
-                problem = self.paint_needs()
+                problem = self.paint_needs(data=data)
             except Exception:
                 problem = ""
         cells = []
@@ -626,7 +626,7 @@ class SpineMixin:
             strip = self.tool_strip(data)
         except Exception:
             strip = {"tool": self.tool_now()}
-        show(self.tool_cells(), strip)
+        show(self.tool_cells(data), strip)
 
     def scalp_info(self, data: model.GroomData) -> dict:
         """`adapter.animated_scalp(node)` while drawn locks exist (U2), kept per data shown and frame (a scalp that

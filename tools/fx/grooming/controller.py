@@ -819,19 +819,26 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
 
     def _outside_oval_row(self, data: model.GroomData, lock_id: int) -> list[tuple[str, str]]:
         """t152 (the user's pick C): the share of the lock's skin outside its root oval, about its roots outside it
-        (`adapter.outside_oval`), kept per lock and data text: it reads the frozen split, which only a write moves."""
+        (`adapter.outside_oval`), kept per lock while the groom and its split stay as read (t157: `adapter.outside_stamp`, the
+        data text without it): it reads the frozen split, which only a write moves."""
         read = getattr(self.adapter, "outside_oval", None)
         if read is None or self.node is None:
             return []
-        key = (lock_id, data.to_json())
-        memo = self.__dict__.setdefault("_outside_memo", {})
-        if key not in memo:
+        stamp = getattr(self.adapter, "outside_stamp", None)
+        try:
+            key = stamp(self.node) if stamp is not None else data.to_json()
+        except Exception:
+            return []
+        kept, memo = self.__dict__.get("_outside_memo", (None, {}))
+        if kept != key:
+            memo = {}
+            self._outside_memo = (key, memo)
+        if lock_id not in memo:
             try:
-                memo.clear()
-                memo[key] = read(self.node, [lock_id]).get(lock_id)
+                memo[lock_id] = read(self.node, [lock_id], data).get(lock_id)
             except Exception:
-                memo[key] = None
-        share = memo[key]
+                memo[lock_id] = None
+        share = memo[lock_id]
         return [] if share is None else [("Outside root area", f"{share * 100:.0f} % of its skin")]
 
     def _with_geometry(self, measured: list[tuple[str, str]], lock_ids) -> tuple[list[tuple[str, str]], str]:

@@ -268,7 +268,7 @@ def scene():
         def rig_review(self, node):
             return dict(B.CHANGED)
 
-        def rig_bone_info(self, node, lock_id) -> str:
+        def rig_bone_info(self, node, lock_id, data=None) -> str:
             return ""
 
     adapter = Scene()

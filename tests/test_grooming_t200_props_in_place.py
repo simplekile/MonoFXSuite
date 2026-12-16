@@ -49,7 +49,8 @@ def _shown(ui) -> list:
         at = w.mapTo(root, QPoint(0, 0))
         return (type(w).__name__, w.isVisibleTo(root), w.isEnabled(), said, w.toolTip(), w.styleSheet(),
                 sorted((n, str(w.property(n))) for n in names), str(w.font().weight()), str(w.focusPolicy()),
-                (at.x(), at.y(), w.width(), w.height()), layout(w.layout()) if w.layout() is not None else None)
+                (at.x(), at.y(), w.width(), w.height()) if w.isVisibleTo(root) else None,   # a hidden tab: not laid out
+                layout(w.layout()) if w.layout() is not None else None)
 
     def layout(lay) -> list:
         items = [(lay.getItemPosition(i)[:2] if isinstance(lay, QGridLayout) else (i,), lay.itemAt(i))
@@ -206,8 +207,8 @@ def test_a_flag_makes_the_checkboxes_line_again_in_its_place(app, prefs) -> None
         ui.close()
 
 
-def test_the_selection_hidden_adds_a_fact_and_builds_again(app, prefs) -> None:
-    """Its eye off adds "Viewport: hidden" to the facts: other parts, built again as before."""
+def test_the_selection_hidden_adds_a_fact_in_place(app, prefs) -> None:
+    """Its eye off adds "Viewport: hidden" to the facts: they alone are made again (t157; Properties were)."""
     adapter, ui, c = _panel(app)
     try:
         c.select_locks([1])
@@ -215,9 +216,11 @@ def test_the_selection_hidden_adds_a_fact_and_builds_again(app, prefs) -> None:
         row = ui._setting_rows["width_mult"]
         assert c.set_visible("locks", [1], False)
         _settle(app)
-        assert not ui._in_place and "details" in ui._in_place_miss
-        assert ui._setting_rows["width_mult"] is not row
+        assert ui._in_place, ui._in_place_miss
+        assert ui._setting_rows["width_mult"] is row
+        assert "Viewport" in [d[0] for d in ui._props["details"]]
         assert _box(ui._props_parts["state"], "Hide ").isChecked()
+        _same_as_rebuilt(app, ui)
     finally:
         ui.close()
 
@@ -263,7 +266,7 @@ def test_another_lock_with_the_same_rows_is_shown_in_place_as_a_rebuild_shows_it
         _same_as_rebuilt(app, ui)
         c.select(ctl.SEL_GROUP, ("fringe",))                          # a group: other parts, built again
         _settle(app)
-        assert not ui._in_place and "details" in ui._in_place_miss
+        assert not ui._in_place and "kind" in ui._in_place_miss
     finally:
         ui.close()
 

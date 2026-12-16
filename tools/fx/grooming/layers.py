@@ -521,14 +521,16 @@ class LayersMixin:
         # the line said "Painting ..." (t71 note 3)
         self.view.set_message("Paint ended in the viewport (Esc, another tool or another node)")
 
-    def paint_needs(self, layer_id: int | None = None) -> str:
+    def paint_needs(self, layer_id: int | None = None, data: model.GroomData | None = None) -> str:
         """Why the brush cannot paint on what is selected ("" when it can): one paint
         layer must be the selection. Said by Paint and the radial menu's Paint / Erase (t73: with a lock, a group
         or nothing selected they did nothing and said nothing)."""
         kind, ids = self.selection
         if layer_id is None and kind == SEL_LAYER and len(ids) > 1:
             return PAINT_NEEDS + " (several rows are selected: select one)"
-        data = self.data()
+        if layer_id is None and kind not in (SEL_LAYER, SEL_EFFECT_MASK):
+            return PAINT_NEEDS
+        data = data or self.data()
         layer = data.mask(layer_id) if layer_id is not None else self._selected_layer(data)
         if layer is None:
             return PAINT_NEEDS
