@@ -100,6 +100,7 @@ PARM_ISOLATE = "isolate_ids"         # hidden: locks shown alone ("" = none); di
 PARM_DRAG_PREVIEW = "preview_ids"    # hidden: locks a slider is dragging, grown light; display only
 PARM_STRANDS = "strand_ids"          # hidden: locks drawn as strands, not packed ("all": every lock)
 STRANDS_ALL = "all"                  # set_strands(node, STRANDS_ALL): the whole groom as strands
+PARM_CARRIED = "carry_ids"           # hidden: locks whose hair a drag draws itself (not drawn by the node)
 PARM_FOCUS = "focus_ids"             # hidden: the panel's selection; the other locks are drawn see-through
 PARM_DRAG_FACTOR = "drag_factor"     # hidden: strand fraction of the locks a slider drags (1 = real count)
 PARM_XRAY = "xray_opacity"           # hidden: alpha per strand of the locks out of focus (the panel's X-ray)
@@ -111,7 +112,7 @@ PARM_PLAYING = "playing"             # hidden: 1 while the timeline plays (playb
 # already carries): left out of the cache key, so changing them recooks no lock.
 _KEY_SKIP_PARMS = {"mesh_sides", "mesh_modelled", config.DATA_PARM, config.MEASURED_PARM, PARM_REGIONS, config.MASK_PARM, config.UNDO_CACHE_PARM, config.UNDO_DEFORM_PARM, PARM_DISPLAY, PARM_COLOR_BY, PARM_PREVIEW, "preview_max",
                    PARM_PUBLISH_PATH, PARM_PUBLISH_MESH_PATH, "publish_rig_fbx_path", "cache_path", PARM_PUBLISH_VERSION, PARM_ISOLATE, PARM_DRAG_PREVIEW, PARM_STRANDS,
-                   PARM_FOCUS, PARM_DRAG_FACTOR, PARM_COOK_ALL, PARM_XRAY, config.OTHERS_PARM, config.EDIT_XRAY_PARM,
+                   PARM_FOCUS, PARM_CARRIED, PARM_DRAG_FACTOR, PARM_COOK_ALL, PARM_XRAY, config.OTHERS_PARM, config.EDIT_XRAY_PARM,
                    "shot_deform", "deform_active", "anim_wired",   # per lock: do_capture; deform_radius stays
                    PARM_DISPLAY_EFF, PARM_PLAYING, "play_display", config.SPLIT_PENDING_PARM,
                    "rest_frame", "detect", "split_regions", "publish", "scalp_wired",
@@ -1408,8 +1409,8 @@ def write_data_live(node, data: model.GroomData) -> None:
 
 
 def drag_carry(node, scale: dict | None) -> bool:
-    """The panel's Width / Depth drag drawn light (t160): {lock: (width, depth) x of the value before the drag}, None
-    ends it; nothing is written or cooked (`grooming_carry.panel_preview`). False: no viewer to draw in."""
+    """The panel's Width / Depth drag drawn (t160): {lock: (width, depth) x of the value before the drag}, None
+    ends it (after the release's write, so the hair it drew stays until the new hair is there); nothing is written or cooked (`grooming_carry.panel_preview`). False: no viewer to draw in."""
     from apps.houdini import grooming_carry
     return grooming_carry.panel_preview(node, scale)
 
@@ -2486,6 +2487,36 @@ def set_focus(node, lock_ids: Sequence[int] | None) -> None:
             pass   # no active selector (a view state): nothing is highlighted there
 
 
+def set_carried(node, lock_ids: Sequence[int] | None) -> None:
+    """The hair of these locks is left out of the display: a drag draws it on the new spine itself
+    (`grooming_carry`). A view state as focus: no undo step, never saved, no lock's hair cooks (None: drawn again)."""
+    p = node.parm(PARM_CARRIED)
+    text = format_isolate(lock_ids)
+    if p is not None and p.eval() != text:
+        with hou.undos.disabler():
+            p.set(text)
+
+
+def coloured_hair(node, lock_ids: Sequence[int]) -> dict:
+    """{lock: its strands in its colour} as `cook_hair_packed` last made them, from the cache; nothing is cooked."""
+    sop = node.node("hair_packed")
+    cd_attr = {1: "group_cd", 3: "whorl_cd"}.get(int(node.evalParm("color_by")), "lock_cd")
+    want, cache, out = {int(i) for i in lock_ids}, hair_cache(), {}
+    for lid, _name, _g, sp in _cached_hair(sop, with_prim=True):
+        if lid in want:
+            cd = tuple(round(c, 4) for c in sp.attribValue(cd_attr))
+            g = cache.get(node.sessionId(), lid, sp.stringAttribValue("cache_mode") + "#cd",
+                          f"{sp.stringAttribValue('cache_key')}|{cd}")
+            if g is not None:
+                out[lid] = g
+    return out
+
+
+def carried_ids(node) -> list[int]:
+    p = node.parm(PARM_CARRIED)
+    return parse_isolate(p.eval()) if p is not None else []
+
+
 def focus_ids(node) -> list[int]:
     """The locks in focus, [] when every lock is drawn in its colour."""
     p = node.parm(PARM_FOCUS)
@@ -3480,7 +3511,7 @@ def loaded_resets(ui: bool) -> tuple[tuple[str, Any], ...]:
     """(parm, value) OnLoaded puts back. View state always; Shot deform only in the UI: grooming is the
     main mode there, but hython / hbatch / a farm job opening a shot scene to cache output 1 must keep
     the deform it was saved with, else every frame of the cache is the rest groom (t56)."""
-    resets = ((PARM_ISOLATE, ""), (PARM_DRAG_PREVIEW, ""), (PARM_STRANDS, ""), (PARM_FOCUS, ""), (PARM_PLAYING, 0),
+    resets = ((PARM_ISOLATE, ""), (PARM_DRAG_PREVIEW, ""), (PARM_STRANDS, ""), (PARM_CARRIED, ""), (PARM_FOCUS, ""), (PARM_PLAYING, 0),
               (config.PICKS_PARM, ""), (grooming_fx.SOLO_PARM, ""), (config.SHADE_PARM, 0))
     return resets + (("shot_deform", 0),) if ui else resets
 
@@ -4759,13 +4790,17 @@ def cook_hair_packed(sop) -> None:
     every = strands_all(sop.parent()) or shade
     strands = set(strand_ids(sop.parent()))
     focus = set(focus_ids(sop.parent()))
+    carried = set(carried_ids(sop.parent()))
     alpha = round(xray_opacity(sop.parent()), 4)
-    empty = hou.Geometry().freeze(read_only=True) if strands or every else None
+    empty = hou.Geometry().freeze(read_only=True) if strands or every or carried else None
     outlines = _outline_fragments(sop) if focus else {}
     others = others_mode(sop.parent()) if focus else "Outline"
     near = _near_locks(sop) if others == "Nearby" else None
     gmix = round(config.as_displayed_mix(alpha) if others == config.OTHERS_AS_DISPLAYED else config.GHOST_MIX, 4)
     unpacked = []
+    apart, rows = (focus | carried) if every and not shade else set(), []
+    if not apart:
+        cache.drop(sid, MERGED_LOCK, OTHERS_MODE)
     for lid, name, g, sp in _cached_hair(sop, with_prim=True):
         # The viewport does not tint embedded geometry with the packed prim's Cd (it drew Helen white):
         # the colour goes inside, on a copy of the lock's strands made once per colour and kept in the
@@ -4780,13 +4815,20 @@ def cook_hair_packed(sop) -> None:
             tinted.addAttrib(hou.attribType.Prim, "Cd", cd)
             coloured = tinted.freeze(read_only=True)
             cache.put_derived(sid, lid, mode, key, coloured)
-        prim = geo.createPacked("PackedGeometry")
         gkey = f"{key}|ghost|{alpha}|{gmix}"
         # only the copies of the hair shown now are kept: a copy is made in a few ms from the lock's cached
         # strands, so the copies of earlier states (as large as the hair itself, by the count) would only
         # halve what the undo cache holds
         cache.keep_only(sid, lid, mode, (key, gkey))
-        if (every or lid in strands) and not (shade and focus and lid not in focus):
+        if apart:
+            rows.append((lid, name, key, coloured))
+            continue
+        prim = geo.createPacked("PackedGeometry")
+        if lid in carried:
+            prim.setEmbeddedGeometry(empty)      # a drag draws this lock's hair on its new spine
+            if (every or lid in strands) and not (shade and focus and lid not in focus):
+                unpacked.append(_stand_in(coloured))
+        elif (every or lid in strands) and not (shade and focus and lid not in focus):
             # hair_packed_color gives them their colour, or the see-through grey
             prim.setEmbeddedGeometry(empty)
             unpacked.append(coloured)
@@ -4812,6 +4854,56 @@ def cook_hair_packed(sop) -> None:
         prim.setAttribValue(name_attr, name)
     for g in unpacked:  # the cached strands carry lock_id and name
         geo.merge(g)
+    if apart:
+        _strands_apart(geo, rows, apart, carried, cache, sid, empty)
+
+
+def _stand_in(strands):
+    """One strand of a carried lock, all its points on its root (nothing to see). With the only lock drawn as strands
+    left out whole, the display lost every open curve and their attributes (`gl_shadeopencurves`, `width` ...), and the
+    viewport drew the packed locks round it much fainter until the release (t235)."""
+    out = hou.Geometry()
+    if not strands.intrinsicValue("primitivecount"):
+        return out
+    verb = hou.sopNodeTypeCategory().nodeVerb("blast")
+    verb.setParms({"group": "0", "grouptype": 4, "negate": 1})
+    verb.execute(out, [strands])
+    n = out.intrinsicValue("pointcount")
+    if n:
+        out.setPointFloatAttribValues("P", tuple(out.iterPoints()[0].position()) * n)
+    return out
+
+
+OTHERS_MODE = "others#"
+
+
+def _strands_apart(geo, rows, apart: set, carried: set, cache, sid: int, empty) -> None:
+    """X on, Shade off: every lock as strands, those in focus last. Merging the whole groom (6.5 M points on Helen) took
+    0.35 s at every change; the packed prims and the strands of the locks out of focus are merged once and kept frozen,
+    so a drag's hide costs a few ms and its release the focused locks' own copy. One state is kept (as large as the
+    groom, ~0.4 GB on Helen), only while X is on with a lock in focus, outside the undo cache's count."""
+    key = repr([(lid, name, None if lid in apart else key) for lid, name, key, _g in rows])
+    base = cache.get(sid, MERGED_LOCK, OTHERS_MODE, key)
+    if base is None:
+        cache.drop(sid, MERGED_LOCK, OTHERS_MODE)
+        work = hou.Geometry()
+        lid_attr = work.addAttrib(hou.attribType.Prim, config.ATTR_LOCK_ID, -1)
+        name_attr = work.addAttrib(hou.attribType.Prim, config.ATTR_NAME, "")
+        for lid, name, _key, _g in rows:
+            prim = work.createPacked("PackedGeometry")
+            prim.setEmbeddedGeometry(empty)
+            prim.setAttribValue(lid_attr, lid)
+            prim.setAttribValue(name_attr, name)
+        for lid, _name, _key, g in rows:
+            if lid not in apart:
+                work.merge(g)
+        base = work.freeze(read_only=True)
+        cache.put_derived(sid, MERGED_LOCK, OTHERS_MODE, key, base, 0)
+    geo.clear()
+    geo.merge(base)
+    for lid, _name, _key, g in rows:
+        if lid in apart:
+            geo.merge(_stand_in(g) if lid in carried else g)
 
 
 _OUTLINE_ATTR = "_monofx_grooming_outline_keep"
@@ -5665,12 +5757,15 @@ def _spine_rows(geo) -> dict[int, dict]:
     order = np.argsort(vprim, kind="stable")
     n = geo.intrinsicValue("primitivecount")
     rows = np.split(vpoint[order], np.cumsum(np.bincount(vprim, minlength=n))[:-1]) if n else []
+    sizes = {k: np.frombuffer(geo.pointFloatAttribValuesAsString(a), np.float32).astype(np.float64)
+             for k, a in (("width", "lock_width"), ("thick", "lock_thick")) if geo.findPointAttrib(a) is not None}
     dmin = geo.primFloatAttribValues("depth_min") if geo.findPrimAttrib("depth_min") is not None else [0.0] * n
     out = {}
     for k, lid in enumerate(geo.primIntAttribValues(config.ATTR_LOCK_ID)):
         if lid >= 0:
             idx = rows[k]
-            out[int(lid)] = {"P": P[idx], "tangent": T[idx], "axis": A[idx], "prim": k, "depth_min": dmin[k]}
+            out[int(lid)] = {"P": P[idx], "tangent": T[idx], "axis": A[idx], "prim": k, "depth_min": dmin[k],
+                             **{name: v[idx] for name, v in sizes.items()}}
     return out
 
 
@@ -5922,7 +6017,7 @@ def lock_spines(node, lock_ids: Sequence[int] | None = None) -> dict[int, dict]:
         if lid not in after:
             continue
         m = measured.get(lid)
-        out[lid] = {"spine": {k: after[lid][k] for k in keep},
+        out[lid] = {"spine": {k: after[lid][k] for k in keep + ("width", "thick") if k in after[lid]},
                     "measured": None if m is None else {k: m[k] for k in keep}, "drawn": m is None}
     return out
 
@@ -7363,7 +7458,7 @@ __all__ = [
     "undo_cache_usage",
     "find_nodes", "selected_groom_nodes", "select_node", "show_in_network", "create_node", "read_data", "write_data", "write_data_live", "lock_infos", "detect", "split_regions",
     "set_display", "display_state", "selected_lock_ids", "select_locks", "publish_context", "publish",
-    "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "outside_oval", "inject_measured", "measure_again", "measure_locks", "measure_offer", "measure_records", "measured_by", "measure_summary", "section_edits", "unmeasured_ids", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "others_mode", "set_others_mode", "edit_xray", "set_edit_xray", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlays_lost", "viewer_states", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
+    "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "outside_oval", "inject_measured", "measure_again", "measure_locks", "measure_offer", "measure_records", "measured_by", "measure_summary", "section_edits", "unmeasured_ids", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "set_carried", "carried_ids", "xray_opacity", "set_xray_opacity", "others_mode", "set_others_mode", "edit_xray", "set_edit_xray", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlays_lost", "viewer_states", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
     "set_excluded",
     "edit_whorls",
     # v0.2a density masks (apps/houdini/grooming_masks.py)

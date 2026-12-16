@@ -1109,19 +1109,26 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
             total += n
         return total
 
-    def _end_drag(self) -> None:
-        """Put back the data from before a drag (no undo step), so the release's write is the only step."""
+    def _end_carry(self) -> None:
+        """The Width / Depth drag's own drawing goes (`adapter.drag_carry`)."""
+        if not self._carrying:
+            return
+        self._carrying = False
+        carry = getattr(self.adapter, "drag_carry", None)
+        if carry is not None and self.node is not None:
+            try:
+                carry(self.node, None)
+            except Exception:
+                pass
+
+    def _end_drag(self, carry: bool = True) -> None:
+        """Put back the data from before a drag (no undo step), so the release's write is the only step. `carry` False:
+        the drag's drawing stays until the caller ends it after its write (the old hair showed in between)."""
         origin, self._drag_origin = self._drag_origin, None
         self._drag_warned = False
         self._drag_factor = None
-        if self._carrying:
-            self._carrying = False
-            carry = getattr(self.adapter, "drag_carry", None)
-            if carry is not None and self.node is not None:
-                try:
-                    carry(self.node, None)
-                except Exception:
-                    pass
+        if carry:
+            self._end_carry()
         light = getattr(self.adapter, "set_drag_preview", None)
         if origin is not None and light is not None and self.node is not None:
             light(self.node, None)          # the release grows them in full
@@ -1133,7 +1140,13 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
         """Write *value* for *key* at the selection's own level (defaults, the group or every selected lock)."""
         if key not in model.BUILTIN_DEFAULTS:
             raise KeyError(key)
-        self._end_drag()
+        self._end_drag(carry=False)
+        try:
+            return self._set_value(key, value)
+        finally:
+            self._end_carry()
+
+    def _set_value(self, key: str, value: float) -> bool:
         holder: dict = {}
         asked, value = float(value), limits.clamp_setting(key, float(value))
         clamp_note = ""

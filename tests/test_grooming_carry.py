@@ -133,3 +133,80 @@ def test_strands_show_only_where_the_display_draws_hair():
     assert carry.lock_mode(None, None, "mesh") == "mesh"
     assert carry.lock_mode(None, "hair", "mesh") == "hair"
     assert carry.lock_mode("mesh", "hair", "hair") == "mesh"
+
+
+# ---- the lock's own hair (t232): `Affines` ----
+
+def _strands(n=40, seg=9):
+    rng = np.random.default_rng(3)
+    S = _spine(bend=2.0)
+    u = np.linspace(2, 45, seg).astype(int)
+    X = np.concatenate([S[u] + rng.normal(0, 0.2, 3) for _ in range(n)])
+    return S, X, np.full(n, seg)
+
+
+AXIS = np.tile([0.0, 0.0, 1.0], (48, 1))
+
+
+def test_affines_give_the_points_back_on_the_same_spine():
+    S, X, n = _strands()
+    assert np.abs(carry.Affines(X, S, AXIS, n, 0.2).place(S) - X).max() < 1e-5
+
+
+def test_affines_carry_rigidly():
+    S, X, n = _strands()
+    b = carry.Affines(X, S, AXIS, n, 0.2)
+    assert np.abs(b.place(S + [0.0, 0.0, 5.0]) - (X + [0.0, 0.0, 5.0])).max() < 1e-5
+    R = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+    assert np.abs(b.place(S @ R.T) - X @ R.T).max() < 1e-4
+
+
+def test_affines_hold_the_roots_and_let_go_along_the_strand():
+    S, X, n = _strands()
+    b = carry.Affines(X, S, AXIS, n, 0.2)
+    moved = b.place(S + [0.0, 0.0, 5.0], hold=True).reshape(len(n), -1, 3) - X.reshape(len(n), -1, 3)
+    assert np.abs(moved[:, 0]).max() < 1e-5
+    assert np.abs(moved[:, -1] - [0.0, 0.0, 5.0]).max() < 1e-5
+
+
+def test_affines_scale_and_turn_about_the_spine():
+    S = _spine()
+    X = S[10:40] + np.array([0.0, 0.3, 0.2])
+    b = carry.Affines(X, S, AXIS, np.array([30]))                  # width z; depth y
+    got = b.place(S, width=2.0, depth=0.5)
+    assert np.allclose(got[:, 2], 0.4, atol=1e-5) and np.allclose(got[:, 1], 0.15, atol=1e-5)
+    turned = b.place(S, tilt=np.full(48, math.pi / 2))
+    assert np.allclose(np.linalg.norm(turned[:, 1:], axis=1), math.hypot(0.3, 0.2), atol=1e-5)
+    assert np.abs((turned[:, 1:] * X[:, 1:]).sum(1)).max() < 1e-5  # a right angle from where it was
+
+
+def test_a_big_drag_draws_one_in_n_strands():
+    assert [carry.one_in(p, 400) for p in (1, 400, 401, 1200, 1201)] == [1, 1, 2, 3, 4]
+
+
+def test_section_profile_is_one_where_nothing_changed():
+    u = np.linspace(0, 1, 48)
+    f = carry.section_profile(u, [1.0] * 5, [1.0, 1.0, 1.0, 1.0, 2.0])
+    assert np.allclose(f[:30], 1.0) and abs(f[-1] - 2.0) < 1e-9
+
+
+def test_the_carried_locks_are_a_view_only():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    src = (root / "apps/houdini/grooming_adapter.py").read_text(encoding="utf-8")
+    skip = src[src.index("_KEY_SKIP_PARMS = "):]
+    assert "PARM_CARRIED" in skip[:skip.index("\n\n")]             # in a lock's key it would regrow the hair
+    state = (root / "apps/houdini/grooming_points_state.py").read_text(encoding="utf-8")
+    body = state[state.index("    def _carry_hair("):state.index("    def _picked_by(")]
+    assert body.index("d.show(True)") < body.index("set_carried")  # ours is there before theirs goes
+    end = state[state.index("    def _carry_clear("):]
+    assert end.index("show_again") < end.index("self.d_carry_hair.show(False)")
+
+
+def test_up_to_five_dragged_locks_get_the_larger_budget():
+    assert carry.one_in(247_320, carry.hair_budget(1)) == 1        # one full Helen lock keeps every strand
+    assert carry.hair_budget(5) == 250_000 and carry.hair_budget(6) == 150_000
+
+
+def test_a_thinned_lock_is_drawn_a_little_wider_never_more_than_twice():
+    assert carry.width_gain(1) == 1.0 and 1.4 < carry.width_gain(2) < 1.5 and carry.width_gain(16) == 2.0

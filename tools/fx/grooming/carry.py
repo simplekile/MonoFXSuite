@@ -159,6 +159,177 @@ def place(b: Bound, spine_P, ref_P, ref_axis=None, width: float = 1.0, depth: fl
     return P1 + t1 * b.off[:, :1] + w1 * (b.off[:, 1:2] * width) + b1 * (b.off[:, 2:3] * depth)
 
 
+class Affines:
+    """A lock's whole hair on its spine, fast enough for every strand each tick (the user, 2026-12-16: the lock's own
+    hair follows the hand). A tick makes one affine map a spine point (the old frame there onto the new one); a point
+    takes the maps of the two spine points round its nearest place, blended by its share between them. The points are
+    kept sorted by that segment, so a tick is one small matrix product a segment. On the spine it was bound to every
+    map is the identity: the hair starts exactly where it lies."""
+
+    def __init__(self, points, spine_P, spine_axis=None, counts=None, root_fade: float = 0.0):
+        """`counts`: points a strand, in order; with `root_fade` > 0 each strand's root can be held (`place(hold=)`), the
+        hold fading out over that share of its points."""
+        np = _np()
+        X = np.asarray(points, dtype=np.float32).reshape(-1, 3)
+        self.S = np.asarray(spine_P, dtype=np.float64)
+        self.frame = frames(self.S, spine_axis)
+        self.n = len(X)
+        self.o = self.S.mean(axis=0)                 # float32 near the lock, not at the scene's origin
+        x = (X - self.o.astype(np.float32))
+        s = (self.S - self.o).astype(np.float32)
+        seg, f = _nearest(x, s)
+        self.u = seg + f                             # each point's place, in spine points
+        self.order = np.argsort(seg, kind="stable")
+        self.cuts = np.searchsorted(seg[self.order], np.arange(len(s)))
+        xs, fs = x[self.order], f[self.order][:, None]
+        one = np.concatenate([xs, np.ones((self.n, 1), np.float32)], axis=1)
+        self.W = np.concatenate([one * (1.0 - fs), one * fs], axis=1).astype(np.float32)      # (n, 8)
+        self.inv = np.empty(self.n, dtype=np.int64)
+        self.inv[self.order] = np.arange(self.n)
+        self.hold = None
+        if counts is not None and root_fade > 0 and self.n:
+            counts = np.asarray(counts, dtype=np.int64)
+            starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
+            at = np.arange(self.n) - np.repeat(starts, counts)
+            u = at / np.maximum(np.repeat(counts, counts) - 1, 1)
+            w = np.clip(1.0 - u / root_fade, 0.0, 1.0)
+            w = w * w * (3.0 - 2.0 * w)
+            idx = np.nonzero(w > 0)[0]
+            self.hold = (starts, x[starts], idx, np.repeat(np.arange(len(counts)), counts)[idx],
+                         w[idx].astype(np.float32)[:, None])
+
+    def maps(self, spine_P, width=1.0, depth=1.0, tilt=None):
+        """(k, 4, 3): the affine map of each spine point (row vectors, about `o`): its old frame onto the new one, the
+        tangent's shortest turn, then `tilt` (radians a point) about the tangent, scaled across by `width` / `depth`."""
+        np = _np()
+        N = np.asarray(spine_P, dtype=np.float64)
+        T0, W0, B0 = self.frame
+        T1 = tangents(N)
+        W1, B1 = turn_rows(T0, T1, W0), turn_rows(T0, T1, B0)
+        if tilt is not None:
+            c, s = np.cos(np.asarray(tilt))[:, None], np.sin(np.asarray(tilt))[:, None]
+            W1, B1 = W1 * c + B1 * s, B1 * c - W1 * s
+        k = len(N)
+        w = np.broadcast_to(np.asarray(width, dtype=np.float64), (k,))[:, None]
+        d = np.broadcast_to(np.asarray(depth, dtype=np.float64), (k,))[:, None]
+        M = np.einsum("ki,kj->kij", T0, T1) + np.einsum("ki,kj->kij", W0, W1 * w) + np.einsum("ki,kj->kij", B0, B1 * d)
+        t = (N - self.o) - np.einsum("ki,kij->kj", self.S - self.o, M)
+        return np.concatenate([M, t[:, None, :]], axis=1).astype(np.float32)
+
+    def place(self, spine_P, width=1.0, depth=1.0, tilt=None, hold: bool = False):
+        """Every point on the new spine, (n, 3) float32 in the order given. `hold`: the strands' roots stay where they
+        were (the root handle did not move: the network keeps every root then)."""
+        np = _np()
+        if not self.n:
+            return np.zeros((0, 3), np.float32)
+        M = self.maps(spine_P, width, depth, tilt)
+        out = np.empty((self.n, 3), np.float32)
+        for j in range(len(M) - 1):
+            a, b = self.cuts[j], self.cuts[j + 1]
+            if b > a:
+                np.dot(self.W[a:b], np.concatenate([M[j], M[j + 1]]), out=out[a:b])
+        out = out[self.inv]
+        if hold and self.hold is not None:
+            starts, roots, idx, strand, w = self.hold
+            out[idx] += (roots - out[starts])[strand] * w
+        out += self.o.astype(np.float32)
+        return out
+
+
+    def tip_open(self, sizes, depth: bool, counts):
+        """What a measured lock's tip share of 1 more adds to each point, (n, 3): the network adds to a tip, along the
+        width axis (`depth`: the thickness axis), the offset the strand has where the lock is widest before it
+        (`logic.tip_gain`, VEX tip_profile), so a tip that meets in a point opens too. `sizes` the lock's width / depth
+        along its spine, `counts` the points a strand."""
+        from tools.fx.grooming import logic
+        np = _np()
+        one, at = logic.tip_gain(sizes, 1.0)
+        ease = logic.tip_gain(sizes, 2.0)[0] - one
+        counts = np.asarray(counts, dtype=np.int64)
+        starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
+        axis = self.frame[2 if depth else 1]
+        k = np.minimum(self.u.astype(np.int64), len(self.S) - 2)
+        f = (self.u - k)[:, None]
+        A = axis[k] * (1.0 - f) + axis[k + 1] * f
+        back = np.empty((self.n, 4), np.float32)
+        back[self.order] = self.W[:, :4] + self.W[:, 4:]
+        off = np.einsum("ij,ij->i", back[:, :3] - (self.S - self.o)[k] * (1.0 - f) - (self.S - self.o)[k + 1] * f, A)
+        ref = starts + np.clip(np.add.reduceat(self.u <= at, starts) - 1, 0, counts - 1)
+        e = ease[k] * (1.0 - f[:, 0]) + ease[k + 1] * f[:, 0]
+        return (A * (e * np.repeat(off[ref], counts))[:, None]).astype(np.float32)
+
+
+def _nearest(x, s):
+    """(segment, share in it) of the nearest place on polyline `s` of each point (float32, chunked)."""
+    np = _np()
+    n, k = len(x), len(s)
+    seg, share = np.zeros(n, dtype=np.int64), np.zeros(n, dtype=np.float32)
+    if k < 2:
+        return seg, share
+    D = np.diff(s, axis=0)
+    dd = np.maximum(np.sum(D * D, axis=1), 1e-20)
+    ss = np.sum(s * s, axis=1)
+
+    def part(a):
+        q = x[a:a + NEAR_CHUNK]
+        near = np.argmin(ss[None] - 2.0 * (q @ s.T), axis=1)         # the nearest spine point, then its two segments
+        best = None
+        for j in (np.maximum(near - 1, 0), np.minimum(near, k - 2)):
+            v = q - s[j]
+            t = np.clip(np.einsum("ij,ij->i", v, D[j]) / dd[j], 0.0, 1.0)
+            r = v - D[j] * t[:, None]
+            d = np.einsum("ij,ij->i", r, r)
+            if best is None:
+                best = (d, j, t)
+            else:
+                take = d < best[0]
+                best = (d, np.where(take, j, best[1]), np.where(take, t, best[2]))
+        seg[a:a + NEAR_CHUNK], share[a:a + NEAR_CHUNK] = best[1], best[2]
+    side_by_side(part, range(0, n, NEAR_CHUNK))
+    return seg, share
+
+
+NEAR_CHUNK = 16384
+
+
+def side_by_side(fn, items) -> list:
+    """`fn` of each item, on threads (numpy lets go of Python's lock): binding a lock's hair is what a press waits for."""
+    items = list(items)
+    if len(items) < 2:
+        return [fn(i) for i in items]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(8, len(items))) as pool:
+        return list(pool.map(fn, items))
+
+
+ROOT_HOLD = 0.2             # share of a strand over which a held root lets go (`Affines.place(hold=)`)
+# points of hair a drag moves each tick; more: 1 in N strands. Up to HAIR_FEW locks 250,000, so one full Helen lock
+# (247,000) keeps every strand and its density does not jump (15 ms a tick with its draw, GUI t234); more locks 150,000
+HAIR_POINTS, HAIR_FEW, HAIR_POINTS_MANY = 250_000, 5, 150_000
+
+
+def hair_budget(locks: int) -> int:
+    return HAIR_POINTS if locks <= HAIR_FEW else HAIR_POINTS_MANY
+
+
+def one_in(points: int, budget: int = HAIR_POINTS) -> int:
+    """N: a drag of hair with this many points draws 1 in N strands of every dragged lock."""
+    return max(1, -(-int(points) // int(budget)))
+
+
+def width_gain(n: int) -> float:
+    """How much wider a strand is drawn when it stands for `n`: a thinned lock does not look bald beside the full one."""
+    return min(float(n) ** 0.5, 2.0)
+
+
+def section_profile(u, before, after, knots=None):
+    """What a width / depth drag multiplies the lock's section by at shares `u` of its spine: the handles' multipliers
+    `after` over those `before`, each read between its handles as the network does (`logic.section_at`)."""
+    from tools.fx.grooming import logic
+    np = _np()
+    return logic.section_at(after, u, knots) / np.maximum(logic.section_at(before, u, knots), 1e-6)
+
+
 FIT_ACROSS = 1.0      # bound strands fit the lock when FIT_SHARE of their points lie within this x the outline's half-size
 FIT_SHARE = 75        # per cent (roots spread on the skin and frizz put a lock's own tail past its outline)
 FIT_FLOOR = 0.05      # the outline's half-size is never taken under this share of its larger one (a flat card)
