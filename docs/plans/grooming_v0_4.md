@@ -3283,7 +3283,10 @@ user's look in the GUI.
   display and output gave Helen 343,808 faces (source 196,104). `section_rays` keeps the union of the rays every key needs
   (within 0.5 %), so a measured lock got 89-126 of 128 sides on each of its 49 rings; the hair and the rig mesh (12,200 faces)
   do not read it. Wanted: one set of about 24 rays a lock, sharp edges kept, hair unchanged.
-  Trạng thái: ◐ 157 (claude/groom-mesh-lighter).
+  Trạng thái: ◐ 157 built it (e28774a1, claude/groom-mesh-lighter, no PR; merges cleanly): at most 24 sides a ring,
+  Helen 343,808 -> 70,466 faces, Goat 403,885 -> 78,832; hair and rig mesh byte-identical, as much hair outside as before
+  (11.9 %, 9.4-9.5 %). Open: `accept_mesh_root` `as_it_is` reads 0.0301 on hair_base_20 (limit 0.03; main 0.0276), root ring
+  0.009 cm wider; a node measured and saved before was not tried. Waits for the user's word on PR and merge.
 - **The ramps of Helen's hand groom** (the user, 2026-12-17: "cho ramp và thickness ramp khớp với bản helen làm tóc thủ công";
   the lead took "ramp" as the Clump's Profile). Read from char_Helen_grooming_v007_ref (a copy, t243_ramps): every head hairgen is 0.1 mm
   with one Hair Profile = our preset Thick middle (within 0.002 mm of publish v006). Its 4.6 mm clump level has a Clump Profile a
