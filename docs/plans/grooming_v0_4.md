@@ -3275,9 +3275,10 @@ user's look in the GUI.
   hair_base_06 is smooth, no bald patch but one. That one is hair_base_08: it alone holds its own Clump 1.0 (a lock override in
   the user's scene; every other lock reads 0.2), so it gathers in separate tufts, shows the scalp at the side and
   stands in tufts at the crown, white under the rim light; its tight tip (the open question above) is most likely the
-  same. With every Clump at 0.2 the side gap is closed; with Clump off the crown is closed too (0.2 not looked at there).
+  same. With every Clump at 0.2 the side gap is closed; the crown is closed at 0.2 too (seen 2026-12-17).
   Not a tool error. Not checked: the tool's Publish, a shot, motion, the lookdev's own material.
-  Trạng thái: ◐ the user picks hair_base_08's Clump.
+  Trạng thái: ✅ the user: "Đưa về 0.2" (2026-12-17). Set on mono_grooming in the open test window (t241, not saved): there the
+  override had already moved into a Clump of its own on that lock; its Blend 1.0 -> 0.2, the only value changed.
 - **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
   Display menu bring them back (panel prefs); a node that holds shells shows the section anyway; Add cap / Add sheet go in the
   Tools menu. This changes mockup D's shelf: effects come from the + and the right click. Hidden by hand in the user's open
