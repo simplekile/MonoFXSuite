@@ -1464,7 +1464,7 @@ counted: the production pilot after the release, and any spike that sends a deci
 - **2026-12-17, lead 105 -> lead 160** (the user: "Mở lead mới"). The plan lives on the lead's branch only (it conflicts with
   main's older copy of this file; nothing else on the branch differs but two docs): 160's branch is cut from
   claude/grooming-lead-105-b5a255, which nobody writes to any more. The newest state is the last blocks of section 10 (search
-  "The ramps of Helen's hand groom"). main is 8c469161 (#180, #182, #183, #184 merged).
+  "The ramps of Helen's hand groom"). main is 56c76309 (#180, #182-#185 merged).
   - **Waits on the user, asked and not answered**: (a) 157's lighter made mesh, e28774a1 on claude/groom-mesh-lighter, no PR: open the PR and merge,
     or first have 157 fix the root of hair_base_20 (0.0301, limit 0.03). Before / after pictures were sent.
     Answered 2026-12-17: "Sửa gốc trước", sent to 157. (b) answered "Tỉa và nới", done 2026-12-17: Helen's back tips:
@@ -3311,7 +3311,7 @@ user's look in the GUI.
   ✅ 157's be802db1 (2026-12-17): the corners' lean was uneven between rings; now even, lean 0.5 -> 0.65. hair_base_20 0.0277 as main, all
   61 locks pass, limit and check unchanged. Faces as before (70,466 / 78,832), hair outside 11.93 % / 9.38 % (main 11.92 / 9.43), Helen's
   hair and both rig meshes byte-identical (Goat's hair varies by 0.000006 cm between runs on main too). Helen saved with main's build opens
-  light with no Measure again. A little worse: Goat's largest old-to-new distance 0.161 -> 0.191 cm (hair_top_13). ○ PR and merge: the user.
+  light with no Measure again. A little worse: Goat's largest old-to-new distance 0.161 -> 0.191 cm (hair_top_13). ✅ #185 merged 56c76309 (the user: "Mở PR và merge", 2026-12-17); full pytest 3512 passed; not seen in Houdini.
 - **The ramps of Helen's hand groom** (the user, 2026-12-17: "cho ramp và thickness ramp khớp với bản helen làm tóc thủ công";
   the lead took "ramp" as the Clump's Profile). Read from char_Helen_grooming_v007_ref (a copy, t243_ramps): every head hairgen is 0.1 mm
   with one Hair Profile = our preset Thick middle (within 0.002 mm of publish v006). Its 4.6 mm clump level has a Clump Profile a
