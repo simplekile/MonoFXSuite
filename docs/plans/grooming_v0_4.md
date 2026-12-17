@@ -3284,6 +3284,16 @@ user's look in the GUI.
   (within 0.5 %), so a measured lock got 89-126 of 128 sides on each of its 49 rings; the hair and the rig mesh (12,200 faces)
   do not read it. Wanted: one set of about 24 rays a lock, sharp edges kept, hair unchanged.
   Trạng thái: ◐ 157 (claude/groom-mesh-lighter).
+- **The ramps of Helen's hand groom** (the user, 2026-12-17: "cho ramp và thickness ramp khớp với bản helen làm tóc thủ công";
+  the lead took "ramp" as the Clump's Profile). Read from char_Helen_grooming_v007_ref (a copy, t243_ramps): every head hairgen is 0.1 mm
+  with one Hair Profile = our preset Thick middle (within 0.002 mm of publish v006). Its 4.6 mm clump level has a Clump Profile a
+  part, all B-spline: Hair_Back (0,1) (.161,1) (.607,1) (.863,1) (1,.181); Hair_Back_Upper (0,1) (.161,1) (.75,1) (.935,.703)
+  (1,0); Hair_Bang, 7 of 8 locks, (0,.542) (.161,1) (.66,.828) (.789,.515) (1,0). Set in the open test window, not saved: Thickness on
+  mono_grooming and mono_grooming_new; the profiles on mono_grooming only (hair_back, hair_bang, the rest as Back_Upper), the
+  new node has no Clump. Rendered beside the hand groom: the ramps alone change little. What the hand groom has besides: clump
+  at blend 1 in two or three levels (2.2 cm on the upper hair, 4.6 mm, 1.1 mm with stray rate 0.445 and curling), Frizz up to 4 mm, and random length
+  0.9-1.02 on 12 of 33 back locks: its feathered tips against our blunt ones.
+  Trạng thái: ✅ ramps set; ○ clump levels, stray, frizz and random length as the hand groom (the user's word).
 - **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
   Display menu bring them back (panel prefs); a node that holds shells shows the section anyway; Add cap / Add sheet go in the
   Tools menu. This changes mockup D's shelf: effects come from the + and the right click. Hidden by hand in the user's open
