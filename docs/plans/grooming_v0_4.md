@@ -3345,11 +3345,11 @@ user's look in the GUI.
   as main's in 11 states of the lead's own (edits, hide, 25 picks), memory no higher there. ✅ in main as 9e8ffce1 ("Làm cả
   hai"). Seen on main too: opening one scene twice moves a few strand points by up to 0.03 mm
   (hair_base_05 the most; about ten others by 0.0002 mm), so two sessions are not byte-identical.
-- **The user's check on a new node (2026-12-17):** ◐ 157: (1) hair_base_06's Mesh breaks two thirds down: Measured's
+- **The user's check on a new node (2026-12-17):** ✅ 157: (1) hair_base_06's Mesh breaks two thirds down: Measured's
   width axis turns ~35 degrees in one step where the lock is near round (12 locks over 15; notes
   `105_section_axis_jump.md`); (2) a new node's display is Hair, not Hair preview ("nên để hair là mặc định đi"). #184 (4411eec6,
   draft): hair_base_06 35 -> 14 degrees a step, smooth in Mesh, Hair and the rig mesh; locks over 15 degrees Helen
   12 -> 4, the Goat 23 -> 6 (157; the lead measured Helen again: 4). hair_back_04's hair now follows the card's edge, its
   mesh tip is bumpier. A measured node needs Measure again. ✅ in the GUI with main (t241, 8101): Detect, Measure,
-  hair_base_06 smooth in Mesh, Hair on a new node, Measure again on the saved node, no errors. ◐ 157 brings it up to
-  main (the changelog); ○ the user's word to merge.
+  hair_base_06 smooth in Mesh, Hair on a new node, Measure again on the saved node, no errors. ✅ in main as 8c469161
+  ("Merge #184").
