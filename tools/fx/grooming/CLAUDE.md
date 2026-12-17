@@ -2262,6 +2262,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   refreshes open Guide stacks in place, deduped by the state's repr (a rebuild under a pressed row ends the press);
   `show_target` resets that cache. Lock rows expand only when in `expanded` or the row just opened
   (`ui._open_key`, set by `open_row`). Row heights differ: `setUniformRowHeights(False)`.
+- t247, a click on a lock row's name (All locks, a group, a lock; with Shift / Ctrl too) puts the picked cell down
+  (`clear_cell`: `cell_row` None, as before any pick; the open stacks, folds and Properties tab stay). Fired
+  synchronously from the press, before Qt selects, and it marks the items in place (`ui_stack.clear_marks`, the
+  view's `_tree_rows` too): a rebuild there would take the row from under the double click that renames it.
+  View state only.
 - The window's sheet is scoped by a property (`ui.ROOT` = `QWidget[monofxPanel="grooming"]`), never by its
   objectName: GUI Houdini renames a docked Python panel's root widget `QT_Feel`, and `QWidget#GroomingWindow ...`
   rules matched nothing live (labels at 12 px whatever their role) while offscreen they did (t128 probe).

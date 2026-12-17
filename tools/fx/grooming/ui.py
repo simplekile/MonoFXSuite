@@ -1571,6 +1571,9 @@ class _LayerTree(QTreeWidget):
             # the selection goes to the controller once, on the release (`_band`)
             self._band = True
             self.setDragEnabled(False)
+        if item is not None and event.button() == Qt.MouseButton.LeftButton and self.on_name(item, pos) \
+                and (item.data(COL_NAME, ROLE_ROW) or {}).get("kind") in ST.CELL_ROW_KINDS:
+            self._ui._fire("clear_cell")    # before Qt selects the row, so what follows sees no cell
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
@@ -4813,6 +4816,10 @@ class GroomingUI(QWidget):
         """A5: the open Guide stacks, refreshed in place when the effects change."""
         if ST.show_guides(self, state):
             self._tree_dirty = True   # items changed in place: the next show_tree builds again
+
+    def clear_cell_marks(self) -> None:
+        """A click on a row's name: no cell is picked any more, shown in place."""
+        ST.clear_marks(self)
 
     def set_influence_state(self, name: str, on: bool) -> None:
         """Color by "Influence: <name>" (view state)."""

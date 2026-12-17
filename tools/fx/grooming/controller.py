@@ -2569,6 +2569,7 @@ def bind(ui: Any, controller: GroomController) -> None:
                 "shell_delete", "shell_select_locks", "shell_add_cap", "shell_edit"):   # D2: hair shells
         ui.on(_ev, getattr(controller, _ev))
     ui.on("pick_cell", controller.pick_cell)            # A5 (note 63): a lock row's Skin / Guide cell
+    ui.on("clear_cell", controller.clear_cell)          # a click on a lock row's name
     ui.on("select_in_stack", controller.select_in_stack)
     ui.on("open_effect", controller.open_effect)
     ui.on("set_value", controller.set_value)

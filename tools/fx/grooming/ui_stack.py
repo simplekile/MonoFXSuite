@@ -813,6 +813,27 @@ def build_on_line(ui) -> QWidget:
     return line
 
 
+def clear_marks(ui) -> None:
+    """No row is the one the toolbar acts on: the accent outline of its cell, its tint and its stack's accent line go,
+    on the items themselves (a rebuild would take the row from under a double click)."""
+    U = _ui()
+    ui._filling, was = True, getattr(ui, "_filling", False)
+    try:
+        for item in ui._rows.values():
+            row = item.data(U.COL_NAME, U.ROLE_ROW) or {}
+            marked = [k for k in ("cell_cur", "owner_cur") if row.get(k)]
+            if marked:
+                item.setData(U.COL_NAME, U.ROLE_ROW, dict(row, **dict.fromkeys(marked, False)))
+    finally:
+        ui._filling = was
+    for row in ui._tree_rows:       # what the next rows are compared with
+        for r in [row] + list(row.get("children", [])):
+            if r.get("cell_cur"):
+                r["cell_cur"] = False
+    show_target(ui, ui._tree_rows)
+    ui._tree.viewport().update()
+
+
 def show_target(ui, rows: list[dict]) -> None:
     """After the tree is built: the row and the cell the shelf acts on."""
     ui._guides_shown = None   # the stacks were built from the rows: the next show_guides compares with nothing

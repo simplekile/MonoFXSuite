@@ -4,6 +4,7 @@
 
 ### Houdini
 - **MONO Grooming, rename a lock**: double-click a lock's name in the panel, press F2 on its row, or right click > Rename. The hair is not grown again and Ctrl+Z takes it back; Detect and a new hair mesh still find the lock. In the published USD the lock takes the new name, so a material bound on the old one needs binding again (the panel and Publish say so); bones keep their names until Rename bones.
+- **MONO Grooming**: a click on a lock's, a group's or All locks' name in the panel now deselects the picked Skin / Guide cell, so the buttons and menus go by the rows selected. The open stack stays open.
 - **MONO Grooming, locks cut on a slant**: where a card of the hair mesh ends on a slant, the lock's mesh (Mesh display, output 2 and the published mesh) now follows that edge down to the card's own point, instead of ending in steps or a square stub, and the hair fills the same shape. Where such a lock also bends sharply near its end, its mesh no longer folds through itself there. Locks that end in a point are as before. A lock measured before keeps its shape: right click it, Measure again from the mesh.
 
 

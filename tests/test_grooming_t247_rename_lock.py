@@ -386,3 +386,114 @@ def test_edits_from_a_publish_reach_a_lock_renamed_since() -> None:
     out, got = ga.spines_from_publish(data, GroomData.from_json(published.to_json()))   # as read from the publish
     assert out.lock(1).handles == 5 and got["not_found"] == []
     assert [lk.id for lk in out.locks] == [1, 2, 5]        # the drawn lock is not brought in a second time
+
+
+# ---------------------------------------------------------------------------
+# A click on a row's name puts the picked cell down (the user's ask, 2026-12-17)
+# ---------------------------------------------------------------------------
+ROWS = [(ctl.SEL_LOCKS, 1), (ctl.SEL_GROUP, "fringe"), (ctl.SEL_DEFAULTS, "")]
+
+
+from tools.fx.grooming.ui import ROLE_ROW  # noqa: E402
+
+
+def _row(ui, key) -> dict:
+    return ui._rows[key].data(0, ROLE_ROW)
+
+
+def _name_of(ui, key):
+    """A point on a row's name: right of its cells."""
+    from PySide6.QtCore import QPoint
+    from tools.fx.grooming import ui_stack as ST
+    tree = ui._tree
+    item = ui._rows[key]
+    tree.scrollToItem(item)
+    return QPoint(ST.name_left(tree, item) + tree.z.px(14), tree.visualItemRect(item).center().y())
+
+
+def _click(app, ui, pos, button="left", mods="NoModifier") -> None:
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    b = Qt.MouseButton.RightButton if button == "right" else Qt.MouseButton.LeftButton
+    QTest.mouseClick(ui._tree.viewport(), b, getattr(Qt.KeyboardModifier, mods), pos)
+    app.processEvents()
+
+
+def _picked(app, ui, c, key, cell="guide") -> None:
+    c.pick_cell(*key, cell)
+    app.processEvents()
+    assert c.cell_row == key and _row(ui, key)["cell_cur"]
+
+
+@pytest.mark.parametrize("key", ROWS)
+def test_a_click_on_the_name_puts_the_cell_down(panel, app, key) -> None:
+    adapter, ui, c = panel
+    never = c.effects_head(c.data())
+    _picked(app, ui, c, key)
+    item, open_ = ui._rows[key], ui._rows[key].isExpanded()
+    _click(app, ui, _name_of(ui, key))
+    assert c.cell_row is None and c.stack_target()["kind"] == ""
+    assert ui._rows[key] is item and item.isExpanded() == open_     # in place: nothing built again
+    assert not _row(ui, key)["cell_cur"] and ui._stack_owner is None and ui._stack_cell == "skin"
+    assert c.cell_of(*key) == "guide" and _row(ui, key)["cell"] == "guide"    # its stack stays open
+    assert not [item.child(k) for k in range(item.childCount()) if item.child(k).data(0, ROLE_ROW).get("owner_cur")]
+    assert c.selection[0] == key[0] and adapter.writes == []
+    if key[0] != ctl.SEL_LOCKS:                                     # the head says what it did before any pick
+        assert c.effects_head(c.data())["target"] != "" and never is not None
+    c.view.show_tree(c.tree_rows(c.data()))                         # the next refresh agrees: no rebuild either
+    assert ui._rows[key] is item and not _row(ui, key)["cell_cur"]
+
+
+def test_another_rows_name_puts_the_cell_down_and_the_shelf_follows_the_selection(panel, app) -> None:
+    _adapter, ui, c = panel
+    _picked(app, ui, c, (ctl.SEL_LOCKS, 1))
+    _click(app, ui, _name_of(ui, (ctl.SEL_LOCKS, 2)))
+    assert c.cell_row is None and c.selection == (ctl.SEL_LOCKS, (2,))
+    assert c.add_target(c.data()) == ("locks", (2,))
+    assert not any(_row(ui, k).get("cell_cur") for k in ui._rows if k[0] in ("locks", "group", "defaults"))
+
+
+@pytest.mark.parametrize("mods", ["ShiftModifier", "ControlModifier"])
+def test_shift_and_ctrl_clicks_put_it_down_and_keep_their_selection(panel, app, mods) -> None:
+    _adapter, ui, c = panel
+    _picked(app, ui, c, (ctl.SEL_LOCKS, 1))
+    _click(app, ui, _name_of(ui, (ctl.SEL_LOCKS, 2)), mods=mods)
+    assert c.cell_row is None and sorted(c.selection[1]) == [1, 2]
+
+
+def test_double_click_after_a_picked_cell_renames_and_esc_leaves_it_down(panel, app) -> None:
+    from PySide6.QtCore import Qt
+    adapter, ui, c = panel
+    key = (ctl.SEL_LOCKS, 1)
+    _picked(app, ui, c, key)
+    _double_click(app, ui, _name_of(ui, key))
+    assert _editor(ui) is not None and _editor(ui).text() == "fringe_01" and c.cell_row is None
+    _type(app, ui, "bang", Qt.Key.Key_Escape)
+    assert _editor(ui) is None and c.cell_row is None and adapter.writes == []
+
+
+def test_other_clicks_leave_the_picked_cell(panel, app) -> None:
+    from PySide6.QtCore import QPoint
+    from tools.fx.grooming import ui_stack as ST
+    _adapter, ui, c = panel
+    key = (ctl.SEL_LOCKS, 1)
+    _with_child(ui, 2)
+    tree = ui._tree
+
+    def y(k):
+        return tree.visualItemRect(ui._rows[k]).center().y()
+
+    def column(k, col):
+        return QPoint(tree.visualRect(tree.indexFromItem(ui._rows[k], col)).center().x(), y(k))
+
+    other = (ctl.SEL_LOCKS, 2)
+    arrow = QPoint(tree.visualRect(tree.indexFromItem(ui._rows[other], 0)).left() - tree.indentation() // 2, y(other))
+    _picked(app, ui, c, key)
+    for where, button in ((column(other, 1), "left"), (column(other, 2), "left"), (arrow, "left"),
+                          (_name_of(ui, other), "right")):
+        _click(app, ui, where, button)
+        assert c.cell_row == key, (where, button)
+    item = ui._rows[other]
+    for cell, rect in ST.cell_rects(tree.z, ST._name_rect(tree, item), item.data(0, ROLE_ROW)).items():
+        _click(app, ui, rect.center())
+        assert c.cell_row == other and c.cell_of(*other) == cell
