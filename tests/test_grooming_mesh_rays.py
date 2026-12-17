@@ -78,3 +78,17 @@ def test_the_network_reads_the_lean_for_the_made_mesh_only():
     made = src[src.index("VEX_DRAWN_CARDS = "):src.index("VEX_RIG_MESH = ")]
     assert src.count("fx_sec_lean") == made.count("fx_sec_lean") == 1 and "if (len(LN) > 0) rr *= LN[j];" in made
     assert "fx_sec_lean" in net.ARRAY_ATTRIBS            # never in a lock's hair key (grooming_fx.KEY_SKIP_ATTRIBS)
+
+
+def test_every_ring_of_a_lock_outgrows_its_section_by_the_same_share():
+    """hair_base_20's root ring leaned out 0.44 % past its section, the narrowest ring not at all: a waist (0.0301)."""
+    def longest(A, B):
+        return np.linalg.norm(A[:, None] - B[None], axis=2).max()
+    for size in ([1.0, 0.15], [1.0, 0.6], [1.0, 1.0]):
+        R = np.stack(_cards())
+        X = R[:, :, None] * CS * np.asarray(size)
+        rays, lean = net.section_ring(list(R), sizes=np.tile(size, (len(R), 1)))
+        assert max(lean) > 1.0
+        ring = X[:, rays] * np.asarray(lean).reshape(len(R), -1)[..., None]
+        share = [longest(c, c) / longest(o, o) for o, c in zip(X, ring)]
+        assert max(share) - min(share) < 5e-4

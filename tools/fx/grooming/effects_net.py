@@ -467,6 +467,22 @@ def _ring_lean(X, rays) -> list[float]:
             most = off / np.maximum(np.linalg.norm(C[:, 0], axis=-1), 1e-12)
             f = 1.0 + config.SECTION_RING_LEAN * np.clip(s - 1.0, 0.0, 1.5 * most)
             out[:, r] = np.maximum(out[:, r], f)
+    # every ring's longest line (corner to corner) keeps the same share of its section's, that of the ring where it is
+    # least. Uneven, it read as a waist: hair_base_20's root ring came out 0.44 % too long, the ring where the lock is
+    # narrowest none (0.0276 -> 0.0301). The two corners of a line too long each give up half of what is over
+    def lines(P):
+        pp = (P ** 2).sum(axis=-1)
+        return np.sqrt(np.maximum(pp[:, :, None] + pp[:, None] - 2.0 * np.einsum("nie,nje->nij", P, P), 0.0))
+
+    C = X[:, rays]
+    reach = np.maximum(np.linalg.norm(C, axis=-1), 1e-12)
+    section = np.maximum(lines(X).max(axis=(1, 2)), 1e-12)
+    most = section * float((lines(C * out[..., None]).max(axis=(1, 2)) / section).min())
+    for _ in range(8):
+        over = lines(C * out[..., None]).max(axis=2) - most[:, None]             # n, m: each corner's longest line
+        if over.max() <= 1e-6 * section.max():
+            break
+        out = np.maximum(1.0, out - 0.5 * np.maximum(over, 0.0) / reach)
     return [float(v) for v in out.ravel()]
 
 
