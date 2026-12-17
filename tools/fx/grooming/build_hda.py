@@ -4264,6 +4264,18 @@ VEX_DRAWN_CARDS = VEX_TILT_FN + VEX_FX_SECTION_LIB + VEX_ROOT_WIDE_FN + VEX_ROOT
 // t227: at its root the section is the ROOT OVAL (root_oval's fp_w x fp_d, centred on the spine: where the hair's
 // roots are) and what the rest of the lock adds (Minimum depth, the mesh's own extents, the card's centre, a shape's own
 // depth) comes in over the root stretch (rk). The rig mesh (rig_mesh) keeps the spine's own stations at the root
+// the keys' factors a ray of the ring (effects_net._ring_lean), blended at uu as keys_at blends the tables; [] = none
+function float[] lean_at(int tb; int tp; string pre; float uu; int nl) {
+    float LL[] = prim(tb, pre + "fx_sec_lean", tp), ku[] = prim(tb, pre + "fx_sec_u", tp);
+    int nk = len(ku), i0 = 0, i1 = 0; float f = 0, out[];
+    if (nl < 1 || len(LL) != nk * nl) return out;
+    if (uu >= ku[nk - 1]) i0 = i1 = nk - 1;
+    else if (uu > ku[0])
+        for (int i = 0; i < nk - 1; i++) if (uu >= ku[i] && uu <= ku[i + 1]) { i0 = i; i1 = i + 1; f = (uu - ku[i]) / max(ku[i + 1] - ku[i], 1e-9); break; }
+    resize(out, nl);
+    for (int j = 0; j < nl; j++) out[j] = lerp(LL[i0 * nl + j], LL[i1 * nl + j], f);
+    return out;
+}
 addprimattrib(0, "card_lock", -1);
 addvertexattrib(0, "uv", {0, 0, 0});
 addprimattrib(0, "card_drawn", 0);
@@ -4297,8 +4309,8 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
     if (fp >= 0) fsec = prim(2, pre + "fx_sec", fp);
     int sec = len(fsec) >= 3 && fsec[0] > 0 && (sec_lk || fsec[1] > 0);
     int full = sec && fsec[2] > 0;
-    // a reshaped lock's ring: only the rays its shape needs (effects_net.section_rays: the outline simplified within
-    // SECTION_RING_TOL of the unit box), the same rays on every ring of the lock (t113 nit 3: 128 a ring, 6,146 prims)
+    // a reshaped lock's ring: only the rays its shape needs (effects_net.section_ring: the outline simplified within
+    // SECTION_RING_TOL of the unit box, at most SECTION_RING_MAX), the same rays on every ring of the lock
     int rays[];
     if (sec) rays = prim(2, pre + "fx_sec_rays", fp);
     if (sec && len(rays) < 3) { resize(rays, KR); for (int j = 0; j < KR; j++) rays[j] = j; }
@@ -4358,6 +4370,7 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
             float hx = 0.5 * (x1 - x0), hy0 = 0.5 * (y1 - y0), hy = asp > 0 ? asp * hx : hy0;
             if (rk < 1) hy = lerp(hy0, hy, rk);
             float cx = 0.5 * (x0 + x1), cy = 0.5 * (y0 + y1);
+            float LN[] = lean_at(2, fp, pre, float(i) / (n - 1), NL);     // capped rays: the corners lean out
             for (int j = 0; j < NL; j++) {
                 // the ray is the SHAPE's (the table's angle, where its outline points are; rays were picked there):
                 // the ring point is the outline's point on it, stretched to the section box (hx, hy). A ray taken as a
@@ -4368,6 +4381,7 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
                 dir /= length(dir);
                 // partly applied: the larger of that and today's box (hx, hy0) along the same direction (Q13 D)
                 if (!full) rr = max(rr, 1.0 / max(abs(dir.x) / hx, abs(dir.y) / hy0));
+                if (len(LN) > 0) rr *= LN[j];
                 int np = addpoint(0, c + a2 * (cx + rr * dir.x) + b2 * (cy + rr * dir.y));
                 setpointattrib(0, "piece", np, pc);
                 ring[i * NL + j] = np;
@@ -6725,7 +6739,8 @@ PARM_HELP: dict[str, str] = {
     "strand_segment_cm": "In cm. The longest segment a strand may have: long locks get more points, never fewer "
                          "than 32. Lower: smoother curls and bends, more points to cook and publish; higher: lighter.",
     "mesh_sides": "The section of each lock's made mesh (the Mesh display and output 2): a flat ribbon, a box or an "
-                  "oval tube. More sides: rounder, more polygons.",
+                  "oval tube. More sides: rounder, more polygons. A measured lock, or one a Section shape "
+                  "changes, follows its own outline instead: at most %d sides." % config.SECTION_RING_MAX,
     "mesh_modelled": "The Mesh display shows the hair mesh as modelled (each edited lock carried) instead of the "
                      "made mesh, to compare them (the panel's Display > Source mesh). View only.",
     "strand_smooth": "Blur passes on each strand's offset from its lock's spine, after a spike filter. 0 keeps the "

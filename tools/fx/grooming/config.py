@@ -587,6 +587,12 @@ CLUMP_LEVEL_MIN_SPACINGS = 4.0
 # (Q11), held as its polar radius at SECTION_RAYS equal angles (S4's VEX used 128). SECTION_AUTO = today's section
 # (the card for a mesh lock, the drawn lock's box fill): the built-in setting, so a migrated scene is unchanged.
 SECTION_RAYS = 128
+# the made mesh's ring of a reshaped or measured lock (2026-12-17, the user: "Giam luoi"): at most SECTION_RING_MAX of
+# those rays (a measured lock's many outlines together asked for 89-126: 5,858 faces on hair_base_06). Its corners then
+# lean out by SECTION_RING_LEAN of what would hold every point left out: 0.5 leaves as much hair outside the mesh as all
+# 128 rays do (Helen 11.9 %, Goat 9.4 %; 0: 12.7 / 10.1; 1: 11.0 / 8.8, the mesh fatter than the card)
+SECTION_RING_MAX = 24
+SECTION_RING_LEAN = 0.5
 SECTION_PRESETS: tuple[str, ...] = ("ellipse", "box", "diamond", "star")
 SECTION_AUTO = "auto"
 SECTION_REF = "section:"               # a key's shape "section:<id>" = a drawn outline in `groom_data.sections`

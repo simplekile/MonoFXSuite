@@ -164,7 +164,7 @@ def lock_arrays(data: model.GroomData, lock_id: int, unit_cm: float, layers: dic
 
 
 def _set_arrays(geo, prims, rows: list[dict], keys: list[str], prefix: str = "") -> None:
-    floats = ("fx_p", "fx_r", "fx_sec_u", "fx_sec_a", "fx_sec_R", "fx_sec")
+    floats = ("fx_p", "fx_r", "fx_sec_u", "fx_sec_a", "fx_sec_R", "fx_sec", "fx_sec_lean")
     for name in floats:
         geo.addArrayAttrib(hou.attribType.Prim, prefix + name, hou.attribData.Float)
     geo.addArrayAttrib(hou.attribType.Prim, prefix + "fx_kind", hou.attribData.Int)
