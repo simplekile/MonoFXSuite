@@ -3279,6 +3279,11 @@ user's look in the GUI.
   Not a tool error. Not checked: the tool's Publish, a shot, motion, the lookdev's own material.
   Trạng thái: ✅ the user: "Đưa về 0.2" (2026-12-17). Set on mono_grooming in the open test window (t241, not saved): there the
   override had already moved into a Clump of its own on that lock; its Blend 1.0 -> 0.2, the only value changed.
+- **A lighter made mesh on measured locks** (the user, 2026-12-17: "Giảm lưới", to the lead's about 24 sides a ring): the Mesh
+  display and output gave Helen 343,808 faces (source 196,104). `section_rays` keeps the union of the rays every key needs
+  (within 0.5 %), so a measured lock got 89-126 of 128 sides on each of its 49 rings; the hair and the rig mesh (12,200 faces)
+  do not read it. Wanted: one set of about 24 rays a lock, sharp edges kept, hair unchanged.
+  Trạng thái: ◐ 157 (claude/groom-mesh-lighter).
 - **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
   Display menu bring them back (panel prefs); a node that holds shells shows the section anyway; Add cap / Add sheet go in the
   Tools menu. This changes mockup D's shelf: effects come from the + and the right click. Hidden by hand in the user's open
