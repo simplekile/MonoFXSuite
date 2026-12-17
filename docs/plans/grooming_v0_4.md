@@ -3366,11 +3366,14 @@ user's look in the GUI.
   neck_21 is worse than main (0.45 against 0.26); 9 other Goat locks cross as on main. ✅ #187 merged acd47f5d (the user:
   "ok", 2026-12-17, to opening the PR and merging; pytest 3526 passed). ◐ The user's look in Houdini, before the
   next release ("Mở Houdini", "mở file helen đã chỉnh giống file gốc"): t246_tip_look, main acd47f5d, port 8102, a copy of the
-  saved test scene with the 20 back locks measured again; the slanted ends of the made mesh show right there. ◐ 161
-  (claude/groom-slant-guide, t248_slant_guide): the guide and the strands at slanted ends (the user, 2026-12-17: "cuối lọn
+  saved test scene with the 20 back locks measured again; the slanted ends of the made mesh show right there. ◐ 161 built
+  2c658121 (claude/groom-slant-guide, t248_slant_guide; the lead saw the pictures; guide 42 -> 16 degrees on hair_back_08, no
+  strand crosses; Measure again needed; left: hair_back_13's mesh crosses itself 0.14 cm at its last ring, Goat hair_neck_19 0.26
+  at thickness 1.56; not looked at in Houdini yet, no PR): the guide and the strands at slanted ends (the user, 2026-12-17: "cuối lọn
   hair_back_08 sai, có 1 lọn vắt ngang, có vẻ sai từ phần guide"): the guide turns 42 and 38 degrees near its end and 51 strands
   cross; the same to 0.0 cm before #187, which changed only the mesh there; the 9 hair_back locks with rails and tip rings have
-  a hooked guide. ◐ 162 (claude/groom-rename-lock): rename a lock in the LOCKS tree (the user: "chưa có rename lock à",
+  a hooked guide. ◐ 162 built a5f523b4 (claude/groom-rename-lock; not tried in a real Houdini, no PR; with 161's branch: pytest 3579
+  passed, no conflicts): rename a lock in the LOCKS tree (the user: "chưa có rename lock à",
   then "ok bắt đầu ss mới đi, với đổi tên lock thì thêm thao tác click double"): double-click on its name, F2, right click.
   Also there: a click on a row's name clears the picked Skin / Guide cell (the user: "click vào tên lọn thì deselect cell"). ✅ Those two widths taken back in the open
   test scene on both nodes, the feathering kept (the user: "Trả lại", 2026-12-17); the scene is saved
