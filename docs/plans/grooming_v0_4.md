@@ -3307,6 +3307,9 @@ user's look in the GUI.
   offset). 13 back locks have a second, loose layer in the hand groom: here a random length on that share of the strands.
   Still different: the back tips are less feathered than the hand groom's, a thin see-through strip at the side above the ear, and
   hair_bang_12 in `mono_grooming_new` keeps the user's own density of 500. Script: sandbox `t243_ramps/py/hand_stack.py`.
+  Tip widths of the 20 back locks (the user: "đuôi hair back đang bị ép nhọn à?"; t241_axis/py/tipw.py): the source cards narrow
+  there themselves (hair_back_06 4.5 -> 1.3 cm) and the made mesh, our hair and the hand groom follow them; Clump changes at most
+  0.6 cm, no tip handle is set. Too narrow: hair_back_02 and hair_back_12, 2.9 cm at the tip against the card's 4.1 and the hand groom's 5.4 / 4.3.
 - **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
   Display menu bring them back (panel prefs); a node that holds shells shows the section anyway; Add cap / Add sheet go in the
   Tools menu. This changes mockup D's shelf: effects come from the + and the right click. Hidden by hand in the user's open
