@@ -6671,7 +6671,8 @@ PARM_HELP: dict[str, str] = {
     # -- the node's top
     "display_mode": "What the viewport draws. Mesh: each lock's made mesh (fast, no hair grown). Guides: one curve "
                     "a lock. Hair preview: a share of the strands (Advanced > Preview fraction), for working. Hair: "
-                    "every strand, as published (the slowest: millions of points on a full head).",
+                    "every strand, as published (the slowest: millions of points on a full head). A new "
+                    "node starts at Hair.",
     "play_display": "A lighter display while the timeline plays with Shot deform on, back to Display when it stops. "
                     "Never heavier than Display. Hair deforms about 4 M points a frame (~1 s a frame on Helen); "
                     "Guides or Hair preview keep playback near real time. With Shot deform off nothing cooks while "
@@ -6744,8 +6745,9 @@ PARM_HELP: dict[str, str] = {
                     "lower: lighter, smoother spines.",
     "root_tolerance": "Share of a mesh piece's distance-to-scalp range taken as its root (0 to 0.3). Raise it when "
                       "Detect puts a root too far from the skin.",
-    "round_section": "Below this flatness a cross-section keeps the previous band's axis, so a round lock does not "
-                     "show false twist. Higher: fewer twists on near-round locks.",
+    "round_section": "Below this flatness a cross-section's own width axis is not used, so a round lock does not show "
+                     "false twist: it keeps the previous band's, and a lock measured by its edge loops turns evenly "
+                     "between the flat sections either side. Higher: fewer twists on near-round locks.",
     "root_blend": "Share of each strand's length over which it leaves its root and joins the lock's shape (the "
                   "least Root convergence gives). Higher: a softer root.",
     "unit_cm": "Centimetres in one scene unit (100: metres). Every cm value of the tool goes through it; set it to "
@@ -6906,6 +6908,8 @@ def help_section(ptg=None) -> str:
 def _parm_templates() -> hou.ParmTemplateGroup:
     ptg = hou.ParmTemplateGroup()
     cb = 'from apps.houdini import grooming_adapter; grooming_adapter.on_button(kwargs["node"], "{}")'
+    # the default stays Hair preview (a scene saved at it holds no value of the parm); a node made now gets Hair
+    # (grooming_adapter.on_created)
     ptg.append(hou.MenuParmTemplate(
         "display_mode", "Display", menu_items=config.DISPLAY_MODES,
         menu_labels=("Mesh", "Guides", "Hair preview", "Hair"), default_value=2))

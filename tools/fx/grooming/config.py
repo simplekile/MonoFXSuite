@@ -27,6 +27,7 @@ ATTR_CLUMP_ID = "clump_id"
 NO_OWNER = -1
 
 DISPLAY_MODES: tuple[str, ...] = ("mesh", "guide", "hair_preview", "hair")
+DISPLAY_NEW = "hair"     # what a node made now draws (OnCreated); the parm's default stays Hair preview (saved scenes)
 COLOR_BY: tuple[str, ...] = ("lock", "group", "root_area", "whorl")
 # Color by Whorl (item 3, 2026-12-10): a tagged lock in its whorl's colour (`logic.whorl_color`), the others grey
 NO_WHORL_COLOR: tuple[float, float, float] = (0.32, 0.32, 0.32)
@@ -702,6 +703,14 @@ MEASURED_LOOP_COVER = 0.5              # the loops' strip must hold at least thi
 MEASURED_LOOP_ACROSS_COS = 0.5         # a loop is across the lock when its plane's normal is within 60 deg of the lock
 MEASURED_LOOP_ACROSS_SHARE = 0.9       # ... for at least this share of the loops (the end ones may lean)
 MEASURED_LOOP_SMOOTH = 1.0             # a loop record's outline and centre smoothed along the stations (sigma, stations)
+# A loop's direction along the lock is read to a neighbour at least this share of a station step away: the loops at a
+# root cap lie 0.01-0.04 cm apart (hair_back_17's section was read 64 deg off the lock). Longer reads a bent card's
+# loops flatter (0.125: two of Helen's 60 cards 6 % farther from their mesh)
+MEASURED_CHAIN_REACH = 0.0625
+# The width axis turns at most so fast that a section's edge runs this much sideways per unit of length (tan ~27 deg,
+# at the section's spread about its centre). Lower spreads a real turn farther: 0.3 took hair_back_04 / 20's section
+# 12-14 % farther from the card (p95), 0.5 leaves it within 3 %
+MEASURED_AXIS_SHEAR = 0.5
 # A blunt card end (short past its last loop): the tip's half-width falls at most this much per unit of length
 # (tan ~27 deg). hair_back_11 (5 cm wide, 0.9 cm past its last loop) narrowed to a point there and its strands
 # kinked: 426 strands over 60 deg with Sample, 1,295 with a point. Read only by a Loop record without rails (round 1's

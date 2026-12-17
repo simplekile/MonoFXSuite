@@ -2732,7 +2732,8 @@ class GroomingUI(QWidget):
             self._display_combo.addItem(text, mode)
         self._display_combo.setToolTip(
             f"Display of every lock without its own (right click a row › Display). Hair preview:"
-            f" {int(config.PREVIEW_FRACTION * 100)}% of the strands, at most {config.PREVIEW_MAX_STRANDS:,}")
+            f" {int(config.PREVIEW_FRACTION * 100)}% of the strands, at most {config.PREVIEW_MAX_STRANDS:,}."
+            " A new node starts at Hair")
         self._display_combo.currentIndexChanged.connect(
             lambda _i: None if self._filling else self._fire("set_display", self._display_combo.currentData(), None))
         shown.addWidget(self._display_combo)

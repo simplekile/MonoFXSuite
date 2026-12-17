@@ -85,6 +85,98 @@ def test_loop_record_spaces_stations_evenly_and_reads_the_section():
     assert u[0] == pytest.approx(0.0) and u[-1] == pytest.approx(1.0)
 
 
+def _turning_card(angles, widths, depths, step=0.25, points=24, zs=None):
+    """A tube of elliptic loops along z, each with its own width axis angle (deg) and size, as a quad strip."""
+    P, F = [], []
+    zs = [i * step for i in range(len(angles))] if zs is None else zs
+    a = np.linspace(0, 2 * np.pi, points, endpoint=False)
+    for th, w, d, z in zip(np.radians(angles), widths, depths, zs):
+        x, y = 0.5 * w * np.cos(a), 0.5 * d * np.sin(a)
+        P += list(np.column_stack([x * np.cos(th) - y * np.sin(th), x * np.sin(th) + y * np.cos(th), np.full(points, z)]))
+    for i in range(len(angles) - 1):
+        for j in range(points):
+            F.append([points * i + j, points * i + (j + 1) % points, points * (i + 1) + (j + 1) % points, points * (i + 1) + j])
+    return F, np.asarray(P, float)
+
+
+def _turns(T, A):
+    """The width axis's turn at each station against the one before's carried along (deg)."""
+    out = []
+    for t0, t1, a0, a1 in zip(T, T[1:], A, A[1:]):
+        a = a0 - t1 * (a0 @ t1)
+        out.append(abs(np.degrees(np.arctan2(np.cross(a, a1) @ t1, a @ a1))))
+    return np.array(out)
+
+
+def _ellipse_gap(rec, angle_at, w_at, d_at):
+    """The largest distance between a record's outline points and the tube's ellipse there (along the ray)."""
+    SP, T, SA, SW, SD, Tw, u, SR, SC = rec
+    a = 2 * np.pi * np.arange(SR.shape[1]) / SR.shape[1]
+    worst = 0.0
+    for k in range(3, len(SP) - 3):
+        B = np.cross(T[k], SA[k])
+        X = (SC[k, 0] + SR[k] * np.cos(a))[:, None] * SA[k] * SW[k] / 2 + (SC[k, 1] + SR[k] * np.sin(a))[:, None] * B * SD[k] / 2
+        th, z = np.radians(angle_at(SP[k, 2])), SP[k, 2]
+        x, y = X[:, 0] * np.cos(th) + X[:, 1] * np.sin(th), -X[:, 0] * np.sin(th) + X[:, 1] * np.cos(th)
+        r = np.hypot(x, y)
+        worst = max(worst, float(np.abs(r - r / np.hypot(x / (w_at(z) / 2), y / (d_at(z) / 2))).max()))
+    return worst
+
+
+def test_the_width_axis_turns_without_a_step_where_a_lock_is_near_round():
+    """hair_base_06: flat, near round two thirds down, flat again 40 deg round. The near round loops kept the angle
+    before them and the next one took its own at once: 35 deg in one 0.7 cm station, a step across mesh and hair."""
+    n = 60
+    flat = np.abs(np.linspace(-1, 1, n)) ** 0.7
+    w, d = 3.2 + 0.8 * flat, np.full(n, 3.0)
+    ang = np.where(np.arange(n) < n // 2, 0.0, 40.0)
+    F, P = _turning_card(ang, w, d)
+    rec = logic.loop_record(P, logic.card_rings(F, P, first=P[:24].mean(0)), 49)
+    assert _turns(rec[1], rec[2])[1:-1].max() < 12.0
+    z = np.arange(n) * 0.25
+    gap = _ellipse_gap(rec, lambda s: np.interp(s, z, ang), lambda s: np.interp(s, z, w), lambda s: np.interp(s, z, d))
+    assert gap < 0.06                                            # 3 - 4 cm wide: the outline still is the card
+
+
+def test_a_turn_of_a_flat_lock_is_kept():
+    """A flat card that really twists (90 deg over its length) keeps its own axes: only steps are spread."""
+    n = 60
+    ang = np.linspace(0, 90, n)
+    F, P = _turning_card(ang, np.full(n, 3.0), np.full(n, 1.0))
+    SP, T, SA, *_ = logic.loop_record(P, logic.card_rings(F, P, first=P[:24].mean(0)), 49)
+    want = np.radians(np.interp(SP[:, 2], np.arange(n) * 0.25, ang))
+    off = np.abs(SA[:, 0] * np.sin(want) - SA[:, 1] * np.cos(want))
+    assert np.degrees(np.arcsin(off[2:-2].max())) < 1.5
+
+
+def test_loops_on_top_of_each_other_at_the_root_do_not_turn_the_section():
+    """hair_back_17: the first loops lie 0.01-0.04 cm apart, so the steps between their centres point anywhere; the
+    root section was read across that direction (0.26 cm wide for a 2.1 cm loop, its axis 77 deg off)."""
+    n = 40
+    zs = np.r_[0.0, 0.002, 0.004, 0.006, 0.3 * np.arange(1, n - 3)]
+    F, P = _turning_card(np.zeros(n), np.full(n, 3.0), np.full(n, 1.2), zs=zs)
+    for i, dx in enumerate((0.0, 0.012, -0.004, 0.006)):         # centres a hair's breadth aside
+        P[24 * i:24 * (i + 1), 0] += dx
+    cr = logic.card_rings(F, P, first=P[:24].mean(0))
+    cr = logic.CardRings([list(range(24 * i, 24 * (i + 1))) for i in range(n)], cr.cap0[:0], cr.cap1[:0], "")
+    SP, T, SA, SW, SD, *_ = logic.loop_record(P, cr, 49)
+    assert SW[0] == pytest.approx(3.0, abs=0.05) and SD[0] == pytest.approx(1.2, abs=0.05)
+    assert _turns(T, SA)[:3].max() < 3.0
+
+
+def test_carried_angle_spreads_only_what_is_too_fast():
+    s = np.linspace(0, 10, 101)
+    slow = 0.2 * s
+    size = np.ones(101)
+    assert np.allclose(logic.carried_angle(slow, np.ones(101, bool), s, size, 0.5), slow)
+    step = np.where(s < 5, 0.0, 1.0)
+    got = logic.carried_angle(step, np.ones(101, bool), s, size, 0.5)
+    assert np.abs(np.diff(got)).max() <= 0.5 * 0.1 + 1e-9
+    assert got[0] == pytest.approx(0.0) and got[-1] == pytest.approx(1.0)
+    none = np.zeros(101, bool)                                   # round all along: its own angles are all there is
+    assert np.allclose(logic.carried_angle(slow, none, s, size, 0.5), slow)
+
+
 def test_a_blunt_tip_keeps_its_width_and_middle():
     """A blunt end (1 cm past the last loop of a 4 cm card): the tip narrows only as `tip_keep` lets it and ends on
     the cap's middle, not on a corner (hair_back_11 narrowed to a point in the first build: 1,295 strands over 60 deg
