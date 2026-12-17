@@ -2060,6 +2060,20 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     wrangle and `fx_length_points` places the points (v0.2b's per-strand loop was ~330 ns a point on curled strands);
     the base Length keeps v0.2b's code. In a prim wrangle over long strands, prefer per-point work in a point wrangle
     reading C++ helpers (primuvconvert, primintrinsic) to loops over the strand.
+    At most `config.SECTION_RING_MAX` (24) of them (the user, 2026-12-17, "Giam luoi"): a measured lock's ~25 outlines
+    asked for 89-126 together (Helen 343,808 faces, now 70,466; Goat 403,885 -> 78,832). Over the cap `_best_rays` takes
+    the 24 with the least largest error over all keys, in the section's real proportions (`key_sizes`), and
+    `fx_sec_lean` (read by the made mesh only) moves the corners out by `SECTION_RING_LEAN` 0.65 of what would hold
+    every point left out, so as much hair is outside as before (Helen 11.9 %, Goat 9.4-9.5 %, most of it there with
+    all 128 rays too). A corner's move is bounded by the cut beside it in cm: by the ratio alone a card's thin edge went
+    out 0.31 cm. Old to new mesh at most 0.07 cm (Helen), 0.19 (Goat). Hand-made shapes over the cap: the ellipse (32)
+    and the rounded box (25); star and diamond are as before. Hair and rig mesh never read either: byte-identical.
+    The lean is evened along the lock: each ring's longest line keeps one share of its section's (the least any ring
+    has). Uneven, hair_base_20's root ring came out 0.009 cm long over a narrow one, a waist of 0.0301 in
+    `accept_mesh_root.py` (limit 0.03; 0.0276 on main and now). Never cap each ring at its section's own length: on a
+    round section every line is the longest, so nothing leans. A node measured and saved before gets the light mesh on
+    its first cook, no Measure again. Goat's hair differs by 6e-6 cm in some runs (3 of 16 on main too): compare
+    hashes over several runs.
   - Round 8: a lock with 2 effects or more keeps its strands under its top effect and after it (LockCache `under:`,
     `fx_prefix_tap` / `fx_prefix_load` (since W3: the loop's emissions and `loop_feed`), `fx_pkey` -> lock_keys' `fx_prefix_key` / `fx_start`). An edit of the top effect,
     or an effect added on top, runs that effect alone on them (curled hair_back_05: 0.56 -> 0.17 s, added 0.65 -> 0.25 s;

@@ -330,16 +330,18 @@ def pack_lock(stack: list[fx.LockEffect], unit_cm: float, outlines: dict | None 
     envelope = sec[0] > 0 and sec[2] <= 0
     hit = _RAYS_BY_KEYS.get(id(keys_obj)) if sec_R else None
     if hit is not None and hit[0] is keys_obj and hit[1] == envelope:
-        rays = list(hit[2])     # v0.4 W1: a measured lock's cached keys (the same list object): no digest of its tables
+        rays, lean = list(hit[2]), list(hit[3])     # v0.4 W1: a measured lock's cached keys (the same list object)
     else:
-        rays = section_rays([sec_R[i:i + config.SECTION_RAYS] for i in range(0, len(sec_R), config.SECTION_RAYS)],
-                            envelope=envelope) if sec_R else []
+        rays, lean = section_ring(
+            [sec_R[i:i + config.SECTION_RAYS] for i in range(0, len(sec_R), config.SECTION_RAYS)], envelope=envelope,
+            sizes=key_sizes(keys_obj, measured, flip) if measured is not None else None) if sec_R else ([], [])
         if sec_R and measured is not None:
             if len(_RAYS_BY_KEYS) > 512:
                 _RAYS_BY_KEYS.clear()
-            _RAYS_BY_KEYS[id(keys_obj)] = (keys_obj, envelope, list(rays))     # holds the list: its id stays its own
+            _RAYS_BY_KEYS[id(keys_obj)] = (keys_obj, envelope, list(rays), list(lean))     # holds the list: its id stays its own
     return {"fx_n": len(kinds), "fx_kind": kinds, "fx_p": p, "fx_s": s, "fx_r": ramps,
-            "fx_sec_u": sec_u, "fx_sec_a": sec_a, "fx_sec_R": sec_R, "fx_sec": sec, "fx_sec_rays": rays}
+            "fx_sec_u": sec_u, "fx_sec_a": sec_a, "fx_sec_R": sec_R, "fx_sec": sec, "fx_sec_rays": rays,
+            "fx_sec_lean": lean}
 
 
 # the made mesh of a reshaped lock keeps only the rays its outline needs: an outline is simplified (Douglas-Peucker on
@@ -347,7 +349,7 @@ def pack_lock(stack: list[fx.LockEffect], unit_cm: float, outlines: dict | None 
 # prims a lock; ellipse -> 32 rays, rounded box 25, star 5 / 0.45 17-21, diamond 4-8)
 SECTION_RING_TOL = 0.005
 _RAYS: dict[bytes, list[int]] = {}
-_RAYS_ALL: dict[bytes, list[int]] = {}
+_RAYS_ALL: dict[bytes, tuple[list[int], list[float]]] = {}
 _RAYS_BY_KEYS: dict[int, tuple] = {}
 
 
@@ -375,39 +377,183 @@ def _dp_closed(P, tol: float):
     return np.flatnonzero(keep)
 
 
-def section_rays(tables, envelope: bool = False, tol: float = SECTION_RING_TOL) -> list[int]:
-    """The ray indices (of SECTION_RAYS) a reshaped lock's made-mesh ring keeps: the union over its keys' outlines of the
-    rays a closed-polyline simplification within `tol` keeps (and, when the shape is partly applied, of the outer
-    envelope's: the larger of today's box and the shape on each ray). The same rays on every ring of the lock."""
+def _ring_errors(X, longest: int):
+    """E[a, L]: over every outline of X (n, SECTION_RAYS, 2), the farthest a point strictly between the rays a and a + L
+    lies from the straight line between them."""
+    import numpy as np
+    k = X.shape[1]
+    at = np.arange(k)
+    E = np.zeros((k, longest + 1))
+    for L in range(2, longest + 1):
+        ab = X[:, (at + L) % k] - X                                              # n, k, 2
+        l2 = np.maximum((ab ** 2).sum(-1), 1e-18)
+        Q = X[:, (at[:, None] + np.arange(1, L)) % k] - X[:, :, None]            # n, k, L - 1, 2
+        t = np.clip((Q[..., 0] * ab[:, :, None, 0] + Q[..., 1] * ab[:, :, None, 1]) / l2[:, :, None], 0.0, 1.0)
+        dx, dy = Q[..., 0] - t * ab[:, :, None, 0], Q[..., 1] - t * ab[:, :, None, 1]
+        E[:, L] = np.sqrt((dx * dx + dy * dy).max(axis=(0, 2)))
+    return E
+
+
+def _best_rays(X, count: int) -> list[int]:
+    """At most `count` rays, one set for every outline of X, whose largest error (`_ring_errors`) is the least any set
+    has; of the sets that reach it, one of the least sum of squared errors."""
+    import numpy as np
+    k = X.shape[1]
+    longest = min(k // 2, 3 * -(-k // count))
+    E = _ring_errors(X, longest)
+    far = np.maximum.accumulate(E, axis=1)
+    start = np.arange(k)
+
+    def closes(limit):
+        """The rays from which `count` steps, each as long as the limit lets it be, go round."""
+        step = (far <= limit).sum(axis=1) - 1
+        pos = start.copy()
+        for _ in range(count):
+            pos = pos + step[pos % k]
+        return np.flatnonzero(pos - start >= k)
+
+    levels = np.unique(far)
+    lo, hi = 0, len(levels) - 1
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if len(closes(levels[mid])):
+            hi = mid
+        else:
+            lo = mid + 1
+    s = int(closes(levels[lo])[0])
+    cost = np.where(E <= levels[lo], E ** 2, np.inf)
+    D = np.full(k + 1, np.inf)                              # the least sum from ray s to s + i in c segments
+    D[0] = 0.0
+    back = []
+    at = np.arange(k + 1)[:, None] - np.arange(1, longest + 1)          # where a segment of length L ending at i starts
+    seg = np.where(at >= 0, cost[(s + at) % k, np.arange(1, longest + 1)], np.inf)
+    best, best_c = np.inf, 0
+    for c in range(count):
+        way = np.where(at >= 0, D[at], np.inf) + seg
+        L = np.argmin(way, axis=1)
+        D = way[np.arange(k + 1), L]
+        back.append(L + 1)
+        if D[k] < best:
+            best, best_c = D[k], c
+    out, i = [], k
+    for c in range(best_c, -1, -1):
+        i -= int(back[c][i])
+        out.append((s + i) % k)
+    return sorted(out)
+
+
+def _ring_lean(X, rays) -> list[float]:
+    """Per outline of X, a factor a ray kept: how far out from the centre the ring's corner goes so the points left out
+    lie on both sides of the ring, not all outside it (`config.SECTION_RING_LEAN` of what would hold them all). X in
+    the section's real proportions: a corner never goes out by more than the points beside it lie off the ring (by the
+    ratio alone a flat card's thin edge, far from the centre, went out 0.31 cm for 0.13 cm cut off its side)."""
+    import numpy as np
+    k, m = X.shape[1], len(rays)
+    out = np.ones((len(X), m))
+    for q in range(m):
+        a, b = rays[q], rays[(q + 1) % m]
+        L = (b - a) % k
+        if L < 2:
+            continue
+        A, B, Q = X[:, a, None], X[:, b, None], X[:, (a + np.arange(1, L)) % k]
+        den = A[..., 0] * B[..., 1] - A[..., 1] * B[..., 0]
+        # Q = x A + y B; on the line between the corners x + y = 1
+        s = ((Q[..., 0] * B[..., 1] - Q[..., 1] * B[..., 0]) + (A[..., 0] * Q[..., 1] - A[..., 1] * Q[..., 0]))
+        s = np.where(den > 1e-12, s / np.maximum(den, 1e-12), 1.0).max(axis=1)
+        AB = B - A
+        off = np.abs(AB[..., 0] * (Q - A)[..., 1] - AB[..., 1] * (Q - A)[..., 0])
+        off = (off / np.maximum(np.linalg.norm(AB, axis=-1), 1e-12)).max(axis=1)
+        for r, C in ((q, A), ((q + 1) % m, B)):
+            most = off / np.maximum(np.linalg.norm(C[:, 0], axis=-1), 1e-12)
+            f = 1.0 + config.SECTION_RING_LEAN * np.clip(s - 1.0, 0.0, 1.5 * most)
+            out[:, r] = np.maximum(out[:, r], f)
+    # every ring's longest line (corner to corner) keeps the same share of its section's, that of the ring where it is
+    # least. Uneven, it read as a waist: hair_base_20's root ring came out 0.44 % too long, the ring where the lock is
+    # narrowest none (0.0276 -> 0.0301). The two corners of a line too long each give up half of what is over
+    def lines(P):
+        pp = (P ** 2).sum(axis=-1)
+        return np.sqrt(np.maximum(pp[:, :, None] + pp[:, None] - 2.0 * np.einsum("nie,nje->nij", P, P), 0.0))
+
+    C = X[:, rays]
+    reach = np.maximum(np.linalg.norm(C, axis=-1), 1e-12)
+    section = np.maximum(lines(X).max(axis=(1, 2)), 1e-12)
+    most = section * float((lines(C * out[..., None]).max(axis=(1, 2)) / section).min())
+    for _ in range(8):
+        over = lines(C * out[..., None]).max(axis=2) - most[:, None]             # n, m: each corner's longest line
+        if over.max() <= 1e-6 * section.max():
+            break
+        out = np.maximum(1.0, out - 0.5 * np.maximum(over, 0.0) / reach)
+    return [float(v) for v in out.ravel()]
+
+
+def section_ring(tables, envelope: bool = False, tol: float = SECTION_RING_TOL, sizes=None) -> tuple[list[int], list[float]]:
+    """(rays, lean) of a reshaped lock's made-mesh ring, the same rays on every ring of the lock. The rays: the union
+    over its keys' outlines of the rays a closed-polyline simplification within `tol` keeps (and, when the shape is partly
+    applied, of the outer envelope's: the larger of today's box and the shape on each ray); lean [], the ring lies on the
+    shape. Over `config.SECTION_RING_MAX` of them: the best that many for all the keys together (`_best_rays`), measured
+    in the section's real proportions with `sizes` (half width, half depth a key; a measured lock's card), so a flat
+    card keeps its two thin edges; lean a factor per key and ray (`_ring_lean`)."""
     import hashlib
     import numpy as np
     k = config.SECTION_RAYS
+    tables = [np.asarray(R, dtype=float) for R in tables]
     # v0.4 W1: a measured lock has a key a station (25 on Helen, 1,525 tables a groom, past _RAYS' 512): its whole set
     # is kept by one digest, so a cook looks it up once per lock
-    whole = hashlib.blake2b(b"".join(np.asarray(R, dtype=float).tobytes() for R in tables)
-                            + bytes([int(envelope)]) + repr(tol).encode(), digest_size=16).digest()
+    whole = hashlib.blake2b(b"".join(R.tobytes() for R in tables) + bytes([int(envelope)]) + repr(tol).encode()
+                            + (b"" if sizes is None else np.asarray(sizes, dtype=float).tobytes()), digest_size=16).digest()
     if whole in _RAYS_ALL:
-        return list(_RAYS_ALL[whole])
+        rays, lean = _RAYS_ALL[whole]
+        return list(rays), list(lean)
     th = 2 * math.pi * np.arange(k) / k
+    cs = np.stack([np.cos(th), np.sin(th)], 1)
     out: set[int] = set()
     box = fx.box_table(k)
     for R in tables:
-        R = np.asarray(R, dtype=float)
         key = R.tobytes() + bytes([int(envelope)]) + repr(tol).encode()
         hit = _RAYS.get(key)
         if hit is None:
             hit = set()
             for r in ([R, np.maximum(R, box)] if envelope else [R]):
-                hit |= {int(j) for j in _dp_closed(np.stack([r * np.cos(th), r * np.sin(th)], 1), tol)}
+                hit |= {int(j) for j in _dp_closed(r[:, None] * cs, tol)}
             if len(_RAYS) > 512:
                 _RAYS.clear()
             _RAYS[key] = sorted(hit)
             hit = _RAYS[key]
         out |= set(hit)
+        if len(out) > config.SECTION_RING_MAX:
+            break
+    rays, lean = sorted(out), []
+    if len(rays) > config.SECTION_RING_MAX:
+        T = np.stack(tables)
+        if envelope:                        # what the ring is while the shape is partly applied
+            T = np.maximum(T, box)
+        X = T[:, :, None] * cs
+        size = np.ones((len(T), 2)) if sizes is None else np.asarray(sizes, dtype=float)
+        X = X * size[:, None, :]
+        rays = _best_rays(X, config.SECTION_RING_MAX)
+        lean = _ring_lean(X, rays)
     if len(_RAYS_ALL) > 512:
         _RAYS_ALL.clear()
-    _RAYS_ALL[whole] = sorted(out)
-    return sorted(out)
+    _RAYS_ALL[whole] = (rays, lean)
+    return list(rays), list(lean)
+
+
+def section_rays(tables, envelope: bool = False, tol: float = SECTION_RING_TOL) -> list[int]:
+    """The ray indices (of SECTION_RAYS) of `section_ring`."""
+    return section_ring(tables, envelope, tol)[0]
+
+
+def key_sizes(keys, measured, flip: bool = False):
+    """(half width, half depth) of a measured lock's section at each key, as it was measured; a key with an aspect of
+    its own takes its depth from the width. The handles' factors are left out: only the proportions matter."""
+    import numpy as np
+    u = np.asarray(measured.values("u"), dtype=float)
+    at = np.asarray([k[0] for k in keys], dtype=float)
+    if flip:
+        at = 1.0 - at
+    w, d = (0.5 * np.interp(at, u, np.asarray(measured.values(n), dtype=float)) for n in ("width", "depth"))
+    asp = np.asarray([k[2] for k in keys], dtype=float)
+    return np.stack([w, np.where(asp > 0, asp * w, d)], 1)
 
 
 def _f32(v) -> float:
@@ -452,7 +598,8 @@ def reaching_stack(stack: list[fx.LockEffect], layer_digests: dict | None = None
     return [e for e in stack if e.id in ids]
 
 
-ARRAY_ATTRIBS = ("fx_kind", "fx_p", "fx_s", "fx_r", "fx_sec_u", "fx_sec_a", "fx_sec_R", "fx_sec", "fx_sec_rays")
+ARRAY_ATTRIBS = ("fx_kind", "fx_p", "fx_s", "fx_r", "fx_sec_u", "fx_sec_a", "fx_sec_R", "fx_sec", "fx_sec_rays",
+                 "fx_sec_lean")
 
 __all__ = ["KIND_CODES", "STRIDE", "STR_STRIDE", "P0", "ROOT_FADE_CM", "kink_gain", "acts", "pack_effect", "pack_lock", "section_full",
-           "section_keys", "section_rays", "stack_key", "reaching_stack", "ARRAY_ATTRIBS"]
+           "section_keys", "section_rays", "section_ring", "key_sizes", "stack_key", "reaching_stack", "ARRAY_ATTRIBS"]
