@@ -3359,7 +3359,11 @@ user's look in the GUI.
   the lead's wrong pairing (0.1 / 0.2 cm). Open: Goat hair_neck_19 / 21 fold through themselves above the tip, as before but
   deeper (0.15 -> 0.58, 0.07 -> 0.16 cm); hair outside the made mesh 12.15 -> 12.49 % Helen, 7.64 -> 7.81 % Goat (outside the
   CARD it fell); Tip width 0 on hair_back_11 0.06 -> 0.65 cm; the rig mesh keeps its square tip. Not seen in the GUI. The lead ran pytest on it: 3522 passed, 14
-  skipped. ◐ 161 fixes the two neck locks before the merge (the user: "Sửa cổ Goat trước", 2026-12-17). ✅ Those two widths taken back in the open
+  skipped. ◐ 161 fixes the two neck locks before the merge (the user: "Sửa cổ Goat trước", 2026-12-17). Done in 0e6a99e0
+  (pushed, no PR): the rings on the card start before a bend tighter than the lock is wide. Self-crossing, main / 2e472f97 / now: neck_19
+  0.15 / 0.58 / 0.07 cm (clean at Lock thickness 1; the scene has 1.56), neck_21 0.07 / 0.16 / 0; Goat locks crossing 14 / 13 / 10;
+  Helen's records unchanged. The lead saw fold_hair_neck_19 / 21.png: 21 smooth, 19 a thin crease inside. Left: thickness 1.8 on
+  neck_21 is worse than main (0.45 against 0.26); 9 other Goat locks cross as on main. ○ PR and merge wait for the user. ✅ Those two widths taken back in the open
   test scene on both nodes, the feathering kept (the user: "Trả lại", 2026-12-17); the scene is saved
   ("Lưu scene"; the file before it is t241_axis/work/helen_axis_before_save_1217.hiplc).
 - **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
