@@ -545,8 +545,9 @@ def side_caches(node) -> list[dict]:
             "cap": MESH_COLOR_KEEP_BYTES},
            {"name": "Effect rows", "bytes": sum(grooming_fx._stack_store(nid)["bytes"].values()),
             "cap": grooming_fx.STACK_KEEP_BYTES},
-           {"name": "Whole merges", "bytes": sum(mem(r["geo"]) for s, r in _wholes().items() if s[0] == nid),
-            "cap": None, "count": "the last of each, made mesh and mesh colour"},
+           {"name": "Whole merges", "bytes": sum(mem(r["geo"]) for s, r in _wholes().items() if s[0] == nid)
+            + sum(mem(g) for g in hair_cache().values(nid, OTHERS_MODE)),
+            "cap": None, "count": "the last of each, made mesh, mesh colour and the groom's strands"},
            {"name": "Splits for undo", "bytes": sum(mem(g) for g in _frozen_by_token().values()),
             "cap": None, "count": f"{_FROZEN_KEEP} splits, all nodes"}]
     return out
@@ -4834,9 +4835,8 @@ def cook_hair_packed(sop) -> None:
     gmix = round(config.as_displayed_mix(alpha) if others == config.OTHERS_AS_DISPLAYED else config.GHOST_MIX, 4)
     unpacked = []
     whole, rows = every and not shade, []       # the whole groom as strands: its merge is kept (`_whole_strands`)
-    if not whole:
-        cache.drop(sid, MERGED_LOCK, OTHERS_MODE)
-        _drop_merge_layout(sid, OTHERS_MODE)
+    if shade:
+        _drop_whole(sid)
     for lid, name, g, sp in _cached_hair(sop, with_prim=True):
         # The viewport does not tint embedded geometry with the packed prim's Cd (it drew Helen white):
         # the colour goes inside, on a copy of the lock's strands made once per colour and kept in the
@@ -4856,8 +4856,8 @@ def cook_hair_packed(sop) -> None:
         # strands, so the copies of earlier states (as large as the hair itself, by the count) would only
         # halve what the undo cache holds
         cache.keep_only(sid, lid, mode, (key, gkey))
+        rows.append((lid, name, key, coloured))
         if whole:
-            rows.append((lid, name, key, coloured))
             continue
         prim = geo.createPacked("PackedGeometry")
         if lid in carried:
@@ -4892,6 +4892,9 @@ def cook_hair_packed(sop) -> None:
         geo.merge(g)
     if whole:
         _whole_strands(geo, rows, focus | carried, carried, cache, sid, empty)
+        _watch_whole(sop.parent())
+    elif not _whole_usable(rows, sid):
+        _drop_whole(sid)
 
 
 def _stand_in(strands):
@@ -4913,16 +4916,61 @@ def _stand_in(strands):
 OTHERS_MODE = "others#"
 
 
+def _drop_whole(sid: int) -> None:
+    hair_cache().drop(sid, MERGED_LOCK, OTHERS_MODE)
+    _drop_merge_layout(sid, OTHERS_MODE)
+
+
+def _whole_usable(rows, sid: int) -> bool:
+    """X off with locks picked: the whole groom's merge is not drawn but kept (the user, 2026-12-17: "Dung them RAM"), so
+    clearing the pick does not merge every lock again. Not once it could not be written over any more: more locks changed
+    than `_splice_strands` takes, a lock it does not hold, or a merge without the locks being edited (`_strands_apart`).
+    That also bounds the older strands its record holds to those few locks. Hidden locks may be missing here."""
+    rec = _MERGE_LAYOUT.get((sid, OTHERS_MODE))
+    if rec is None or not rows:
+        return False
+    was = {lid: key for lid, _mode, key in rec[1][1:]}
+    return all(lid in was and repr((lid, name)) in rec[1][0][2] for lid, name, _key, _g in rows) and \
+        sum(was[lid] != key for lid, _name, key, _g in rows) <= SPLICE_MAX_LOCKS
+
+
+def _watch_whole(node) -> None:
+    """The kept merge goes with its node or its scene: the cache itself only looks for deleted nodes when another MONO
+    Grooming node cooks. An undo of the delete merges again."""
+    watched = getattr(sys, "_mono_grooming_whole_watched", None)
+    if watched is None:
+        watched = sys._mono_grooming_whole_watched = set()
+        hou.hipFile.addEventCallback(_scene_gone)
+    sid = node.sessionId()
+    if sid not in watched:
+        watched.add(sid)
+        node.addEventCallback((hou.nodeEventType.BeingDeleted,), _node_gone)
+
+
+def _node_gone(event_type=None, node=None, **_kw) -> None:
+    sid = node.sessionId()
+    _drop_whole(sid)
+    getattr(sys, "_mono_grooming_whole_watched", set()).discard(sid)
+
+
+def _scene_gone(event_type) -> None:
+    if event_type not in (hou.hipFileEventType.BeforeClear, hou.hipFileEventType.BeforeLoad):
+        return
+    for sid in [k[0] for k in _MERGE_LAYOUT if k[1] == OTHERS_MODE] + list(hair_cache().nodes()):
+        _drop_whole(sid)
+    getattr(sys, "_mono_grooming_whole_watched", set()).clear()
+
+
 def _whole_strands(geo, rows, apart: set, carried: set, cache, sid: int, empty) -> None:
     """Every lock as strands, Shade off: the packed prims, then the locks in their order. Merging them (6.5 M points on
-    Helen) takes 0.35-0.45 s, so ONE frozen merge of the groom is kept while it is drawn, whatever is picked (it was made
-    again at every pick): a pick costs nothing, a few locks with other values are written over it (`_splice_strands`), and
-    a drag folds its locks' strands on their roots. An edit that gives the locks in focus other points keeps the
-    rest merged without them instead (`_strands_apart`), so the edits after it cost those locks' own copy. As large as
-    the groom (~0.4 GB on Helen), outside the undo cache's count, as before."""
+    Helen) takes 0.35-0.45 s, so ONE frozen merge of the groom is kept, whatever is picked and with X off too
+    (`_whole_usable`): a pick costs nothing, a few changed locks are written over it or cut out and added again at the
+    end (`_splice_strands`), and a drag folds its locks' strands on their roots. With X on, an edit that gives the
+    locks in focus other points keeps the rest merged without them instead (`_strands_apart`), so the edits after it cost those locks' own copy.
+    As large as the groom (~0.4 GB on Helen), outside the undo cache's count (`side_caches` shows it)."""
     items = [(-1, "", repr([(lid, name) for lid, name, _key, _g in rows]))] + [(lid, "", key) for lid, _n, key, _g in rows]
     key, rec = repr(items), _MERGE_LAYOUT.get((sid, OTHERS_MODE))
-    whole = cache.get(sid, MERGED_LOCK, OTHERS_MODE, key)
+    whole = cache.get(sid, MERGED_LOCK, OTHERS_MODE, key) if rec is not None and rec[0] == key else None
     if whole is None:
         base_key = _apart_key(rows, apart)
         if apart and cache.has(sid, MERGED_LOCK, OTHERS_MODE, base_key):
@@ -4930,9 +4978,12 @@ def _whole_strands(geo, rows, apart: set, carried: set, cache, sid: int, empty) 
             return
         packs = rec[2][0] if rec is not None and rec[1][0] == items[0] else _empty_packs(rows, empty)
         geos = [packs] + [g for _lid, _name, _key, g in rows]
-        whole = _splice_strands(cache, sid, items, geos)
-        if whole is None and apart and rec is not None and len(rec[1]) == len(items) and \
-                {b[0] for a, b in zip(rec[1], items) if a != b} <= apart:
+        # only locks in focus changed, X on: more edits of them follow, each cheaper without them in the merge than cut
+        editing = apart and rec is not None and len(rec[1]) == len(items) and \
+            set(items) - set(rec[1]) <= {it for it in items if it[0] in apart}
+        spliced = _splice_strands(cache, sid, items, geos, may_cut=not editing)
+        whole, order = spliced if spliced is not None else (None, list(range(len(items))))
+        if whole is None and editing:
             _strands_apart(geo, rows, apart, carried, cache, sid, empty)
             return
         if whole is None:
@@ -4943,11 +4994,11 @@ def _whole_strands(geo, rows, apart: set, carried: set, cache, sid: int, empty) 
             whole = work.freeze(read_only=True)
         cache.drop(sid, MERGED_LOCK, OTHERS_MODE)
         cache.put_derived(sid, MERGED_LOCK, OTHERS_MODE, key, whole, 0)
-        _MERGE_LAYOUT[(sid, OTHERS_MODE)] = (key, items, geos)
+        rec = _MERGE_LAYOUT[(sid, OTHERS_MODE)] = (key, [items[i] for i in order], [geos[i] for i in order])
     geo.clear()
     geo.merge(whole)
     if carried:
-        _fold_strands(geo, [(lid, g.intrinsicValue("pointcount")) for lid, _name, _key, g in rows], carried)
+        _fold_strands(geo, [(it[0], g.intrinsicValue("pointcount")) for it, g in zip(rec[1][1:], rec[2][1:])], carried)
 
 
 def _wrangle_range(geo, code: str, cls: str, first: int, count: int, other=None):
@@ -4976,31 +5027,44 @@ def _fold_strands(geo, counts: list, lids: set) -> None:
 _VEX_BIND = {("Float", 1): "f", ("Float", 2): "u", ("Float", 3): "v", ("Float", 4): "p", ("Int", 1): "i", ("String", 1): "s"}
 
 
-def _splice_strands(cache, sid: int, items: list, geos: list):
-    """`_splice_merge` for the whole groom as strands, by VEX on the changed locks' ranges: 10 ms where it took 100. Only
-    strands here (open curves out of the per-lock loop): the same counts and vertex order are the same topology. None:
-    a lock has other strands, another attribute, or a kind VEX does not bind here."""
+def _splice_strands(cache, sid: int, items: list, geos: list, may_cut: bool = True):
+    """The whole groom's merge with a few locks changed, from the last one: (geometry, the parts' order in it, as places
+    in `items`), or None (other locks, too many changed, another attribute, a kind VEX does not bind here). A lock with the
+    same strands and counts gets its new values by VEX on its own range (10 ms); one with other strands (its width, its
+    density, a longer shape) is cut out and merged again at the end (0.15-0.3 s on Helen, where all of them take 0.35-0.45);
+    not `may_cut`: None then."""
     import numpy as np
     from apps.houdini import grooming_masks
     rec = _MERGE_LAYOUT.get((sid, OTHERS_MODE))
-    if rec is None or [a[0] for a in rec[1]] != [b[0] for b in items] or rec[1][0] != items[0]:
+    if rec is None or rec[1][0] != items[0]:
         return None
     old_key, old_items, old_geos = rec
-    changed = [i for i, (a, b) in enumerate(zip(old_items, items)) if a != b]
+    place = {it[0]: i for i, it in enumerate(items)}
+    if len(old_items) != len(items) or {it[0] for it in old_items} != set(place):
+        return None
+    order = [place[it[0]] for it in old_items]              # where each part of the last merge is in `items`
+    changed = [k for k, i in enumerate(order) if old_items[k] != items[i]]
     last = cache.get(sid, MERGED_LOCK, OTHERS_MODE, old_key)
     if last is None or not changed or len(changed) > SPLICE_MAX_LOCKS:
         return None
-    work = []
-    for i in changed:
-        was, now = old_geos[i], geos[i]
-        if _part_schema(was) != _part_schema(now) or now.vertexAttribs() or any(
-                was.intrinsicValue(n) != now.intrinsicValue(n) for n in ("pointcount", "vertexcount", "primitivecount")):
+
+    def first(cls: str, k: int) -> int:
+        return sum(g.intrinsicValue(cls) for g in old_geos[:k])
+
+    work, cut = [], []
+    for k in changed:
+        was, now = old_geos[k], geos[order[k]]
+        if _part_schema(was) != _part_schema(now) or now.vertexAttribs():
             return None
-        if not all(np.array_equal(a, b) for a, b in zip(grooming_masks._vertex_tables(was),
-                                                        grooming_masks._vertex_tables(now))):
-            return None
+        if any(was.intrinsicValue(n) != now.intrinsicValue(n) for n in ("pointcount", "vertexcount", "primitivecount")) \
+                or not all(np.array_equal(a, b) for a, b in zip(grooming_masks._vertex_tables(was),
+                                                                grooming_masks._vertex_tables(now))):
+            if not may_cut:
+                return None
+            cut.append(k)
+            continue
         for cls, count, attribs in (("pt", "pointcount", now.pointAttribs()), ("prim", "primitivecount", now.primAttribs())):
-            first, code = sum(g.intrinsicValue(count) for g in old_geos[:i]), []
+            at, code = first(count, k), []
             for a in attribs:
                 kind = str(a.dataType()).split(".")[-1]
                 spec = None if kind == "String" else _SPLICE_TYPES.get(str(a.numericDataType()).split(".")[-1])
@@ -5013,13 +5077,32 @@ def _splice_strands(cache, sid: int, items: list, geos: list):
                 if bind is None or a.name() == "group":
                     return None
                 code.append(f'{bind}@{a.name()} = {"point" if cls == "pt" else "prim"}(1, "{a.name()}", '
-                            f'@{"ptnum" if cls == "pt" else "primnum"} - {first});')
+                            f'@{"ptnum" if cls == "pt" else "primnum"} - {at});')
             if code:
-                work.append(("\n".join(code), cls, first, now.intrinsicValue(count), now))
+                work.append(("\n".join(code), cls, at, now.intrinsicValue(count), now))
     out = last
-    for code, cls, first, count, now in work:
-        out = _wrangle_range(out, code, cls, first, count, now)
-    return out.freeze(read_only=True)
+    for code, cls, at, count, now in work:
+        out = _wrangle_range(out, code, cls, at, count, now)
+    if cut:
+        ranges = [(first("pointcount", k), old_geos[k].intrinsicValue("pointcount")) for k in cut]
+        out = _without_points(out, [(at, n) for at, n in ranges if n])
+        for k in cut:
+            out.merge(geos[order[k]])
+        order = [i for k, i in enumerate(order) if k not in cut] + [order[k] for k in cut]
+    return out.freeze(read_only=True), order
+
+
+def _without_points(geo, ranges: list):
+    """A copy of `geo` without these ranges of points (first, count) and the strands on them. By points: cutting the
+    same strands by their primitives took ten times as long (0.5 s on 6.5 M points)."""
+    out = hou.Geometry()
+    if not ranges:
+        out.merge(geo)
+        return out
+    verb = hou.sopNodeTypeCategory().nodeVerb("blast")
+    verb.setParms({"group": " ".join(f"{at}-{at + n - 1}" for at, n in ranges), "grouptype": 3})
+    verb.execute(out, [geo])
+    return out
 
 
 def _empty_packs(rows, empty):
