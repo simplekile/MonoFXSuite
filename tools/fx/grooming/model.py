@@ -1550,6 +1550,36 @@ class GroomData:
         self.reassign_effect_lock(orphan_id, lock_id)
         return self.reassign_mask_lock(orphan_id, lock_id)
 
+    # ---- rename (t247) ----
+    def rename_lock(self, lock_id: int, name: str) -> str:
+        """Lock `lock_id`'s name; returns the old one. A lock of the mesh keeps its piece's own name in `mesh_name`,
+        so Detect, Measure again and a new hair mesh still find it; renamed back to it, it is as never renamed.
+        Nothing grows from a name, so no region goes out of date. ValueError for an empty name, or one another lock
+        holds (its name, its piece's, a missing lock's)."""
+        lk = self.lock(lock_id)
+        if lk is None:
+            raise KeyError(lock_id)
+        name = " ".join(str(name).split())
+        if not name:
+            raise ValueError("a lock needs a name")
+        if name == lk.name:
+            return lk.name
+        for x in self.locks:
+            if x is lk:
+                continue
+            if x.name == name:
+                raise ValueError(f"a lock is already named {name}")
+            if x.mesh_name == name:
+                raise ValueError(f"{name} is the hair mesh piece of {x.name}")
+        if any(o.name == name for o in self.orphans):
+            raise ValueError(f"a missing lock is named {name}")
+        if not lk.drawn and not lk.mesh_name:
+            lk.mesh_name = lk.name
+        old, lk.name = lk.name, name
+        if lk.mesh_name == name:
+            lk.mesh_name = ""
+        return old
+
     def reassign_effect_lock(self, old_id: int, new_id: int) -> list[str]:
         """Effects scoped to lock `old_id` (a missing lock) now take `new_id`: the names of those effects."""
         moved = []

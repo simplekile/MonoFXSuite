@@ -623,7 +623,8 @@ class ShotPageMixin:
             self._switch_to(node, why="")
             self._select(node)
         names = set(row.check.at_rest) if row.check else set()
-        ids = [lk.id for lk in self.data().locks if lk.name in names]
+        # t247: a lock renamed since the check is found by its piece's name
+        ids = [lk.id for lk in self.data().locks if lk.name in names or getattr(lk, "mesh_name", "") in names]
         if ids:
             self.select_locks(ids)
             self.view.set_selection(self.selection)

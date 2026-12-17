@@ -262,6 +262,12 @@ def _name_rect(tree, item) -> QRect:
     return QRect(name.left(), rect.top(), name.width(), rect.height())
 
 
+def name_left(tree, item) -> int:
+    """Where a lock row's name starts (after its cells, as `paint_cells` leaves it)."""
+    row = item.data(_ui().COL_NAME, _ui().ROLE_ROW)
+    return cell_rects(tree.z, _name_rect(tree, item), row)[CELL_GUIDE].right() + tree.z.px(8)
+
+
 def plus_rect(z, rect: QRect) -> QRect:
     """The + in a lock row's name cell (paint and hit test share it)."""
     size = max(24, z.px(PLUS_PX))
