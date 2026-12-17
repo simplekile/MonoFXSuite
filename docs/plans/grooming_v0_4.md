@@ -1466,7 +1466,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   claude/grooming-lead-105-b5a255, which nobody writes to any more. The newest state is the last blocks of section 10 (search
   "The ramps of Helen's hand groom"). main is 8c469161 (#180, #182, #183, #184 merged).
   - **Waits on the user, asked and not answered**: (a) 157's lighter made mesh, e28774a1 on claude/groom-mesh-lighter, no PR: open the PR and merge,
-    or first have 157 fix the root of hair_base_20 (0.0301, limit 0.03). Before / after pictures were sent. (b) Helen's back tips:
+    or first have 157 fix the root of hair_base_20 (0.0301, limit 0.03). Before / after pictures were sent.
+    Answered 2026-12-17: "Sửa gốc trước", sent to 157. (b) still open: Helen's back tips:
     feather them more like the hand groom, and widen hair_back_02 and hair_back_12 (last handle's Width; too narrow) or leave.
   - **Test window**: Houdini pid 47436, MCP port 8101, secondary screen, t241_axis/work/helen_axis.hiplc, UNSAVED, the user works in it:
     never save, reload or close it without their word. `mono_grooming` and `mono_grooming_new` hold the groom of
@@ -3304,7 +3305,9 @@ user's look in the GUI.
   Trạng thái: ◐ 157 built it (e28774a1, claude/groom-mesh-lighter, no PR; merges cleanly): at most 24 sides a ring,
   Helen 343,808 -> 70,466 faces, Goat 403,885 -> 78,832; hair and rig mesh byte-identical, as much hair outside as before
   (11.9 %, 9.4-9.5 %). Open: `accept_mesh_root` `as_it_is` reads 0.0301 on hair_base_20 (limit 0.03; main 0.0276), root ring
-  0.009 cm wider; a node measured and saved before was not tried. Waits for the user's word on PR and merge.
+  0.009 cm wider; a node measured and saved before was not tried.
+  ◐ The user: "Sửa gốc trước" (2026-12-17, to lead 160): 157 fixes the root for every measured lock (limit and check unchanged) and tries
+  a node saved with main's build, on the same branch. PR and merge wait for the user's word after its report.
 - **The ramps of Helen's hand groom** (the user, 2026-12-17: "cho ramp và thickness ramp khớp với bản helen làm tóc thủ công";
   the lead took "ramp" as the Clump's Profile). Read from char_Helen_grooming_v007_ref (a copy, t243_ramps): every head hairgen is 0.1 mm
   with one Hair Profile = our preset Thick middle (within 0.002 mm of publish v006). Its 4.6 mm clump level has a Clump Profile a
