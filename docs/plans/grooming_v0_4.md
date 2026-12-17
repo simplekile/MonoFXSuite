@@ -3352,8 +3352,8 @@ user's look in the GUI.
   farthest source point from the made mesh 1.0-1.7 cm on the slanted locks (01 and 13 0.7-0.9), 0.5-0.8 on the pointed ones; bangs and base
   mostly under 0.4. Not looked into: hair_bang_16 1.9, hair_base_15 2.9 (the check's own pairing not ruled out). The lead's Tip width
   on 02 / 12 made it worse: the mesh stands 4.0 / 3.2 cm off the card (1.1 before) as a wide box, the hair 4.3 / 3.3 (3.1 / 2.1): a tip
-  width opens both sides, the card has hair on one. Trạng thái: ○ waits for the user: take those two widths back; a session for rings that
-  follow the slant, after 157 (same files).
+  width opens both sides, the card has hair on one. Trạng thái: ◐ 161 (claude/groom-mesh-tip-slant, the user: "Mở session", 2026-12-17):
+  rings that follow the slant, the hair with them. ○ waits for the user: take those two widths back.
 - **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
   Display menu bring them back (panel prefs); a node that holds shells shows the section anyway; Add cap / Add sheet go in the
   Tools menu. This changes mockup D's shelf: effects come from the + and the right click. Hidden by hand in the user's open
