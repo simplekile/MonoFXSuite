@@ -3353,7 +3353,8 @@ user's look in the GUI.
   mostly under 0.4. Not looked into: hair_bang_16 1.9, hair_base_15 2.9 (the check's own pairing not ruled out). The lead's Tip width
   on 02 / 12 made it worse: the mesh stands 4.0 / 3.2 cm off the card (1.1 before) as a wide box, the hair 4.3 / 3.3 (3.1 / 2.1): a tip
   width opens both sides, the card has hair on one. Trạng thái: ◐ 161 (claude/groom-mesh-tip-slant, the user: "Mở session", 2026-12-17):
-  rings that follow the slant, the hair with them. ○ waits for the user: take those two widths back.
+  rings that follow the slant, the hair with them. ✅ Those two widths taken back in the open
+  test scene on both nodes, the feathering kept (the user: "Trả lại", 2026-12-17); the scene is not saved.
 - **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
   Display menu bring them back (panel prefs); a node that holds shells shows the section anyway; Add cap / Add sheet go in the
   Tools menu. This changes mockup D's shelf: effects come from the + and the right click. Hidden by hand in the user's open
