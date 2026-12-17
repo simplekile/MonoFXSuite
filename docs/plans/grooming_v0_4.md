@@ -1162,7 +1162,7 @@ lesson: "files do not overlap" was wrong once).
 | **W6 Sim fallback** | ✅ 041164f (#143) | Motion per lock, output 4 / input 5, follow sim guides | `build_hda.py`, `grooming_adapter.py`, A5 Properties | M (2) | W5, P11 | — |
 | **W7 Acceptance** | ◐ khung ✅ 19b6b9e (086, item 1 42/42); lớn dần theo wave | `tests/houdini/grooming/accept_v04.py` (`--eq-base`, KNOWN list), grooming-check shot metrics (`qc_metrics.py`: tube follow, root on scalp, stretch, joint turn), control and fault runs | tests, skill `grooming-check` scripts | M (3), grown wave by wave | each wave's items | all |
 | **W8 Check** | ◐ 146 | independent checker on another model; at most 2 fix rounds; GUI real-input pass at UI 1.0 / 1.5 on the secondary monitor (only with the user's yes) | — | check M (2), fixes M (3) | W1-W7 merged | — |
-| **W9 User look, release** | ○ | flipbooks of sh020 / sh025 (transfer anim and Blender anim), the rig in Blender, a short GUI try; `release.ps1` | — | S | W8 | — |
+| **W9 User look, release** | ◐ v0.1.56 released; the look still to do | flipbooks of sh020 / sh025 (transfer anim and Blender anim), the rig in Blender, a short GUI try; `release.ps1` | — | S | W8 | — |
 
 ### W1a model contract (session 083, 2026-12-07; branch `claude/grooming-v04-w1-measured-8f3878`)
 
@@ -1464,7 +1464,9 @@ counted: the production pilot after the release, and any spike that sends a deci
 - **2026-12-17, lead 105 -> lead 160** (the user: "Mở lead mới"). The plan lives on the lead's branch only (it conflicts with
   main's older copy of this file; nothing else on the branch differs but two docs): 160's branch is cut from
   claude/grooming-lead-105-b5a255, which nobody writes to any more. The newest state is the last blocks of section 10 (search
-  "The ramps of Helen's hand groom"). main is 56c76309 (#180, #182-#185 merged).
+  "The ramps of Helen's hand groom"). main is 036c886f (#180, #182-#186 merged).
+  **v0.1.56 is tagged on it** (the user: "release trước đi", "Merge và phát hành", 2026-12-17), before W9's user look and with the made
+  mesh's slanted tip not fixed (named under Known in the notes).
   - **Waits on the user, asked and not answered**: (a) 157's lighter made mesh, e28774a1 on claude/groom-mesh-lighter, no PR: open the PR and merge,
     or first have 157 fix the root of hair_base_20 (0.0301, limit 0.03). Before / after pictures were sent.
     Answered 2026-12-17: "Sửa gốc trước", sent to 157. (b) answered "Tỉa và nới", done 2026-12-17: Helen's back tips:
