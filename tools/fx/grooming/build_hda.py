@@ -3349,6 +3349,20 @@ vector2 area_map(float R[]; float rho; float th) {
 }
 """.replace("@RAYS@", str(config.SECTION_RAYS))
 
+# t245: a measured lock whose card ends on a slant (prim array `tipr_d` on its spine, `model.Measured.tip_rings`, and its
+# places a ring `tipr_n`): past station i0 its rings are the card's own, each place an offset in the spine's frame at its
+# own u, so the edits that move the spine or scale the section carry them as they carry the rails. The made mesh lays its
+# rings there and Section fills them with the strands of a lock not on rails (one on rails follows the same edges)
+VEX_TIP_RING_LIB = r"""
+// place x (fractional) round a ring of m places: the two places beside it and how far between
+void tipr_pick(float x; int m; export int a; export int b; export float f) {
+    float y = x - m * floor(x / m);
+    a = int(floor(y)) % m;
+    b = (a + 1) % m;
+    f = y - floor(y);
+}
+"""
+
 VEX_CLUMP_EDGE = VEX_FX_SECTION_LIB + """// t202 (edge fill): hairclump pulls each strand towards its clump's centre, and a clump at the lock's edge has its
 // centre inside the lock: Helen hair_base_17's hair spanned 0.91 of its mesh before Clump, 0.81 after, inside the made
 // mesh's outline on both sides (the user's report). Per stretch of the lock (@NB@ bands of u) and per direction about
@@ -3571,7 +3585,7 @@ for (int j = 0; j < ns; j++) {
     .replace("@ER@", repr(float(config.EDGE_RHO))).replace("@BR@", repr(float(config.BLUE_EDGE_RHO))) \
     .replace("@BLUE@", "1" if config.SECTION_BLUE_NOISE else "0")
 
-VEX_FX_SECTION = VEX_FX_LIB + VEX_FX_SECTION_LIB + r"""// Section shape, 2 (S4): each strand point to the same place in the
+VEX_FX_SECTION = VEX_FX_LIB + VEX_FX_SECTION_LIB + VEX_TIP_RING_LIB + r"""// Section shape, 2 (S4): each strand point to the same place in the
 // section key's shape at its u along the lock (the area-keeping map, the lock's section box: Q14), blended by its
 // weight; the root fan re-aimed at the new join point. Input 1 the lock's spine (keys on fx_sec_*), 2 fx_cur
 int pr = pointprims(0, @ptnum)[0];
@@ -3621,7 +3635,75 @@ foreach (float uu; uus) {
     append(targ, c + a * (0.5 * (bx[0] + bx[1]) + q.x * hx) + b * (0.5 * (bx[2] + bx[3]) + q.y * hy));
     if (opened) { append(ox, 0.5 * (bx[0] + bx[1]) + q.x * hx); append(oy, 0.5 * (bx[2] + bx[3]) + q.y * hy); }
 }
-vector Pt = targ[1] + (root - targ[0]) * (1 - smooth(0, ub, us));
+vector at = targ[1];
+// t245: past station i0 of a lock whose card ends on a slant the strand keeps the place it has in the section there: its
+// share of the way through the lock between the two places of the ring above and below it, on the card's own rings
+// (a share of the way out from a ring's middle left the cupped end, whose middle lies off the card)
+int tn = len(fsr) > 4 && fsr[4] > 0 ? prim(1, "tipr_n", 0) : 0;
+if (tn > 0) {
+    float td[] = prim(1, "tipr_d", 0);
+    int K = int(td[0]), i0 = int(td[1]);
+    float g = ul * (K - 1) - i0;
+    if (g > 0) {
+        float u_ = float(i0) / (K - 1), asp;
+        float R[] = keys_at(1, 0, "", u_, asp), bx[] = sec_box(1, u_, drawn_lk);
+        float rho = lerp(rho0, rho1, 1 - smooth(@TF0@, @TF1@, ul));
+        vector2 q = area_map(R, rho, th);
+        float xt = atan2(q.y, q.x) / (2 * M_PI) * tn, xb = xt, yt = 1e30, yb = -1e30;
+        for (int j = 0; j < KR; j++) {
+            float h0 = 2 * M_PI * j / KR, h1 = 2 * M_PI * (j + 1) / KR, r0 = R[j], r1 = R[(j + 1) % KR];
+            float ax = r0 * cos(h0) - q.x, bx_ = r1 * cos(h1) - q.x;
+            if (ax * bx_ > 0 || ax == bx_) continue;
+            float f = ax / (ax - bx_), y = lerp(r0 * sin(h0), r1 * sin(h1), f);
+            if (y >= q.y && y < yt) { yt = y; xt = (j + f) / KR * tn; }
+            if (y < q.y && y > yb) { yb = y; xb = (j + f) / KR * tn; }
+        }
+        // over the outline's chord (its rim is round between two rays): the place it has on it
+        if (yt > 1e29 && yb > -1e29) { yt = q.y; xt = atan2(q.y, q.x) / (2 * M_PI) * tn; }
+        if (yb < -1e29 && yt < 1e29) { yb = q.y; xb = atan2(q.y, q.x) / (2 * M_PI) * tn; }
+        float through = yt < 1e29 && yt - yb > 1e-6 ? clamp((q.y - yb) / (yt - yb), 0, 1) : 0.5;
+        float wm = prim(1, "width_mult", 0), tm = prim(1, "depth_mult", 0), tmin = prim(1, "depth_min", 0);
+        if (wm <= 0) wm = 1;
+        if (tm <= 0) tm = 1;
+        int hw = haspointattrib(1, "edit_wf");
+        vector uv0 = set(u_, 0, 0);
+        float w_ = primuv(1, "lock_width", 0, uv0), d_ = primuv(1, "lock_thick", 0, uv0);
+        if (hw) { w_ *= primuv(1, "edit_wf", 0, uv0); d_ *= primuv(1, "edit_tf", 0, uv0); }
+        d_ = max(d_, 1e-9);
+        tm *= max(d_, tmin * w_) / d_;
+        int k0 = min(int(floor(g)), K - 2 - i0);
+        vector ends[];
+        for (int k = k0; k <= k0 + 1; k++) {
+            if (k == 0) {
+                vector c = primuv(1, "P", 0, uv0), t = normalize(primuv(1, "tangentu", 0, uv0)), a = primuv(1, "lock_axis", 0, uv0);
+                a = normalize(a - t * dot(a, t));
+                append(ends, c + a * (0.5 * (bx[0] + bx[1]) + q.x * 0.5 * (bx[1] - bx[0]))
+                               + cross(t, a) * (0.5 * (bx[2] + bx[3]) + q.y * 0.5 * (bx[3] - bx[2])));
+                continue;
+            }
+            vector two[];
+            float xs[] = array(xb, xt);
+            foreach (float x; xs) {
+                int ma, mb; float f;
+                tipr_pick(x, tn, ma, mb, f);
+                vector Y[];
+                int ms[] = array(ma, mb);
+                foreach (int m; ms) {
+                    int b0 = 4 + ((k - 1) * tn + m) * 4;
+                    vector uv = set(td[b0], 0, 0);
+                    vector c = primuv(1, "P", 0, uv), t = normalize(primuv(1, "tangentu", 0, uv)), a = primuv(1, "lock_axis", 0, uv);
+                    a = normalize(a - t * dot(a, t));
+                    float fw = hw ? primuv(1, "edit_wf", 0, uv) : 1.0, ft = hw ? primuv(1, "edit_tf", 0, uv) : 1.0;
+                    append(Y, c + a * (td[b0 + 1] * wm * fw) + cross(t, a) * (td[b0 + 2] * tm * ft) + t * td[b0 + 3]);
+                }
+                append(two, lerp(Y[0], Y[1], f));
+            }
+            append(ends, lerp(two[0], two[1], through));
+        }
+        at = lerp(ends[0], ends[1], g - k0);
+    }
+}
+vector Pt = at + (root - targ[0]) * (1 - smooth(0, ub, us));
 if (opened) {
     vector A[] = prim(1, "tip_a", 0), B[] = prim(1, "tip_b", 0);
     Pt += tip_add(qw, qd, A, B, ul, ox[2], oy[3]) * smooth(0, ub, us);
@@ -4248,7 +4330,7 @@ v@fp_axis = cos(tilt) * a + sin(tilt) * m;
 v@fp_tan = t;
 """
 
-VEX_DRAWN_CARDS = VEX_TILT_FN + VEX_FX_SECTION_LIB + VEX_ROOT_WIDE_FN + VEX_ROOT_FILL_FN + r"""// B7' items 11 / 14 (the user, 2026-12-03): the MADE MESH: every lock (a drawn one's proxy card, a mesh lock's
+VEX_DRAWN_CARDS = VEX_TILT_FN + VEX_FX_SECTION_LIB + VEX_TIP_RING_LIB + VEX_ROOT_WIDE_FN + VEX_ROOT_FILL_FN + r"""// B7' items 11 / 14 (the user, 2026-12-03): the MADE MESH: every lock (a drawn one's proxy card, a mesh lock's
 // mesh as its hair is grown) built from its spine and section, for the mesh display and output 2 "Mesh" (so it can go
 // back to modelling). Input 1 SPINES (the edited spine): a tube round each spine, its section the oval the strands
 // fill (lock_width x edit_wf across, with Lock width x; lock_thick x edit_tf through, with Lock thickness x, raised to
@@ -4322,6 +4404,12 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
     vector TA[] = prim(1, "tip_a", pr), TB[] = prim(1, "tip_b", pr);
     float SX[], SY[]; vector SP[];
     if (tip) { resize(SX, n * NL); resize(SY, n * NL); resize(SP, n * NL); }
+    // t245: the rings of a card that ends on a slant, while every Section key is the measured card
+    int tn = full && len(fsec) > 4 && fsec[4] > 0 ? prim(1, "tipr_n", pr) : 0;
+    float td[];
+    if (tn > 0) { td = prim(1, "tipr_d", pr); if (int(td[0]) != n) tn = 0; }
+    vector CC[], TN[], AX[]; float AG[];
+    if (tn > 0) { resize(CC, n); resize(TN, n); resize(AX, n); resize(AG, n); }
     float WW[] = root_wide(1, pts, "lock_width"), DD[] = root_wide(1, pts, "lock_thick");
     int reach = root_reach(n);
     float FW[], FT[], W0[], D0[];                               // the handles' factors, the spine's own sizes x them
@@ -4341,6 +4429,7 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
         vector b = cross(t, a);
         float ang = len(tl) > 0 ? tilt_at_s(tl, sh_, S[i]) : 0.0;
         vector a2 = cos(ang) * a + sin(ang) * b, b2 = cross(t, a2);
+        if (tn > 0) { CC[i] = c; TN[i] = t; AX[i] = a; AG[i] = ang; }
         float fw = FW[i], ft = FT[i];
         float rk = i < reach ? smooth(0, reach, i) : 1.0;       // 0 at the root, 1 from the root stretch's end on
         float tm_at = tmin * rk;
@@ -4401,6 +4490,39 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
             setpointattrib(0, "piece", np, pc);
             ring[i * N + j] = np;
             if (tip) { SX[i * N + j] = sx; SY[i * N + j] = sy; SP[i * N + j] = c + a2 * sx + b2 * sy; }
+        }
+    }
+    // t245: past i0 the card's own rings (`logic.tip_rings`), the last one its slanted end edge
+    if (tn > 0) {
+        int i0 = int(td[1]);
+        float th0 = max(DD[i0], 1e-9), sc = max(th0, tmin * WW[i0]) / th0;      // Minimum depth, as at station i0
+        for (int i = i0 + 1; i < n; i++) {
+            vector Y[]; resize(Y, tn);
+            vector mid = 0;
+            for (int m = 0; m < tn; m++) {
+                int at = 4 + ((i - i0 - 1) * tn + m) * 4;
+                float x = clamp(td[at], 0, 1) * (n - 1);
+                int s = min(int(floor(x)), n - 2);
+                float f = x - s;
+                vector t = normalize(lerp(TN[s], TN[s + 1], f)), a = lerp(AX[s], AX[s + 1], f);
+                a = normalize(a - t * dot(a, t));
+                vector b = cross(t, a);
+                float ang = lerp(AG[s], AG[s + 1], f);
+                vector a2 = cos(ang) * a + sin(ang) * b, b2 = cross(t, a2);
+                Y[m] = lerp(CC[s], CC[s + 1], f) + a2 * (td[at + 1] * wm_ * lerp(FW[s], FW[s + 1], f))
+                     + b2 * (td[at + 2] * tm_ * sc * lerp(FT[s], FT[s + 1], f)) + t * td[at + 3];
+                mid += Y[m] / tn;
+            }
+            for (int j = 0; j < NL; j++) {
+                float x = float(rays[j]) / KR * tn;
+                int at = 5 + (i - i0 - 1) * NL + j;
+                float ln = at < len(fsec) ? fsec[at] : 1.0;     // capped rays: the corners lean out (effects_net.tip_ring)
+                int ma, mb; float f;
+                tipr_pick(x, tn, ma, mb, f);
+                vector q = mid + (lerp(Y[ma], Y[mb], f) - mid) * ln;
+                setpointattrib(0, "P", ring[i * NL + j], q);
+                if (tip) SP[i * NL + j] = q;
+            }
         }
     }
     // the open tip: each ring point's own offset before the tip added back, as the strands' (strand_tip)

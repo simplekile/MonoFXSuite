@@ -343,6 +343,9 @@ class Measured:
                rail's share across the width, then (NT + NB) x S places (u, a, b), the top chain's rails then the bottom
                one's; "" (any other record) = no
                rails, the lock grows from its spine and sections as before. Written only when set.
+      tip_rings  (t245) a Loop record whose card ends on a slant (`logic.tip_rings`): [K, i0, M, v], then M places
+               (u, a, b, t) a ring for the stations past i0: the made mesh's rings there, and what the hair fills. ""
+               (any other record): the sections to the end, as before. Written only when set.
     Anything not in this list is refused (`NewerRecord`)."""
     date: str = ""
     piece: str = ""
@@ -363,6 +366,7 @@ class Measured:
     method: str = ""
     note: str = ""
     rails: str = ""
+    tip_rings: str = ""
 
     def values(self, name: str) -> tuple[float, ...]:
         """One array, flat. `centre` of a record made before it (empty): 0 0 a station, the spine."""
@@ -380,7 +384,8 @@ class Measured:
     @classmethod
     def make(cls, *, u, points, tangent, axis, width, depth, twist, outline, root_gap=(0.0, 0.0),
              root_gap_v=((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)), date: str = "", piece: str = "", samples: int = 0,
-             unit_cm: float = 1.0, centre=None, method: str = "", note: str = "", rails=None) -> "Measured":
+             unit_cm: float = 1.0, centre=None, method: str = "", note: str = "", rails=None,
+             tip_rings=None) -> "Measured":
         """From per-station values (lists or numpy arrays); ValueError when they do not make a record `clean_measured`
         keeps."""
         def flat(rows):
@@ -398,7 +403,8 @@ class Measured:
                 twist=_encode(flat(twist)), outline=_encode(flat(outline), "%.6g"),
                 root_gap=_encode(flat(root_gap)), root_gap_v=_encode(flat(root_gap_v)),
                 centre=_encode(flat(centre)) if centre is not None else "", method=str(method), note=str(note),
-                rails=_encode(flat(rails)) if rails is not None and len(rails) else "")
+                rails=_encode(flat(rails)) if rails is not None and len(rails) else "",
+                tip_rings=_encode(flat(tip_rings)) if tip_rings is not None and len(tip_rings) else "")
         out = clean_measured(asdict(m))
         if out is None:
             raise ValueError("not a measured lock record")
@@ -406,9 +412,9 @@ class Measured:
 
 
 def measured_raw(m: "Measured") -> dict:
-    """A record as stored: `method`, `note`, `rails` only when set (t165: a record made before stays as it was)."""
+    """A record as stored: `method`, `note`, `rails`, `tip_rings` only when set (t165: a record made before stays as it was)."""
     out = asdict(m)
-    for name in ("method", "note", "rails"):
+    for name in ("method", "note", "rails", "tip_rings"):
         if not out.get(name):
             out.pop(name, None)
     return out
@@ -485,10 +491,12 @@ def clean_measured(raw) -> "Measured | None":
             want = n * k if name in MEASURED_ARRAYS else n
             if len(_decode(text)) != want:
                 return None
-        for name in ("date", "piece", "method", "note", "rails"):
+        for name in ("date", "piece", "method", "note", "rails", "tip_rings"):
             if not isinstance(raw.get(name, ""), str):
                 return None
         if raw.get("rails", "") and not rails_ok(_decode(raw["rails"])):
+            return None
+        if raw.get("tip_rings", "") and not tip_rings_ok(_decode(raw["tip_rings"]), k):
             return None
         if raw.get("method", "") not in ("",) + config.MEASURE_METHODS:
             raise NewerRecord(f"a measured lock was measured by {raw.get('method')!r}: made by a newer MonoFX Suite; "
@@ -498,6 +506,7 @@ def clean_measured(raw) -> "Measured | None":
             return None
         return Measured(date=raw.get("date", ""), piece=raw.get("piece", ""), samples=samples, unit_cm=float(unit),
                         k=k, method=raw.get("method", ""), note=raw.get("note", ""), rails=raw.get("rails", ""),
+                        tip_rings=raw.get("tip_rings", ""),
                         **out)
     except NewerRecord:
         raise
@@ -523,7 +532,7 @@ def _record_fields(m: Measured) -> dict:
     """A record's fields as stored: `method` / `note` only when set (t165), so a record made before them keeps its
     digest and its bytes."""
     out = dict(m.__dict__)
-    for name in ("method", "note", "rails"):
+    for name in ("method", "note", "rails", "tip_rings"):
         if not out.get(name):
             out.pop(name, None)
     return out
@@ -535,6 +544,15 @@ def rails_ok(v) -> bool:
         return False
     nt, nb, ns = int(v[0]), int(v[1]), int(v[2])
     return nt >= 2 and nb >= 2 and ns >= 2 and 0.0 < v[3] <= 1.0 and len(v) == 4 + (nt + nb) * (1 + ns * 3)
+
+
+def tip_rings_ok(v, k: int) -> bool:
+    """A record's `tip_rings` numbers hang together: for its own k stations, one ring past i0 at least, 3 places at
+    least, the count right."""
+    if len(v) < 4 or any(x != int(x) for x in v[:3]):
+        return False
+    i0, m = int(v[1]), int(v[2])
+    return int(v[0]) == k and 0 <= i0 < k - 1 and m >= 3 and 0.0 <= v[3] < m and len(v) == 4 + (k - 1 - i0) * m * 4
 
 
 def measured_digest(m: Measured, flip: bool = False) -> str:
@@ -2491,7 +2509,7 @@ class GroomData:
             if lk.get("measured") is None or not measured:
                 lk.pop("measured", None)     # schema 11: only on a measured lock (older data stays as it was)
             else:
-                for name in ("method", "note", "rails"):   # t165: only when set (a record made before stays as it was)
+                for name in ("method", "note", "rails", "tip_rings"):   # t165: only when set (a record made before stays as it was)
                     if not lk["measured"].get(name):
                         lk["measured"].pop(name, None)
         return json.dumps(out, ensure_ascii=False, sort_keys=True, indent=1, default=_json_default)
@@ -2703,7 +2721,7 @@ def _renamed(d: Any, names: dict[str, str]) -> Any:
 __all__ = [
     "SCHEMA", "BUILTIN_DEFAULTS", "SETTING_KEYS", "SECTION_SETTING", "STRAND_RAMP_SETTING", "VIEWPORT_COLOR_SETTING", "PAINT_KINDS", "FILL_KINDS",
     "SHADE_LOOK_SETTING", "SHADE_LOOK_KEYS", "clean_shade_look",
-    "Measured", "NewerRecord", "clean_measured", "MEASURED_ARRAYS", "rails_ok",
+    "Measured", "NewerRecord", "clean_measured", "MEASURED_ARRAYS", "rails_ok", "tip_rings_ok",
     "RigLock", "RigRecord", "RigGroup", "RigPending", "clean_rig", "clean_rig_pending", "rig_numbers",
     "measured_digest", "measured_section", "measured_by",
     "Group", "Lock", "Orphan", "Shell", "SHELL_KINDS", "SHELL_STARTS", "clean_part", "MaskLayer", "Section", "Point", "Whorl", "GroomData", "migrate", "numeric",

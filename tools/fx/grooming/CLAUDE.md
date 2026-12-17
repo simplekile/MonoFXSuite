@@ -4145,6 +4145,35 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     well (up to 1,700 of 6.5 M points, 2.4e-5 cm), so compare sets of runs or points, never one hash of each build.
   - An edit's made mesh cook is main's (70 ms). Checks: `tests/test_grooming_mesh_root.py`; hython
     `tests/houdini/grooming/accept_mesh_root.py <suite> <scene> <out>` (6 of 7 fail on main). Not in the GUI.
+- The end of a measured lock whose card is cut on a slant (t245, 2026-12-17, the user comparing a lock's tip with its card;
+  sandbox `tests/t245_mesh_tip/`):
+  - Cause: the record kept only sections square to the spine. On a slanted end those rings are steps, they cross where the
+    spine turns, and a spine that leaves the card (no rails: hair_back_20 / 03 / 11) ended the lock in a square stub.
+  - `logic.tip_rings`: from station i0 on the rings are the card's rails cut at equal shares of what each has left; the
+    last ring is the card's own end edge. Stored as `model.Measured.tip_rings` (written only when set, schema unchanged),
+    on the spine as `tipr_d` / `tipr_n`. Places are offsets in the spine's frame at their own u, so handles, tilt, widths
+    and an open tip carry them. Where the square section is off the card (its hull), that goes over the next rings
+    ((1 - k / n) ^ 4), or the first ring jumped and turned the strands.
+  - Only a lock whose end is wide: over `MEASURED_TIP_END` 0.4 of its widest and `MEASURED_TIP_SLANT` a station long.
+    A pointed card keeps its sections (tip rings on 38 pointed Goat locks gave 12 new crossings). Helen 12 locks, Goat 6.
+  - Made mesh: the same topology, the rays picked for sections and tip rings together, the ones that cross least
+    (`effects_net.tip_ring`, `_strip_crossings`), the card's point always one of them. Hair: a lock on rails already followed
+    those edges; one without goes by `fx_section` onto the tip rings, by its share through the lock.
+  - A record made before has none: the lock keeps its old end until Measure again. NOT the rig mesh (output 3): its rings
+    stay square, and the guide of a lock without rails still runs past the card.
+  - Where the lock bends tighter than it is wide, sections square to the spine go through each other inside the bend (Goat
+    hair_neck_19 / 21, stations 30-32). i0 lay past it (35), so the tip rings start before the first station where a side of
+    the sections runs on by less than `MEASURED_TIP_FOLD` 0.35 of the spine's step (`logic.section_advance`, under 0 =
+    through each other): the rails go round the bend as the card does. Looked for from `MEASURED_TIP_FROM` on, only on a
+    lock that gets tip rings. Four Goat locks move (neck_19 / 21, top_10 / 11; clean as measured), no Helen record.
+  - Known: a lock with no tip rings can still cross at a bend (Goat hair_neck_18, hair_top_35 / 36), as before t245. An
+    edit can bring crossings back, the rays being picked for the lock as measured: Lock thickness x 1.56 with width x 1.16
+    on hair_neck_19 0.07 cm (main 0.15), x 1.8 and over 0.2-0.6; at a slanted end a handle's Width x 1.5, Tip width 0
+    (hair_back_11 0.65) or the tip dragged 5 cm (hair_back_20 0.06). Hair outside the made mesh rose a
+    little (Helen 12.2 -> 12.5 %), since the old mesh overshot the card; hair outside the CARD fell (18.7 -> 17.9 %).
+  - Comparing a lock with its card: pair them by the piece Detect matched, never by the hair's nearest mesh: that paired
+    hair_bang_16 with bang_17's card and hair_base_15 with base_06's, and read 1.9 / 2.9 cm where they are 0.1 / 0.2 off.
+  - Check: `tests/test_grooming_tip_rings.py`.
 - The groom USD's layout (F2 / F3, 2026-12-15, `usd_paths.py`; the user's call): every lock is one BasisCurves
   prim at `/groom/<group>/<lock>`, `/groom` (`config.GROOM_USD_ROOT`) the default prim, for Publish and a shot's cache alike, so lookdev binds
   a material on the group and it reaches the hair in the shot. It was `/groom/<lock>` (no compatibility path: grooming
