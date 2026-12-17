@@ -3267,7 +3267,17 @@ user's look in the GUI.
 
 - **The user looks at Helen on main** (2026-12-16, "Mở bản mới"): Houdini with main 9501c30f on a copy, helen_user_176.hiplc
   (t233_user_main, port 8101); the old build's window stays open with the user's unsaved Random min 0.75 on All locks.
-  Trạng thái: ◐ 105 waits for the user's word on the hair (hair_base_08's tip), then a Karma test render.
+  Trạng thái: ✅ Karma test render done (below); ◐ the user's word on the look and on hair_base_08's Clump.
+- **Karma test render of Helen** (the user, 2026-12-17: "Render thử"; headless, t242_karma): main 8c469161's code on a copy of
+  the user's scene at rest, 60 locks measured again (hair_bang_01 kept: Measure again would drop its Section edits), 173,379
+  strands at their own width (0.1 mm), written as USD curves by a test script, not by the tool's Publish; Karma Hair on
+  Karma XPU, 1200 x 1500 at 256 spp: 58-100 s a picture. Six views and close-ups: the locks keep the card's shape,
+  hair_base_06 is smooth, no bald patch but one. That one is hair_base_08: it alone holds its own Clump 1.0 (a lock override in
+  the user's scene; every other lock reads 0.2), so it gathers in separate tufts, shows the scalp at the side and
+  stands in tufts at the crown, white under the rim light; its tight tip (the open question above) is most likely the
+  same. With every Clump at 0.2 the side gap is closed; with Clump off the crown is closed too (0.2 not looked at there).
+  Not a tool error. Not checked: the tool's Publish, a shot, motion, the lookdev's own material.
+  Trạng thái: ◐ the user picks hair_base_08's Clump.
 - **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
   Display menu bring them back (panel prefs); a node that holds shells shows the section anyway; Add cap / Add sheet go in the
   Tools menu. This changes mockup D's shelf: effects come from the + and the right click. Hidden by hand in the user's open
