@@ -6744,8 +6744,9 @@ PARM_HELP: dict[str, str] = {
                     "lower: lighter, smoother spines.",
     "root_tolerance": "Share of a mesh piece's distance-to-scalp range taken as its root (0 to 0.3). Raise it when "
                       "Detect puts a root too far from the skin.",
-    "round_section": "Below this flatness a cross-section keeps the previous band's axis, so a round lock does not "
-                     "show false twist. Higher: fewer twists on near-round locks.",
+    "round_section": "Below this flatness a cross-section's own width axis is not used, so a round lock does not show "
+                     "false twist: it keeps the previous band's, and a lock measured by its edge loops turns evenly "
+                     "between the flat sections either side. Higher: fewer twists on near-round locks.",
     "root_blend": "Share of each strand's length over which it leaves its root and joins the lock's shape (the "
                   "least Root convergence gives). Higher: a softer root.",
     "unit_cm": "Centimetres in one scene unit (100: metres). Every cm value of the tool goes through it; set it to "

@@ -2911,6 +2911,25 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     hair_back_11 40 -> 106). A cap on the width's change per station is the option left to decide. The Goat's tails are
     bad before this (p95 125 -> 152): run-on locks whose spine ends far from the card's point (hair_neck_19,
     hair_top_40 4.2 cm gap, hair_top_03); that is the spine's step, not the slicing.
+  - The width axis without steps (2026-12-17, the user: hair_base_06's mesh had a step across it two thirds down; sandbox
+    `tests/t157_section_axis/`, `numbers.txt`, pictures, `py/`). Two causes in `logic.loop_record`, both only there
+    (Samples' axis goes through `spine_smooth`'s flatness-weighted blur):
+    (1) A near round loop (`round_section`) kept the angle before it and the next flat one took its own at once. Now
+    `carried_angle`: round loops turn evenly between their flat neighbours, then a turn faster than
+    `MEASURED_AXIS_SHEAR` (0.5, the section edge's sideways run per unit of length) is spread by the mean of its two
+    Lipschitz envelopes; a slower one (a card that really twists) is left to the bit. The axis is only the frame width,
+    depth, outline and rails are read in, so a turned frame holds the same shape.
+    (2) Station 1: loops modelled 0.01-0.04 cm apart at a root cap; the step from centre to centre points anywhere, and
+    the section was read across it (hair_back_17's 2.1 cm root loop 0.26 cm wide, a flared root in Mesh). Now
+    `chain_tangents`: a neighbour at least `MEASURED_CHAIN_REACH` of a station step away, by straight distance (by arc
+    the zigzag itself counted). Leaving out loops that lean on that bad direction was tried: hair_back_03 33 -> 47 deg.
+    Steps over 15 deg: Helen 12 locks -> 4, Goat 23 -> 6. hair_base_06 35 -> 14, hair_back_17 / 07 77 -> 3, hair_back_20 /
+    04 54 -> 38 and 40 (the card's flat side really changes there: a smaller shear leaves the card), hair_base_08 30 and
+    hair_base_09 16 unchanged (their 0.8 cm wide tips turn so). Distance to the card the same on Helen (mesh p95 0.284 cm both),
+    Goat 0.552 -> 0.547; Goat strands over 60 deg 16,995 -> 9,660, thirteen locks to 0. More cards pass `rail_turn`:
+    Helen 46 -> 47 on rails (hair_back_04: its hair now follows the card's edges, its mesh tip is as uneven as
+    hair_back_08's; its mirror hair_back_20 stays at 56 deg, off rails), Goat 34 -> 40.
+    A record already on a node is not changed: Measure again.
   - Measure by edge loops (t165, 2026-12-09, the user: "để 2 cách, mặc định đọc theo loop"; sandbox
     `tests/t165_loops/`): two methods, Settings > "Measure locks by" Edge loops (default) / Samples (panel prefs
     `measure_method`, no undo step; `controller.measure_method` passes it to `measure_locks` / `measure_again`).

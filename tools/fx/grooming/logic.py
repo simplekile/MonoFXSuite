@@ -3156,13 +3156,59 @@ def tip_keep(size, past):
     return float(_np().clip(1.0 - 2.0 * config.MEASURED_LOOP_TIP_SLOPE * max(float(past), 0.0) / float(size), lo, 1.0))
 
 
+def carried_angle(angle, tells, arc, size, shear: float = config.MEASURED_AXIS_SHEAR):
+    """Pure (numpy): the width axis's angle (radians, no sign: mod pi) along a lock without steps. `tells`: the sections
+    whose own angle says something; the others (near round) take the angle between their neighbours' by `arc`, past
+    the ends the nearest one's. Then the turn is spread where it is faster than the section can take: `shear` is the most the edge
+    of a section (`size`, its spread about the centre) may run sideways per unit of length. The mean of the two envelopes of that slope: no faster anywhere, and an angle that never was
+    faster stays as it is. The axis is only the frame the width, depth, outline and rails are read in, so a turned
+    frame still holds the card's shape."""
+    np = _np()
+    th = np.asarray(angle, dtype=float).copy()
+    s = np.asarray(arc, dtype=float)
+    ok = np.asarray(tells, dtype=bool)
+    if len(th) < 2:
+        return th
+    if not ok.any():
+        ok = np.ones(len(th), dtype=bool)
+    i = np.flatnonzero(ok)
+    th = np.interp(s, s[i], np.unwrap(2.0 * th[i]) / 2.0)
+    rate = shear / np.maximum(np.asarray(size, dtype=float), 1e-12)
+    far = np.r_[0.0, np.cumsum(0.5 * (rate[1:] + rate[:-1]) * np.diff(s))]
+    reach = np.abs(far[:, None] - far[None, :])
+    return 0.5 * ((th[None, :] - reach).max(axis=1) + (th[None, :] + reach).min(axis=1))
+
+
+def chain_tangents(centres, reach: float):
+    """Pure (numpy): the direction of a chain of loop centres at each one: the mean of the directions to a neighbour
+    on either side, the nearest one `reach` or more away (else the end one, which counts by its share of `reach`).
+    Evenly spaced loops use the next one either side. Loops modelled on top of each other at a card's root cap (Helen's
+    hair_back, 0.01-0.04 cm apart) have centres whose steps point anywhere, 118 deg off the lock at worst: read across
+    that direction the 2.1 cm wide root loop of hair_back_17 came out 0.26 cm wide with its axis 77 deg off."""
+    np = _np()
+    C = np.asarray(centres, dtype=float)
+    n = len(C)
+    T = np.zeros_like(C)
+    for k in range(n):
+        for way in (-1, 1):
+            j, end = k + way, 0 if way < 0 else n - 1
+            if not 0 <= j < n:
+                continue
+            while j != end and float(np.linalg.norm(C[j] - C[k])) < reach:
+                j += way
+            v = (C[j] - C[k]) * way
+            T[k] += v / max(float(np.linalg.norm(v)), reach, 1e-12)
+        T[k] /= max(float(np.linalg.norm(T[k])), 1e-12)
+    return T
+
+
 def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = False,
                 round_section: float = 0.15, smooth: float = config.MEASURED_LOOP_SMOOTH, faces=None,
                 cut_tip: bool = True):
     """Pure (numpy, t165): a measured record from a card's loops (`card_rings`). Each loop gives a section: its
-    centre (`_ring_centre`), the width axis from its points' spread in a frame carried along the loops (as
-    spine_build's bands: a loop rounder than `round_section` keeps the one before's), width / depth its points'
-    extent along that axis / through it, the outline the polar radius of its hull about its box's middle
+    centre (`_ring_centre`), the width axis from its points' spread in a frame carried along the loops (a loop
+    rounder than `round_section` turns evenly between its neighbours, no turn is a step: `carried_angle`), width / depth its
+    points' extent along that axis / through it, the outline the polar radius of its hull about its box's middle
     (`cut_outline`, half box), that middle as the centre. The spine runs through the loops' centres and on to the
     card's points past the end loops: at the tip end (the last loop, or the first with `tip_at_start`) as far as its
     farthest point past the loop, width and depth what `tip_keep` leaves of the loop's, off the loop's axis toward the
@@ -3187,10 +3233,8 @@ def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = Fa
     if n < 2:
         raise ValueError("a loop record needs two loops at least")
     cen = np.asarray([_ring_centre(Q) for Q in loops])
-    d = np.diff(cen, axis=0)
-    d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)
-    tan = np.vstack([d[:1], d[:-1] + d[1:], d[-1:]])
-    tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-12)
+    gone = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(cen, axis=0), axis=1))]
+    tan = chain_tangents(cen, config.MEASURED_CHAIN_REACH * float(gone[-1]) / max(int(stations) - 1, 1))
 
     def transport(T):
         t0 = T[0]
@@ -3207,22 +3251,17 @@ def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = Fa
 
     # per loop: the width axis (principal axis of its edges, length weighted) in the carried frame
     F1, F2 = transport(tan)
-    TH = np.zeros(n)
+    TH, size, tells = np.zeros(n), np.zeros(n), np.ones(n, dtype=bool)
     for k, Q in enumerate(loops):
         R_ = np.roll(Q, -1, axis=0)
         mid, w = 0.5 * (Q + R_) - cen[k], np.linalg.norm(R_ - Q, axis=1)
         x, y = mid @ F1[k], mid @ F2[k]
         sxx, syy, sxy = float((w * x * x).sum()), float((w * y * y).sum()), float((w * x * y).sum())
-        th = 0.5 * math.atan2(2 * sxy, sxx - syy)
+        TH[k] = 0.5 * math.atan2(2 * sxy, sxx - syy)
+        size[k] = math.sqrt((sxx + syy) / max(float(w.sum()), 1e-20))
         aniso = math.sqrt((sxx - syy) ** 2 + 4 * sxy * sxy) / max(sxx + syy, 1e-20)
-        if k > 0:
-            if aniso < round_section:
-                th = TH[k - 1]
-            while th - TH[k - 1] > math.pi / 2:
-                th -= math.pi
-            while th - TH[k - 1] < -math.pi / 2:
-                th += math.pi
-        TH[k] = th
+        tells[k] = aniso >= round_section
+    TH = carried_angle(TH, tells, gone, size)
     A = np.cos(TH)[:, None] * F1 + np.sin(TH)[:, None] * F2
     B = np.cross(tan, A)
     W, D, Cb = np.zeros(n), np.zeros(n), np.zeros((n, 2))
