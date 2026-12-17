@@ -3340,7 +3340,11 @@ user's look in the GUI.
   'Outside root area' 10 ms; its estimate for lock to lock in the GUI after: 115-135 ms); none -> lock is 410-440 ms, not 605 (the script counted a later
   event); ◐ 157 keeps the merged groom with X off for
   clearing a pick (the user, 2026-12-17: "Dùng thêm RAM", about +390 MB on Helen). #183 (6d1f23f5, draft): headless
-  371 -> 23 ms, 400 MB kept, the same bytes in 101 states (157's report); a GUI run waits for the user's yes.
+  371 -> 23 ms, 400 MB kept, the same bytes in 101 states (157's report); ✅ in the GUI (run5, and main right after it, run6): clearing
+  771 -> 369 ms with the panel open, 716 -> 375 with its poll stopped; the pictures are the same; the strands the same
+  as main's in 11 states of the lead's own (edits, hide, 25 picks), memory no higher there. ○ waits for the user's
+  word to merge. Seen on main too: opening one scene twice moves a few strand points by up to 0.03 mm
+  (hair_base_05 the most; about ten others by 0.0002 mm), so two sessions are not byte-identical.
 - **The user's check on a new node (2026-12-17):** ◐ 157: (1) hair_base_06's Mesh breaks two thirds down: Measured's
   width axis turns ~35 degrees in one step where the lock is near round (12 locks over 15; notes
   `105_section_axis_jump.md`); (2) a new node's display is Hair, not Hair preview ("nên để hair là mặc định đi").
