@@ -3347,4 +3347,7 @@ user's look in the GUI.
   (hair_base_05 the most; about ten others by 0.0002 mm), so two sessions are not byte-identical.
 - **The user's check on a new node (2026-12-17):** ◐ 157: (1) hair_base_06's Mesh breaks two thirds down: Measured's
   width axis turns ~35 degrees in one step where the lock is near round (12 locks over 15; notes
-  `105_section_axis_jump.md`); (2) a new node's display is Hair, not Hair preview ("nên để hair là mặc định đi").
+  `105_section_axis_jump.md`); (2) a new node's display is Hair, not Hair preview ("nên để hair là mặc định đi"). #184 (4411eec6,
+  draft): hair_base_06 35 -> 14 degrees a step, smooth in Mesh, Hair and the rig mesh; locks over 15 degrees Helen
+  12 -> 4, the Goat 23 -> 6 (157; the lead measured Helen again: 4). hair_back_04's hair now follows the card's edge, its
+  mesh tip is bumpier. A measured node needs Measure again. It conflicts with #183 in the changelog only. ○ a GUI look.
