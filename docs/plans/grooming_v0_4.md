@@ -3293,7 +3293,17 @@ user's look in the GUI.
   new node has no Clump. Rendered beside the hand groom: the ramps alone change little. What the hand groom has besides: clump
   at blend 1 in two or three levels (2.2 cm on the upper hair, 4.6 mm, 1.1 mm with stray rate 0.445 and curling), Frizz up to 4 mm, and random length
   0.9-1.02 on 12 of 33 back locks: its feathered tips against our blunt ones.
-  Trạng thái: ✅ ramps set; ○ clump levels, stray, frizz and random length as the hand groom (the user's word).
+  Trạng thái: ✅ ramps set; ✅ clump levels, strays, frizz, random length and density (the user's "Làm tiếp",
+  then "giảm density giống bản gốc", 2026-12-17), set on `mono_grooming` and `mono_grooming_new` in the test window, not saved.
+  Density per group 724 (back) / 742 (base) / 809 (bang) hairs/cm2 instead of 1500: 85,111 strands against the hand
+  groom's 85,145 (it was 173,379). One Clump effect a level, so each has its own stray and crossover: 2.2 cm on the
+  bangs only, 4.6 mm, then 1.1 mm (stray 0.445). The hand groom's own blend of 1 is not copied: the tool's Hair Clump moved strands 4-10 times
+  further at blend 1 (the hand groom blends its 4.6 mm level linearly) and opened gaps, so blends are 0.05-0.5, tuned on
+  measured offsets, then lowered on hair_base where dark gaps showed; its 2.2 cm level was dropped there. Frizz is
+  even along the strand: 0.9 mm measured on the back, 0.35 mm elsewhere (the 4 mm read before is a parameter, not the
+  offset). 13 back locks have a second, loose layer in the hand groom: here a random length on that share of the strands.
+  Still different: the back tips are less feathered than the hand groom's, a thin see-through strip at the side above the ear, and
+  hair_bang_12 in `mono_grooming_new` keeps the user's own density of 500. Script: sandbox `t243_ramps/py/hand_stack.py`.
 - **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
   Display menu bring them back (panel prefs); a node that holds shells shows the section anyway; Add cap / Add sheet go in the
   Tools menu. This changes mockup D's shelf: effects come from the + and the right click. Hidden by hand in the user's open
