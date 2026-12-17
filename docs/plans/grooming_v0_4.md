@@ -3338,7 +3338,16 @@ user's look in the GUI.
   back's two clump levels rise to blend 0.35 / 0.3 at the ends by a ramp from 65 % of the strand (0.05 / 0.11 before it, as it was):
   0.8 opened gaps. Tip width 0.85 on hair_back_02 (2.9 -> 5.1 cm), 0.7 on hair_back_12 (2.9 -> 4.0). Strand count as before, no
   node errors. Known: both are 1.7-2.6 cm wider than the hand groom at 80 % of their length; the hand groom's tufts are still crisper.
-  Seen in Karma stills on the rest pose (a headless copy), not looked at in the window's viewport.
+  Seen in Karma stills on the rest pose (a headless copy) and in the window's viewport.
+- **The made mesh's tip against the source's** (the user, 2026-12-17, two wireframes: "đuôi mesh gốc và đuôi mesh gen đang trông ntn", "xem
+  lưới ấy"; t244_back_tips/py/meshtip.py, wire.py, work/wire_tips.png). The source's back cards end on a long slant running to a
+  point at one side, their loops bending along it. Ours has straight rings across the spine, few of them there: the slant becomes steps, rings
+  cross each other (hair_back_02 / 04 / 12), and hair_back_20, the user's picture, ends in a square stub. Over the last 18 % of the length,
+  farthest source point from the made mesh 1.0-1.7 cm on the slanted locks (01 and 13 0.7-0.9), 0.5-0.8 on the pointed ones; bangs and base
+  mostly under 0.4. Not looked into: hair_bang_16 1.9, hair_base_15 2.9 (the check's own pairing not ruled out). The lead's Tip width
+  on 02 / 12 made it worse: the mesh stands 4.0 / 3.2 cm off the card (1.1 before) as a wide box, the hair 4.3 / 3.3 (3.1 / 2.1): a tip
+  width opens both sides, the card has hair on one. Trạng thái: ○ waits for the user: take those two widths back; a session for rings that
+  follow the slant, after 157 (same files).
 - **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
   Display menu bring them back (panel prefs); a node that holds shells shows the section anyway; Add cap / Add sheet go in the
   Tools menu. This changes mockup D's shelf: effects come from the + and the right click. Hidden by hand in the user's open
