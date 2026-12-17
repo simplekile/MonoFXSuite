@@ -1464,8 +1464,8 @@ counted: the production pilot after the release, and any spike that sends a deci
 - **2026-12-17, lead 105 -> lead 160** (the user: "Mở lead mới"). The plan lives on the lead's branch only (it conflicts with
   main's older copy of this file; nothing else on the branch differs but two docs): 160's branch is cut from
   claude/grooming-lead-105-b5a255, which nobody writes to any more. The newest state is the last blocks of section 10 (search
-  "The ramps of Helen's hand groom"). main is 036c886f (#180, #182-#186 merged).
-  **v0.1.56 is tagged on it** (the user: "release trước đi", "Merge và phát hành", 2026-12-17), before W9's user look and with the made
+  "The ramps of Helen's hand groom"). main is acd47f5d (#180, #182-#187 merged).
+  **v0.1.56 is tagged on 036c886f (#186)** (the user: "release trước đi", "Merge và phát hành", 2026-12-17), before W9's user look and with the made
   mesh's slanted tip not fixed (named under Known in the notes).
   - **Waits on the user, asked and not answered**: (a) 157's lighter made mesh, e28774a1 on claude/groom-mesh-lighter, no PR: open the PR and merge,
     or first have 157 fix the root of hair_base_20 (0.0301, limit 0.03). Before / after pictures were sent.
@@ -3352,7 +3352,7 @@ user's look in the GUI.
   farthest source point from the made mesh 1.0-1.7 cm on the slanted locks (01 and 13 0.7-0.9), 0.5-0.8 on the pointed ones; bangs and base
   mostly under 0.4. Not looked into: hair_bang_16 1.9, hair_base_15 2.9 (the check's own pairing not ruled out). The lead's Tip width
   on 02 / 12 made it worse: the mesh stands 4.0 / 3.2 cm off the card (1.1 before) as a wide box, the hair 4.3 / 3.3 (3.1 / 2.1): a tip
-  width opens both sides, the card has hair on one. Trạng thái: ◐ 161 (claude/groom-mesh-tip-slant, the user: "Mở session", 2026-12-17):
+  width opens both sides, the card has hair on one. Trạng thái: ✅ 161 (claude/groom-mesh-tip-slant, the user: "Mở session", 2026-12-17):
   rings that follow the slant, the hair with them. Built, 2e472f97, pushed, no PR; the lead read the diff and the wireframes
   (t245_mesh_tip/grabs/sheet1-3.png). 161's numbers: 12 Helen locks change, farthest source point 0.6-1.7 -> 0.3-0.6 cm,
   crossing rings 5 -> 0 locks, same faces and strands; a lock measured before needs Measure again. hair_bang_16 / hair_base_15 were
@@ -3363,7 +3363,8 @@ user's look in the GUI.
   (pushed, no PR): the rings on the card start before a bend tighter than the lock is wide. Self-crossing, main / 2e472f97 / now: neck_19
   0.15 / 0.58 / 0.07 cm (clean at Lock thickness 1; the scene has 1.56), neck_21 0.07 / 0.16 / 0; Goat locks crossing 14 / 13 / 10;
   Helen's records unchanged. The lead saw fold_hair_neck_19 / 21.png: 21 smooth, 19 a thin crease inside. Left: thickness 1.8 on
-  neck_21 is worse than main (0.45 against 0.26); 9 other Goat locks cross as on main. ○ PR and merge wait for the user. ✅ Those two widths taken back in the open
+  neck_21 is worse than main (0.45 against 0.26); 9 other Goat locks cross as on main. ✅ #187 merged acd47f5d (the user:
+  "ok", 2026-12-17, to opening the PR and merging; pytest 3526 passed). ○ The user's look in Houdini, before the next release. ✅ Those two widths taken back in the open
   test scene on both nodes, the feathering kept (the user: "Trả lại", 2026-12-17); the scene is saved
   ("Lưu scene"; the file before it is t241_axis/work/helen_axis_before_save_1217.hiplc).
 - **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
