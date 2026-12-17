@@ -185,6 +185,19 @@ def walk():
     yield "X off: drag ends", lambda: (move(A, 0.4), carry(None))
     yield "X off: undo the move", lambda: hou.undos.performUndo()
     yield "all again", lambda: view(None)
+    # with X off the whole groom's merge is kept: edits of the picked lock, then the pick cleared
+    for name, edit in (("moved 0.5 cm", lambda: move(A, 0.5)), ("moved 3 cm", lambda: move(A, 3)),
+                       ("denser", lambda: denser(A, 1.2)), ("D hidden", lambda: hide(D, True)),
+                       ("A and B denser", lambda: (denser(A, 1.1), denser(B, 1.1)))):
+        yield f"X off, {name}: pick", lambda: view([A])
+        yield f"X off, {name}: edit", edit
+        yield f"X off, {name}: clear", lambda: view(None)
+        yield f"X off, {name}: pick again", lambda: view([B])
+        yield f"X off, {name}: undone", lambda n=1 + (name == "A and B denser"): [hou.undos.performUndo() for _ in range(n)]
+        yield f"X off, {name}: clear after the undo", lambda: view(None)
+    yield "X off: isolate A and B", lambda: (view([A]), ga.set_isolate(node, [A, B]))
+    yield "X off: isolate off", lambda: ga.set_isolate(node, None)
+    yield "X off: clear after the isolate", lambda: view(None)
 
 
 def run(fn, look=True):
@@ -201,7 +214,7 @@ def run(fn, look=True):
         t = clock()
         node.cook()
         ms = 1000 * (clock() - t)
-        got[name] = {"ms": ms, "mem": memory()}
+        got[name] = {"ms": ms, "mem": memory(), "held": len(cache.values(node.sessionId(), ga.OTHERS_MODE))}
         if look:
             got[name].update(picture=picture(), schema=schema())
     return got
@@ -240,6 +253,7 @@ C.add("memory, MB committed", None, {w: {"most": max(v["mem"] for r in times[w] 
                                          "at the end": [r["all again"]["mem"] for r in times[w]],
                                          "X on, one picked": [r["X on: A"]["mem"] for r in times[w]],
                                          "nothing picked": [r["Ghost: nothing picked"]["mem"] for r in times[w]],
+                                         "X off, picked after a clear": [r["X off, moved 0.5 cm: pick"]["mem"] for r in times[w]],
                                          "X off, one picked": [r["X off: A"]["mem"] for r in times[w]]} for w in times})
 
 side = {"new": [], "old": []}
@@ -252,6 +266,16 @@ for _ in range(5):
 C.add("the Side row reads the same", side["new answers"] == side["old answers"] and len(side["new answers"]) > 0,
       {"locks": len(side["new answers"]), "new ms": round(statistics.median(side["new"]), 1),
        "old ms": round(statistics.median(side["old"]), 1)})
+most = max(v["held"] for r in [seen["new"], *times["new"]] for v in r.values())
+C.add("one merge of the groom is held at most", most == 1, most, 1)
+ga.cook_hair_packed = NEW
+for locks in ([A], None, [A]):
+    view(locks)
+    node.cook()
+sid, kept = node.sessionId(), len(ga.hair_cache().values(node.sessionId(), ga.OTHERS_MODE))
+node.destroy()
+left = len(ga.hair_cache().values(sid, ga.OTHERS_MODE)) + len([k for k in ga._MERGE_LAYOUT if k == (sid, ga.OTHERS_MODE)])
+C.add("it is kept with X off and goes with its node", (kept, left) == (1, 0), {"picked, X off": kept, "node deleted": left})
 C.write(done=True)
 for i in C.items:
     if i["item"] != "cook of each state":

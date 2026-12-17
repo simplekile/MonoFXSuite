@@ -3081,10 +3081,16 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
       geometry there (a merge of 0.35 s), kept frozen whatever is picked (`_whole_strands`, 2026-12-16): a merge of one
       frozen geometry shares its data (1 ms), so a pick with X on takes ~30 ms instead of ~415. A drag folds its locks'
       range on one point and its release writes the new strands over it, both by VEX on that range (`_wrangle_range`,
-      6 ms; through Python's P they took 85). An edit that changes a lock's strand count cannot: the other locks are
-      merged once without it (`_strands_apart`, ~0.5 s the first time, then as before). One state, ~0.4 GB on Helen, only
-      while the whole groom is drawn: with X off a pick drops it, so deselecting merges again (~0.35 s).
-      Check: `accept_pick.py` (the old and the new cook in one process, the same bytes per lock in 68 states).
+      6 ms; through Python's P they took 85). An edit that gives the picked locks other points
+      (width, density, a longer shape) keeps the other locks merged once without them while X is on (`_strands_apart`,
+      ~0.5 s the first time, then 0.15); elsewhere the lock is cut out and added again at the end (2026-12-17, 0.15-0.3 s;
+      cut by POINTS: blast by the same primitives took 0.5 s), so the strands' order in output 0 is not the locks' order:
+      the record's own order is (`_MERGE_LAYOUT`).
+      With X off the merge is kept too (the user, 2026-12-17: "Dùng thêm RAM"), so clearing a pick does not merge
+      61 locks again; it is dropped when it could not be written over any more (`_whole_usable`), with Shade on, and when
+      the node is deleted or the scene closed (`_watch_whole`: the cache alone looks for deleted nodes only when another
+      node cooks). One state a node, ~0.35-0.4 GB on Helen.
+      Check: `accept_pick.py` (the old and the new cook in one process, the same bytes per lock in 101 states).
     - What a pick must not do (159's measures): `auto_sides` reads the guides in bulk (81 -> 2 ms), a click on hair
       fills Properties once (`_follow_picks(show=)`). From the action's end to the picture is the viewport's, 220-490 ms
       in the GUI, not split yet.
