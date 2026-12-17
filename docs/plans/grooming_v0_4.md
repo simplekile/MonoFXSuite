@@ -3353,7 +3353,12 @@ user's look in the GUI.
   mostly under 0.4. Not looked into: hair_bang_16 1.9, hair_base_15 2.9 (the check's own pairing not ruled out). The lead's Tip width
   on 02 / 12 made it worse: the mesh stands 4.0 / 3.2 cm off the card (1.1 before) as a wide box, the hair 4.3 / 3.3 (3.1 / 2.1): a tip
   width opens both sides, the card has hair on one. Trạng thái: ◐ 161 (claude/groom-mesh-tip-slant, the user: "Mở session", 2026-12-17):
-  rings that follow the slant, the hair with them. ✅ Those two widths taken back in the open
+  rings that follow the slant, the hair with them. Built, 2e472f97, pushed, no PR; the lead read the diff and the wireframes
+  (t245_mesh_tip/grabs/sheet1-3.png). 161's numbers: 12 Helen locks change, farthest source point 0.6-1.7 -> 0.3-0.6 cm,
+  crossing rings 5 -> 0 locks, same faces and strands; a lock measured before needs Measure again. hair_bang_16 / hair_base_15 were
+  the lead's wrong pairing (0.1 / 0.2 cm). Open: Goat hair_neck_19 / 21 fold through themselves above the tip, as before but
+  deeper (0.15 -> 0.58, 0.07 -> 0.16 cm); hair outside the made mesh 12.15 -> 12.49 % Helen, 7.64 -> 7.81 % Goat (outside the
+  CARD it fell); Tip width 0 on hair_back_11 0.06 -> 0.65 cm; the rig mesh keeps its square tip. Not seen in the GUI. ✅ Those two widths taken back in the open
   test scene on both nodes, the feathering kept (the user: "Trả lại", 2026-12-17); the scene is saved
   ("Lưu scene"; the file before it is t241_axis/work/helen_axis_before_save_1217.hiplc).
 - **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
