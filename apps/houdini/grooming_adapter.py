@@ -158,7 +158,7 @@ _KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "whorl_
                      "mesh_piece",                          # v0.4 W1: a measured lock's piece, read by no step
                                                             # of the loop (-1 with input 1 unwired)
                      config.ATTR_STRAND_RAMP, config.ATTR_STRAND_RAMP_N,    # a lock's Thickness ramp: the same
-                     "measured", "rail_d", "rail_n",        # t200 OL21: in the key only for a lock with a record
+                     "measured", "rail_d", "rail_n", "tipr_d", "tipr_n",    # t200 OL21: in the key only for a lock with a record
                                                             # (cook_lock_keys)
                      *grooming_fx.KEY_SKIP_ATTRIBS}         # v0.3: the stack reaches the key as `fx_key`
 # Spine point attributes left out of a lock's key: B7''s width / thickness factors (edit_section) follow from the
@@ -3104,6 +3104,8 @@ ATTR_MEASURED = "measured"
 ATTR_MESH_PIECE = "mesh_piece"
 ATTR_RAILS = "rail_d"          # t165 round 3: a Loop record's rails on its spine prim (`model.Measured.rails`)
 ATTR_RAIL_N = "rail_n"         # ... and their count (0: none), read per point where the array would be copied
+ATTR_TIP_RINGS = "tipr_d"      # t245: the rings of a card's slanted end the same way (`model.Measured.tip_rings`)
+ATTR_TIP_RING_N = "tipr_n"     # ... and their places a ring (0: none)
 
 
 def _ensure(geo, kind, name: str, default):
@@ -3167,6 +3169,15 @@ def inject_measured(geo, ids: list[int], data: model.GroomData, token=None) -> l
                 rv = m.values("rails")
                 poly.setAttribValue(ra, rv)
                 poly.setAttribValue(ATTR_RAIL_N, int(rv[0]) + int(rv[1]))
+    if any(m.tip_rings for m in recs):
+        ta = geo.findPrimAttrib(ATTR_TIP_RINGS) or geo.addArrayAttrib(hou.attribType.Prim, ATTR_TIP_RINGS,
+                                                                      hou.attribData.Float, 1)
+        _ensure(geo, hou.attribType.Prim, ATTR_TIP_RING_N, 0)
+        for m, poly in zip(recs, polys):
+            if m.tip_rings:
+                tv = m.values("tip_rings")
+                poly.setAttribValue(ta, tv)
+                poly.setAttribValue(ATTR_TIP_RING_N, int(tv[2]))
     # t169f: the new spines' prim values in bulk (one call an attribute; was 11 calls a spine)
     m0 = len(kept)
 
@@ -3348,9 +3359,13 @@ def measure_records(node, lock_ids: Iterable[int] | None = None,
                         LP, LT, LA, LW, LD, LTw, LU, LR, LC = logic.loop_record(
                             DP[local], cr, len(P), tip_at_start=flip, round_section=round_section, faces=fcs,
                             cut_tip=False)
+                    # t245: a card that ends on a slant: the lock's last rings turn into its end edge
+                    tips = None
+                    if not flip and dist is not None:
+                        tips = logic.tip_rings(DP[local], fcs, cr, LP, LT, LA, LW, LD, LR, LC, dist[local])
                     out[lid] = model.Measured.make(u=LU, points=LP, tangent=LT, axis=LA, width=LW, depth=LD,
                                                    twist=LTw, outline=LR, centre=LC, samples=0,
-                                                   method=config.MEASURE_LOOP, rails=rails, **gaps)
+                                                   method=config.MEASURE_LOOP, rails=rails, tip_rings=tips, **gaps)
                     continue
         tag = dict(method=config.MEASURE_SAMPLE, note=note) if method == config.MEASURE_LOOP else \
             dict(method=config.MEASURE_SAMPLE)
@@ -4085,6 +4100,8 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     meas, rail_n = column(ATTR_MEASURED, 0), column(ATTR_RAIL_N, 0)
     rails = ([np.asarray(r, np.float64).tobytes() for r in geo.primFloatListAttribValues(ATTR_RAILS)]
              if geo.findPrimAttrib(ATTR_RAILS) is not None else [b""] * n_prims)
+    tips = ([np.asarray(r, np.float64).tobytes() for r in geo.primFloatListAttribValues(ATTR_TIP_RINGS)]
+            if geo.findPrimAttrib(ATTR_TIP_RINGS) is not None else [b""] * n_prims)      # t245: the same
 
     # the tilt (an array a prim) is in a lock's key only when it has one: an untilted lock's key stays what it was
     # before the attribute existed (no recook of the groom for a new, empty attribute)
@@ -4184,7 +4201,7 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
         if take_ex[row]:
             parts.append(("take_ex", take_ex[row]))
         if meas[row] or rail_n[row] or rails[row] or any(arr[idx].any() for _n, arr in meas_arrays):
-            parts.append((ATTR_MEASURED, lock_key([meas[row], rail_n[row], rails[row]]
+            parts.append((ATTR_MEASURED, lock_key([meas[row], rail_n[row], rails[row], tips[row]]
                                                   + [x for n, arr in meas_arrays for x in (n, arr[idx].tobytes())])))
         if ovals[row]:
             parts.append(("oval_only", 1, tuple((name, values[row]) for name, values in oval_cols)))

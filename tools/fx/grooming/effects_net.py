@@ -12,7 +12,9 @@ The Python SOP `fx_stack` (apps/houdini/grooming_fx.py) writes, per keyed spine 
   fx_r      float[]    every ramp of the lock's stack, (u, v) pairs on its curve (a Clump's Profile: u, v, basis); an
                        effect's slots give offset and count
   fx_sec_*  float[]    the Section shape's keys (u, aspect or -1, SECTION_RAYS radii each), its flags (fx_sec: present,
-                       override mesh, full, and 1 when the lock grows on its card's rails, t165 round 3)
+                       override mesh, full, and 1 when the lock grows on its card's rails, t165 round 3;
+                       1 and those rings' corner factors when its last rings follow
+                       the card's slanted end, t245)
   fx_key    string     the effects' part of the lock's cache key (effects.lock_key: "" when nothing reaches it)
 
 Lengths are SCENE UNITS in the arrays (`unit_cm` = cm per scene unit): what the VEX compares with P. A base
@@ -23,6 +25,7 @@ strand), so a migrated scene's loop gets the same floats it got from the parms.
 from __future__ import annotations
 
 import functools
+import itertools
 import json
 import math
 
@@ -324,9 +327,12 @@ def pack_lock(stack: list[fx.LockEffect], unit_cm: float, outlines: dict | None 
             sec = [1.0, pe[P0], pe[P0 + 1]]          # present, override_mesh, full
             # t165 round 3: a Loop record with rails, every key the measured card: the strands stay on the rails
             # (fx_section leaves them; a 4th number only then, so every other lock's arrays are as before)
-            if measured is not None and getattr(measured, "rails", "") and not flip and all(
+            # t245: a 5th, the same way, for a record whose last rings follow its card's slanted end (`tip_rings`)
+            if measured is not None and (measured.rails or measured.tip_rings) and not flip and all(
                     k["shape"] == config.SECTION_MEASURED for k in e.params["value"]["keys"]):
-                sec.append(1.0)
+                sec.append(1.0 if measured.rails else 0.0)
+                if measured.tip_rings:
+                    sec.append(1.0)
     envelope = sec[0] > 0 and sec[2] <= 0
     hit = _RAYS_BY_KEYS.get(id(keys_obj)) if sec_R else None
     if hit is not None and hit[0] is keys_obj and hit[1] == envelope:
@@ -339,9 +345,88 @@ def pack_lock(stack: list[fx.LockEffect], unit_cm: float, outlines: dict | None 
             if len(_RAYS_BY_KEYS) > 512:
                 _RAYS_BY_KEYS.clear()
             _RAYS_BY_KEYS[id(keys_obj)] = (keys_obj, envelope, list(rays), list(lean))     # holds the list: its id stays its own
+    if len(sec) > 4:
+        rays, lean, tips = tip_ring(measured, keys_obj)
+        sec = sec + tips
     return {"fx_n": len(kinds), "fx_kind": kinds, "fx_p": p, "fx_s": s, "fx_r": ramps,
             "fx_sec_u": sec_u, "fx_sec_a": sec_a, "fx_sec_R": sec_R, "fx_sec": sec, "fx_sec_rays": rays,
             "fx_sec_lean": lean}
+
+
+_TIP_RAYS: dict = {}
+
+
+def tip_ring(measured, keys_obj) -> tuple[list[int], list[float], list[float]]:
+    """t245: (rays, lean, tip lean) of a lock whose last rings follow its card's slanted end (`Measured.tip_rings`): as
+    `section_ring`, the rays picked for the sections and those rings together (a ring's corners lie elsewhere on the
+    end edge than on a section), one of them always the card's own point; the tip lean a factor per tip ring and ray."""
+    from tools.fx.grooming import logic, model
+    key = (model.measured_digest(measured), hash(repr(keys_obj)))
+    if key not in _TIP_RAYS:
+        import numpy as np
+        kr, v = config.SECTION_RAYS, np.asarray(measured.values("tip_rings"))
+        k, i0, m, tip = (int(x) for x in v[:4])
+        Y = v[4:].reshape(k - 1 - i0, m, 4)
+        SP, T, A = (np.asarray(measured.values(a)).reshape(-1, 3) for a in ("points", "tangent", "axis"))
+        at = np.arange(kr) * m / kr
+        lo, f = np.floor(at).astype(int), (at - np.floor(at))[:, None]
+        tips, sides, at3 = [], [], []
+        for L in Y:
+            c, t, a = logic._spine_at(SP, T, A, L[:, 0] * (k - 1))
+            Q = c + a * L[:, 1:2] + np.cross(t, a) * L[:, 2:3] + t * L[:, 3:4]
+            at3.append(Q[lo] * (1 - f) + Q[(lo + 1) % m] * f)
+            Q = Q - Q.mean(0)
+            Z = Q @ np.linalg.svd(Q, full_matrices=False)[2].T
+            X = Z[:, :2].copy()
+            if float((X[:, 0] * np.roll(X[:, 1], -1) - np.roll(X[:, 0], -1) * X[:, 1]).sum()) < 0:
+                X[:, 1] *= -1
+            tips.append(X[lo] * (1 - f) + X[(lo + 1) % m] * f)
+            Z = Z[:, [0, 2]]                                     # an end edge is no flat ring: its waves seen from the side
+            sides.append(Z[lo] * (1 - f) + Z[(lo + 1) % m] * f)
+        tips, sides, at3 = np.asarray(tips), np.asarray(sides), np.asarray(at3)
+        th = 2 * math.pi * np.arange(kr) / kr
+        secs = np.asarray([q[1] for q in keys_obj], dtype=float)[:, :, None] * np.stack([np.cos(th), np.sin(th)], 1)
+        secs = secs * key_sizes(keys_obj, measured)[:, None, :]
+        ease = (np.arange(1, len(tips) + 1) / len(tips)) ** 2
+        # the square sections on the lock's lower half, above the tip rings: the same rays draw them, through a bend too
+        up = np.arange(k // 2, i0 + 1)
+        R, C = np.asarray(measured.values("outline")).reshape(k, -1), np.asarray(measured.values("centre")).reshape(k, 2)
+        at = np.arange(kr) * R.shape[1] / kr
+        lo, f = np.floor(at).astype(int), at - np.floor(at)
+        half = 0.5 * np.stack([measured.values("width"), measured.values("depth")], 1)
+        flat = (R[:, lo] * (1 - f) + R[:, (lo + 1) % R.shape[1]] * f)[:, :, None] * np.stack([np.cos(th), np.sin(th)], 1)
+        flat = flat * half[:, None]
+        above = (SP[:, None] + (C * half)[:, None, :1] * A[:, None] + (C * half)[:, None, 1:] * np.cross(T, A)[:, None]
+                 + flat[..., :1] * A[:, None] + flat[..., 1:] * np.cross(T, A)[:, None])[up]
+        point = int(round(tip * kr / m)) % kr
+        # the card is thinnest at its end edge, and waves: rays that miss a wave put one sheet through the other there. The
+        # rays of the rings seen flat, then seen from the side too, the end edge counting more: the first whose
+        # rings go clear of each other, else those that cross least
+        best = None
+        for side, weight in itertools.product((0.0, 1.0, 0.5, 2.0), (1.0, 2.0, 1.5, 4.0)):
+            more = 1.0 + (weight - 1.0) * ease[:, None, None]
+            rays = _best_rays(np.concatenate([secs, tips * more] + ([sides * more * side] if side else [])),
+                              config.SECTION_RING_MAX)
+            if point not in rays:
+                rays[int(np.argmin([abs((r - point + kr // 2) % kr - kr // 2) for r in rays]))] = point
+                rays.sort()
+            lean = np.asarray(_ring_lean(tips, rays)).reshape(len(tips), -1)
+            # the last ring lies on the card's own end edge, its two sheets a few mm apart: a corner leant out from the
+            # ring's middle crossed the other sheet there
+            lean += (1.0 - lean) * ease[:, None]
+            C = at3[:, rays]
+            mid = C.mean(axis=1, keepdims=True)
+            crossed = _strip_crossings(np.concatenate([above[:, rays], mid + (C - mid) * lean[:, :, None]]))
+            if best is None or crossed < best[0]:
+                best = (crossed, rays, lean)
+            if not crossed:
+                break
+        _, rays, lean = best
+        if len(_TIP_RAYS) > 512:
+            _TIP_RAYS.clear()
+        _TIP_RAYS[key] = (rays, _ring_lean(secs, rays), [float(x) for x in lean.ravel()])
+    rays, lean, tips = _TIP_RAYS[key]
+    return list(rays), list(lean), list(tips)
 
 
 # the made mesh of a reshaped lock keeps only the rays its outline needs: an outline is simplified (Douglas-Peucker on
@@ -440,6 +525,38 @@ def _best_rays(X, count: int) -> list[int]:
         i -= int(back[c][i])
         out.append((s + i) % k)
     return sorted(out)
+
+
+def _strip_crossings(R) -> int:
+    """How often a side of the mesh over the rings R (rings x corners x 3) goes through a face of the same strip or of the
+    one beside it (faces that share a corner with the side left out)."""
+    import numpy as np
+    n, m, _ = R.shape
+    P = R.reshape(-1, 3)
+    j, k = np.arange(m), (np.arange(m) + 1) % m
+    sides, faces = [], []
+    for g in range(n - 1):
+        a, b, c, d = g * m + j, g * m + k, (g + 1) * m + k, (g + 1) * m + j
+        ac = (np.linalg.norm(P[a] - P[c], axis=1) <= np.linalg.norm(P[b] - P[d], axis=1))[:, None]   # the shorter diagonal
+        sides.append(np.concatenate([np.stack([a, d], 1), np.where(ac, np.stack([a, c], 1), np.stack([b, d], 1)),
+                                     np.stack([d, c], 1)]))
+        faces.append(np.concatenate([np.where(ac, np.stack([a, b, c], 1), np.stack([a, b, d], 1)),
+                                     np.where(ac, np.stack([a, c, d], 1), np.stack([b, c, d], 1))]))
+    hits = 0
+    for s, E in enumerate(sides):
+        T = np.concatenate(faces[max(s - 1, 0):s + 2])
+        a, u, v = P[T[:, 0]], P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]
+        c = np.cross(u, v)
+        cc = np.maximum((c * c).sum(1), 1e-30)
+        p, d = P[E[:, 0]][:, None], (P[E[:, 1]] - P[E[:, 0]])[:, None]
+        den = (d * c).sum(-1)
+        t = ((a - p) * c).sum(-1) / np.where(np.abs(den) > 1e-18, den, np.inf)
+        x = p + t[..., None] * d - a
+        y = (np.cross(x, v) * c).sum(-1) / cc
+        z = (np.cross(u, x) * c).sum(-1) / cc
+        apart = ~(E[:, None, :, None] == T[None, :, None, :]).any(axis=(2, 3))
+        hits += int((apart & (t > 1e-3) & (t < 0.999) & (y > 1e-3) & (z > 1e-3) & (y + z < 0.999)).sum())
+    return hits
 
 
 def _ring_lean(X, rays) -> list[float]:

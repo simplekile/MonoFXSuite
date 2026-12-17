@@ -742,6 +742,17 @@ MEASURED_RAILS_MAX = 64
 MEASURED_RAIL_TURN = 60.0               # deg: a rail's run past the last loop stops where it turns this much
 MEASURED_RAIL_STRAND_TURN = 45.0        # deg: a card whose rail strands would turn more keeps the spine's path
 MEASURED_RAIL_TRACK = 2                 # spine segments a rail's next place may look back (`logic.rail_record`)
+# t245 (the user, 2026-12-17: the made mesh's tail against the card's): a card whose rails end MEASURED_TIP_SLANT station
+# steps apart or more ends on a slant, and its lock follows the rails over its last stations (`logic.tip_rings`): from the
+# last one where the shortest rail has MEASURED_TIP_KEEP of what the longest has left, never before MEASURED_TIP_FROM
+MEASURED_TIP_SLANT = 1.0
+MEASURED_TIP_END = 0.4                  # ... and that end at least this share of the lock's widest across (Goat: a pointed
+                                        # lock's 0.02-0.33, a slanted end's 0.44 and up; a pointed one keeps its sections)
+MEASURED_TIP_KEEP = 0.5
+MEASURED_TIP_RINGS = 8                 # the fewest of those rings
+MEASURED_TIP_FROM = 0.5
+MEASURED_TIP_PLACES = 64               # places round each of those rings
+MEASURED_TIP_EASE = 0.06               # ... spread evenly towards the end edge within this share of a ring
 UNDO_MEASURE ="MONO Grooming: Measure locks"
 UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"
 

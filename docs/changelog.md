@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Houdini
+- **MONO Grooming, locks cut on a slant**: where a card of the hair mesh ends on a slant, the lock's mesh (Mesh display, output 2 and the published mesh) now follows that edge down to the card's own point, instead of ending in steps or a square stub, and the hair fills the same shape. Locks that end in a point are as before. A lock measured before keeps its shape: right click it, Measure again from the mesh.
+
 
 ## [0.1.56] - 2026-12-17
 
