@@ -3354,7 +3354,8 @@ user's look in the GUI.
   on 02 / 12 made it worse: the mesh stands 4.0 / 3.2 cm off the card (1.1 before) as a wide box, the hair 4.3 / 3.3 (3.1 / 2.1): a tip
   width opens both sides, the card has hair on one. Trạng thái: ◐ 161 (claude/groom-mesh-tip-slant, the user: "Mở session", 2026-12-17):
   rings that follow the slant, the hair with them. ✅ Those two widths taken back in the open
-  test scene on both nodes, the feathering kept (the user: "Trả lại", 2026-12-17); the scene is not saved.
+  test scene on both nodes, the feathering kept (the user: "Trả lại", 2026-12-17); the scene is saved
+  ("Lưu scene"; the file before it is t241_axis/work/helen_axis_before_save_1217.hiplc).
 - **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
   Display menu bring them back (panel prefs); a node that holds shells shows the section anyway; Add cap / Add sheet go in the
   Tools menu. This changes mockup D's shelf: effects come from the + and the right click. Hidden by hand in the user's open
