@@ -2168,6 +2168,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     lock its neighbours' prims: a scalp scaled 1.1 moved lock shares by 16 % (max 102 %); now 0.
   - `cook_frozen` carries once per (split, grid) and caches it (`_CARRIED`): the first cook after a change costs
     1-6 s on Helen, then nothing.
+  - A new node's Display is Hair (the user, 2026-12-17): OnCreated writes it (`config.DISPLAY_NEW`, `new_node_display`), the
+    parm's default stays Hair preview. A hip stores no value for a parm at its default, so moving the default would have
+    switched every scene saved at it. Houdini's own Revert to Defaults on the parm therefore gives Hair preview.
   - Region smoothing (`region_subdiv_method`, Advanced; Display > Scalp grid): Flat (Bilinear) is the parm's default
     so a scene saved before opens unchanged; OnCreated sets Smooth (Catmull-Clark) on a node made now
     (`new_node_smoothing`, not on a pasted node holding locks). CC points are projected back onto the input scalp

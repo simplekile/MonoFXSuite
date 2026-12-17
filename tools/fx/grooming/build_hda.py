@@ -6671,7 +6671,8 @@ PARM_HELP: dict[str, str] = {
     # -- the node's top
     "display_mode": "What the viewport draws. Mesh: each lock's made mesh (fast, no hair grown). Guides: one curve "
                     "a lock. Hair preview: a share of the strands (Advanced > Preview fraction), for working. Hair: "
-                    "every strand, as published (the slowest: millions of points on a full head).",
+                    "every strand, as published (the slowest: millions of points on a full head). A new "
+                    "node starts at Hair.",
     "play_display": "A lighter display while the timeline plays with Shot deform on, back to Display when it stops. "
                     "Never heavier than Display. Hair deforms about 4 M points a frame (~1 s a frame on Helen); "
                     "Guides or Hair preview keep playback near real time. With Shot deform off nothing cooks while "
@@ -6907,6 +6908,8 @@ def help_section(ptg=None) -> str:
 def _parm_templates() -> hou.ParmTemplateGroup:
     ptg = hou.ParmTemplateGroup()
     cb = 'from apps.houdini import grooming_adapter; grooming_adapter.on_button(kwargs["node"], "{}")'
+    # the default stays Hair preview (a scene saved at it holds no value of the parm); a node made now gets Hair
+    # (grooming_adapter.on_created)
     ptg.append(hou.MenuParmTemplate(
         "display_mode", "Display", menu_items=config.DISPLAY_MODES,
         menu_labels=("Mesh", "Guides", "Hair preview", "Hair"), default_value=2))

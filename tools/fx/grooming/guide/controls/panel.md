@@ -22,7 +22,7 @@ On this page: [Page bar](#page-bar) · [Node line](#node-line) · [Top bar](#top
 
 | Control | What it does |
 |---|---|
-| **Display** (menu) | Display of every lock without its own (right click a row › Display). Hair preview: 10% of the strands, at most 20,000 |
+| **Display** (menu) | Display of every lock without its own (right click a row › Display). Hair preview: 10% of the strands, at most 20,000. A new node starts at Hair |
 | **Rest** (button) | The groom as modelled, edits are fast |
 | **Anim** (button) | The hair follows the animated hair mesh wired into input 3 (Point Deform), as in the shot; each edit deforms it again. Edit points, Draw lock and Paint go back to Rest when they start |
 | **Isolate** (icon, no words on screen) | Show the selected locks or group alone (I). I on other locks isolates them instead; Esc or I again shows everything. Eyes stay as they are |

@@ -3720,6 +3720,7 @@ def on_created(node) -> None:
     except hou.Error:
         pass
     new_node_smoothing(node)
+    new_node_display(node)
     install_playbar_callback()
     register_points_state()
 
@@ -3729,7 +3730,18 @@ def new_node_smoothing(node) -> bool:
     stays Bilinear so a scene saved before (no value of the parm in its file) opens unchanged. A node pasted with a
     groom (its data already holds locks) keeps what it was copied with. Undo off: part of making the node. True when
     set."""
-    p = node.parm(grooming_scalp.PARM_METHOD)
+    return _set_on_new(node, grooming_scalp.PARM_METHOD, grooming_scalp.sc.METHODS.index(grooming_scalp.sc.METHOD_NEW))
+
+
+def new_node_display(node) -> bool:
+    """A node made now draws Hair (`config.DISPLAY_NEW`; the user, 2026-12-17). The parm's default stays Hair preview:
+    a scene saved at the default holds no value of the parm, so it opens as it was. As `new_node_smoothing`."""
+    return _set_on_new(node, PARM_DISPLAY, config.DISPLAY_MODES.index(config.DISPLAY_NEW))
+
+
+def _set_on_new(node, name: str, value: int) -> bool:
+    """Set a menu parm of a node just made, undo off; not on a node pasted with a groom (its data holds locks)."""
+    p = node.parm(name)
     if p is None:
         return False
     text = data_text(node)
@@ -3742,7 +3754,7 @@ def new_node_smoothing(node) -> bool:
             return False
     try:
         with hou.undos.disabler():
-            p.set(grooming_scalp.sc.METHODS.index(grooming_scalp.sc.METHOD_NEW))
+            p.set(value)
     except hou.Error:
         return False
     return True

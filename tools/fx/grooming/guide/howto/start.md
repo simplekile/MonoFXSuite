@@ -7,7 +7,7 @@ Needs: a scalp with UVs and a hair mesh, one connected piece a lock, in Houdini 
 1. Shelf MonoFX > Grooming. It opens the selected MONO Grooming node, else the first one in the scene, else makes one.
 2. Network Editor: wire the scalp into the node's first input, "Scalp (UV)", and the hair mesh into "Hair mesh (rest)".
 3. Bottom bar: `Detect locks`. The first time it also gives each lock its area of the scalp.
-4. Top bar: `Display` > Hair preview (a tenth of the strands), or Hair (all of them).
+4. The viewport draws Hair, every strand. Slow on this head: top bar, `Display` > Hair preview (a tenth of the strands).
 
 Check: the line at the bottom says how many locks it found, and the LOCKS tree lists them.
 

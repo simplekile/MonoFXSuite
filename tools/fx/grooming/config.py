@@ -27,6 +27,7 @@ ATTR_CLUMP_ID = "clump_id"
 NO_OWNER = -1
 
 DISPLAY_MODES: tuple[str, ...] = ("mesh", "guide", "hair_preview", "hair")
+DISPLAY_NEW = "hair"     # what a node made now draws (OnCreated); the parm's default stays Hair preview (saved scenes)
 COLOR_BY: tuple[str, ...] = ("lock", "group", "root_area", "whorl")
 # Color by Whorl (item 3, 2026-12-10): a tagged lock in its whorl's colour (`logic.whorl_color`), the others grey
 NO_WHORL_COLOR: tuple[float, float, float] = (0.32, 0.32, 0.32)
