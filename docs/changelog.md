@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+
+## [0.1.56] - 2026-12-17
+
 ### Houdini
 - **MONO Grooming, measure from the mesh**: right click a lock > Measure from the mesh reads its width, depth, tilt and outline along its card of the hair mesh, down to the card's tip, so the hair fills the modelled shape. Properties has a Measured tab.
 - **MONO Grooming, hair rig**: Publish also writes a rig of the groom: a light rig mesh and its bone chains. The panel's Bones button draws the chains, a strip before Publish says which would change, and published bones keep their names until Rename bones. Side says left, right or middle in the names.
@@ -48,6 +51,7 @@
 - **Geometry root `/geo`**: a new asset hierarchy and a crowd publish now write `/geo` in lower case. Assets that already have `Geo` keep it, nothing is renamed.
 - **One spelling per asset**: publishing a model, a rig or an anim stops with a message when its root is `geo` and the asset's UV publish says `Geo` (or the other way round), since the lookdev would not bind.
 - **Prepare hierarchy**: the character preset found no hierarchy after making one (it made `geo` and looked for `Geo`); fixed.
+
 
 ## [0.1.55] - 2026-12-11
 
