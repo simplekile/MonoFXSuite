@@ -3364,7 +3364,9 @@ user's look in the GUI.
   0.15 / 0.58 / 0.07 cm (clean at Lock thickness 1; the scene has 1.56), neck_21 0.07 / 0.16 / 0; Goat locks crossing 14 / 13 / 10;
   Helen's records unchanged. The lead saw fold_hair_neck_19 / 21.png: 21 smooth, 19 a thin crease inside. Left: thickness 1.8 on
   neck_21 is worse than main (0.45 against 0.26); 9 other Goat locks cross as on main. ✅ #187 merged acd47f5d (the user:
-  "ok", 2026-12-17, to opening the PR and merging; pytest 3526 passed). ○ The user's look in Houdini, before the next release. ✅ Those two widths taken back in the open
+  "ok", 2026-12-17, to opening the PR and merging; pytest 3526 passed). ◐ The user's look in Houdini, before the
+  next release ("Mở Houdini", "mở file helen đã chỉnh giống file gốc"): t246_tip_look, main acd47f5d, port 8102, a copy of the
+  saved test scene with the 20 back locks measured again; the slanted ends and the hair in them show right there. ✅ Those two widths taken back in the open
   test scene on both nodes, the feathering kept (the user: "Trả lại", 2026-12-17); the scene is saved
   ("Lưu scene"; the file before it is t241_axis/work/helen_axis_before_save_1217.hiplc).
 - **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
