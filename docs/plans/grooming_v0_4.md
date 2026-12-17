@@ -3339,4 +3339,8 @@ user's look in the GUI.
   of lock show the same page kept, rebuilt and gone back to, no errors; ✅ in main as 92b35fa9 ("Merge cả hai"; main's tree = the tree tested in Houdini)), the panel's click (157_click_profile.md: the Properties page rebuilt ~45 ms on 36 of 61 picks, the groom data read four times 16 ms,
   'Outside root area' 10 ms; its estimate for lock to lock in the GUI after: 115-135 ms); none -> lock is 410-440 ms, not 605 (the script counted a later
   event); ◐ 157 keeps the merged groom with X off for
-  clearing a pick (the user, 2026-12-17: "Dùng thêm RAM", about +390 MB on Helen).
+  clearing a pick (the user, 2026-12-17: "Dùng thêm RAM", about +390 MB on Helen). #183 (6d1f23f5, draft): headless
+  371 -> 23 ms, 400 MB kept, the same bytes in 101 states (157's report); a GUI run waits for the user's yes.
+- **The user's check on a new node (2026-12-17):** ◐ 157: (1) hair_base_06's Mesh breaks two thirds down: Measured's
+  width axis turns ~35 degrees in one step where the lock is near round (12 locks over 15; notes
+  `105_section_axis_jump.md`); (2) a new node's display is Hair, not Hair preview ("nên để hair là mặc định đi").
