@@ -1467,7 +1467,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   "The ramps of Helen's hand groom"). main is 8c469161 (#180, #182, #183, #184 merged).
   - **Waits on the user, asked and not answered**: (a) 157's lighter made mesh, e28774a1 on claude/groom-mesh-lighter, no PR: open the PR and merge,
     or first have 157 fix the root of hair_base_20 (0.0301, limit 0.03). Before / after pictures were sent.
-    Answered 2026-12-17: "Sửa gốc trước", sent to 157. (b) still open: Helen's back tips:
+    Answered 2026-12-17: "Sửa gốc trước", sent to 157. (b) answered "Tỉa và nới", done 2026-12-17: Helen's back tips:
     feather them more like the hand groom, and widen hair_back_02 and hair_back_12 (last handle's Width; too narrow) or leave.
   - **Test window**: Houdini pid 47436, MCP port 8101, secondary screen, t241_axis/work/helen_axis.hiplc, UNSAVED, the user works in it:
     never save, reload or close it without their word. `mono_grooming` and `mono_grooming_new` hold the groom of
@@ -3331,6 +3331,14 @@ user's look in the GUI.
   Tip widths of the 20 back locks (the user: "đuôi hair back đang bị ép nhọn à?"; t241_axis/py/tipw.py): the source cards narrow
   there themselves (hair_back_06 4.5 -> 1.3 cm) and the made mesh, our hair and the hand groom follow them; Clump changes at most
   0.6 cm, no tip handle is set. Too narrow: hair_back_02 and hair_back_12, 2.9 cm at the tip against the card's 4.1 and the hand groom's 5.4 / 4.3.
+  ✅ Back tips (the user: "Tỉa và nới", 2026-12-17, lead 160; t244_back_tips/py/back_tips.py), set on both nodes in the test window,
+  not saved, one undo step for both. Cause: a lock's own Length replaces its group's, so in the 13 locks with a loose layer the other half
+  of the strands had no random length. Now one random length a lock, fitted on where the hand groom's strands end (fit.py): back
+  0.98-1, seven ranges by lock (hair_back_20 0.82-0.99, its median tip 8.3 cm short against the hand's 8.1; it was 0.4). The
+  back's two clump levels rise to blend 0.35 / 0.3 at the ends by a ramp from 65 % of the strand (0.05 / 0.11 before it, as it was):
+  0.8 opened gaps. Tip width 0.85 on hair_back_02 (2.9 -> 5.1 cm), 0.7 on hair_back_12 (2.9 -> 4.0). Strand count as before, no
+  node errors. Known: both are 1.7-2.6 cm wider than the hand groom at 80 % of their length; the hand groom's tufts are still crisper.
+  Seen in Karma stills on the rest pose (a headless copy), not looked at in the window's viewport.
 - **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
   Display menu bring them back (panel prefs); a node that holds shells shows the section anyway; Add cap / Add sheet go in the
   Tools menu. This changes mockup D's shelf: effects come from the + and the right click. Hidden by hand in the user's open
