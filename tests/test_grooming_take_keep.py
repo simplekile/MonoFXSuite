@@ -67,7 +67,7 @@ def test_the_vex_oval_is_the_rules_oval():
 def test_take_keep_sits_between_the_roots_and_root_spread():
     src = open(build_hda.__file__, encoding="utf-8").read()
     assert 'take_keep = _wrangle(sub, "take_keep", VEX_TAKE_KEEP, PRIM, [roots_out, begin])' in src
-    assert 'spread = _wrangle(sub, "root_spread", VEX_ROOT_SPREAD, DETAIL, [take_keep])' in src
+    assert 'spread = _wrangle(sub, "root_spread", VEX_ROOT_SPREAD, DETAIL, [take_keep, begin])' in src
     assert 'if (!hasprimattrib(1, "take_ex")) return;' in build_hda.VEX_TAKE_KEEP
     assert "v@root_at" in build_hda.VEX_TAKE_KEEP and "removeprim(0, @primnum, 1)" in build_hda.VEX_TAKE_KEEP
 

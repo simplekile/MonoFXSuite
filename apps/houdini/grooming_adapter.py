@@ -3363,6 +3363,10 @@ def measure_records(node, lock_ids: Iterable[int] | None = None,
                     tips = None
                     if not flip and dist is not None:
                         tips = logic.tip_rings(DP[local], fcs, cr, LP, LT, LA, LW, LD, LR, LC, dist[local])
+                        # t248: its guide and strands too: read again along rings that turn into that edge
+                        again = logic.slanted_record(DP[local], fcs, cr, dist[local], LP, LT, round_section) if tips else None
+                        if again is not None:
+                            (LP, LT, LA, LW, LD, LTw, LU, LR, LC), rails, tips = again
                     out[lid] = model.Measured.make(u=LU, points=LP, tangent=LT, axis=LA, width=LW, depth=LD,
                                                    twist=LTw, outline=LR, centre=LC, samples=0,
                                                    method=config.MEASURE_LOOP, rails=rails, tip_rings=tips, **gaps)
