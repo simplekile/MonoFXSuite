@@ -3,6 +3,15 @@
 ## [Unreleased]
 
 ### Houdini
+- **MONO Grooming, measure from the mesh**: right click a lock > Measure from the mesh reads its width, depth, tilt and outline along its card of the hair mesh, down to the card's tip, so the hair fills the modelled shape. Properties has a Measured tab.
+- **MONO Grooming, hair rig**: Publish also writes a rig of the groom: a light rig mesh and its bone chains. The panel's Bones button draws the chains, a strip before Publish says which would change, and published bones keep their names until Rename bones. Side says left, right or middle in the names.
+- **MONO Grooming, motion per lock**: in a shot a lock follows the animated rig mesh, its own modelled card (Modelled mesh), or guides simulated in Houdini (Houdini sim, out by the Sim guides output and back into the Sim guides input).
+- **MONO Grooming, draw locks on a shell**: Tools > Add cap or Add sheet makes a surface over the head, with rings and points to drag, Mirror X and a parting; locks drawn on it lie at that height. Pen (O) draws a lock handle by handle.
+- **MONO Grooming, node picker**: the line at the top of the panel lists the scene's grooming nodes and switches between them. Follow selection, on by default, opens the one you select in Houdini.
+- **MONO Grooming, Properties in tabs**: Settings, Measured, Effects and Shading, with a mark on each value set on this row and a Reset beside it. Text fields take numbers as Houdini's do, and every number has a hard limit.
+- **MONO Grooming, hair look per lock**: hair colour, its ramp from root to tip and the highlight can differ by lock or group (Shading tab). Viewport only, never published.
+- **MONO Grooming, overlap**: where two locks' roots share skin, Add, Blend, Split or Win, with Strength, Edge and Stack, replaces Exclusive.
+- **MONO Grooming, speed**: picking, editing and playing a shot wait less.
 - **MONO Grooming, effects start empty**: a new groom has no effects. Add Clump, Length, Frizz, Curl, Kink or Bend to All locks, a group or a lock: from the + on a row or a right click on its Guide cell (with a search), or the buttons of Display > Effect shelf. A right click on a Skin cell adds a density layer or its masks. A new Clump starts at Blend 0.2, the light clumping every groom had; it was 1, fully gathered.
 - **MONO Grooming, a quieter panel**: the SHELLS section and the effect buttons over the LOCKS tree are hidden by default. Display > Shells and Display > Effect shelf bring them back, remembered for you. A node that has shells still shows them; Tools > Add cap and Add sheet make the first one.
 - **MONO Grooming, masks from a Skin cell**: Add paint mask and Add fill mask in a Skin cell's menu were always greyed; they now add to the row's density layer, and ask which one when there are several. The Effects menu has both too, and its Add effect list, which added nothing, works.
@@ -31,8 +40,11 @@
 - **MONO Grooming, shells**: a right click on a shell opens its menu again (Edit, Rename, Duplicate, Mirror in X, Select its locks, Delete).
 - **MONO Grooming, user guide**: `tools/fx/grooming/guide/index.md`, with 29 short how-tos and a list of every control made from the panel.
 - **MonoFX Loader**: reads publishes with the geometry at `/geo` as well as `/Geo`; the hair driver is hidden in both. Saved scenes are unchanged.
+- Known: where a hair card ends on a long slant, a measured lock's Mesh display does not follow the slant at its tip yet.
 
 ### Blender
+- **Import MONO Hair Rig** (Rig panel): brings in the rig a groom publish wrote, adds animation controls and puts it on the head bone. Importing a newer publish updates the same rig: keys and painted weights stay, and chains that are gone are listed until Remove Gone Chains.
+- **Publish Anim**: the hair rig mesh keeps the ids the shot's groom matches on, with no UV maps needed.
 - **Geometry root `/geo`**: a new asset hierarchy and a crowd publish now write `/geo` in lower case. Assets that already have `Geo` keep it, nothing is renamed.
 - **One spelling per asset**: publishing a model, a rig or an anim stops with a message when its root is `geo` and the asset's UV publish says `Geo` (or the other way round), since the lookdev would not bind.
 - **Prepare hierarchy**: the character preset found no hierarchy after making one (it made `geo` and looked for `Geo`); fixed.
