@@ -751,6 +751,9 @@ MEASURED_TIP_END = 0.4                  # ... and that end at least this share o
 MEASURED_TIP_KEEP = 0.5
 MEASURED_TIP_RINGS = 8                 # the fewest of those rings
 MEASURED_TIP_FROM = 0.5
+MEASURED_TIP_FOLD = 0.35                # ... and never after a bend where a side of the square sections runs on by less than this
+                                        # share of the spine's step: under 0 they go through each other (Goat hair_neck_21
+                                        # -0.44; Helen's slanted locks 0.3 and up)
 MEASURED_TIP_PLACES = 64               # places round each of those rings
 MEASURED_TIP_EASE = 0.06               # ... spread evenly towards the end edge within this share of a ring
 UNDO_MEASURE ="MONO Grooming: Measure locks"

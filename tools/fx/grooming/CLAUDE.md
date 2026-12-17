@@ -4161,8 +4161,15 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     those edges; one without goes by `fx_section` onto the tip rings, by its share through the lock.
   - A record made before has none: the lock keeps its old end until Measure again. NOT the rig mesh (output 3): its rings
     stay square, and the guide of a lock without rails still runs past the card.
-  - Known: rings can still cross ABOVE i0 where a lock bends hard (Goat hair_neck_19 / 21), and at a slanted end after a
-    handle's Width x 1.5 or Tip width 0: the rays are picked for the lock as measured. Hair outside the made mesh rose a
+  - Where the lock bends tighter than it is wide, sections square to the spine go through each other inside the bend (Goat
+    hair_neck_19 / 21, stations 30-32). i0 lay past it (35), so the tip rings start before the first station where a side of
+    the sections runs on by less than `MEASURED_TIP_FOLD` 0.35 of the spine's step (`logic.section_advance`, under 0 =
+    through each other): the rails go round the bend as the card does. Looked for from `MEASURED_TIP_FROM` on, only on a
+    lock that gets tip rings. Four Goat locks move (neck_19 / 21, top_10 / 11; clean as measured), no Helen record.
+  - Known: a lock with no tip rings can still cross at a bend (Goat hair_neck_18, hair_top_35 / 36), as before t245. An
+    edit can bring crossings back, the rays being picked for the lock as measured: Lock thickness x 1.56 with width x 1.16
+    on hair_neck_19 0.07 cm (main 0.15), x 1.8 and over 0.2-0.6; at a slanted end a handle's Width x 1.5, Tip width 0
+    (hair_back_11 0.65) or the tip dragged 5 cm (hair_back_20 0.06). Hair outside the made mesh rose a
     little (Helen 12.2 -> 12.5 %), since the old mesh overshot the card; hair outside the CARD fell (18.7 -> 17.9 %).
   - Comparing a lock with its card: pair them by the piece Detect matched, never by the hair's nearest mesh: that paired
     hair_bang_16 with bang_17's card and hair_base_15 with base_06's, and read 1.9 / 2.9 cm where they are 0.1 / 0.2 off.

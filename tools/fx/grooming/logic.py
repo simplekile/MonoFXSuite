@@ -3608,7 +3608,8 @@ def tip_rings(points, faces, rings: CardRings, spine, tangents, axes, widths, de
     station i0 on the lock follows the card's RAILS (`card_rails`) instead: ring i0 + k is every rail at k / (K - 1 -
     i0) of what is left of it, so the rings turn evenly from the square section into the card's own end edge, the last
     ring, and none crosses another. i0: the last station where the shortest rail has `MEASURED_TIP_KEEP` of what the
-    longest has left, or MEASURED_TIP_FROM if none has.
+    longest has left, or MEASURED_TIP_FROM if none has; never past a bend so tight that square sections go through each
+    other there (`section_advance` under MEASURED_TIP_FOLD).
     Returns None for a card that narrows to its point (its end is less than
     `MEASURED_TIP_END` of its widest across, or its rails end within `MEASURED_TIP_SLANT` station steps along the
     spine's end) or without rails, else the flat record [K, i0, M, v] + (K - 1 - i0) x M x (u, a, b, t): M places round
@@ -3681,7 +3682,11 @@ def tip_rings(points, faces, rings: CardRings, spine, tangents, axes, widths, de
         return np.asarray(got)
 
     start, lo = None, int(math.ceil(config.MEASURED_TIP_FROM * (K - 1)))
-    for i in range(max(K - 1 - config.MEASURED_TIP_RINGS, lo), lo - 1, -1):
+    last = max(K - 1 - config.MEASURED_TIP_RINGS, lo)
+    folds = np.flatnonzero(section_advance(SP, T, A, widths, depths, outline, centre)[lo:last] < config.MEASURED_TIP_FOLD)
+    if len(folds):
+        last = lo + int(folds[0])                                # the rails take the lock through its bend too
+    for i in range(last, lo - 1, -1):
         at = cross(i)
         if at is None:
             continue
@@ -3762,6 +3767,24 @@ def tip_rings(points, faces, rings: CardRings, spine, tangents, axes, widths, de
         rows.append(np.stack([(i0 + g + w) / (K - 1), np.einsum("ij,ij->i", d, ax),
                               np.einsum("ij,ij->i", d, np.cross(tg, ax)), np.einsum("ij,ij->i", d, tg)], axis=1))
     return [float(K), float(i0), float(places), float(v)] + np.asarray(rows).reshape(-1).tolist()
+
+
+def section_advance(spine, tangents, axes, widths, depths, outline, centre):
+    """Per step between two stations, how far the side of the square sections that moves least runs on along the spine,
+    as a share of the step: 1 on a straight lock, under 0 where it bends tighter than it is wide and the two sections go
+    through each other (t245: the Goat's hair_neck_19 / 21)"""
+    np = _np()
+    SP, T, A = (np.asarray(v, dtype=float).reshape(-1, 3) for v in (spine, tangents, axes))
+    K = len(SP)
+    R, C = np.asarray(outline, dtype=float).reshape(K, -1), np.asarray(centre, dtype=float).reshape(K, 2)
+    hw, hd = _half_box(widths, depths)
+    th = 2 * math.pi * np.arange(R.shape[1]) / R.shape[1]
+    X = (SP[:, None] + ((C[:, :1] + R * np.cos(th)) * hw[:, None])[..., None] * A[:, None]
+         + ((C[:, 1:] + R * np.sin(th)) * hd[:, None])[..., None] * np.cross(T, A)[:, None])
+    t = T[:-1] + T[1:]
+    t = t / np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
+    step = np.maximum(np.linalg.norm(np.diff(SP, axis=0), axis=1), 1e-12)
+    return np.einsum("ijk,ik->ij", np.diff(X, axis=0), t).min(axis=1) / step
 
 
 def _spine_at(SP, T, A, x):

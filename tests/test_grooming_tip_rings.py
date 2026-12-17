@@ -149,3 +149,53 @@ def test_a_locks_key_holds_its_tip_rings():
     assert {ga.ATTR_TIP_RINGS, ga.ATTR_TIP_RING_N} <= ga._KEY_SKIP_ATTRIBS                  # only with a record
     src = inspect.getsource(ga.cook_lock_keys)
     assert "lock_key([meas[row], rail_n[row], rails[row], tips[row]]" in src
+
+
+def _bent(F, P, at=6.0, turn=1.1, tight=1.3, wide=5.0):
+    """The card bent in its width by `turn` over `tight` round `at`, its loops turning over `wide`: they lean, so the card's
+    own sides never meet, while sections square to the spine go through each other inside the bend."""
+    def ease(z, span):
+        t = np.clip((z - at) / span + 0.5, 0, 1)
+        return turn * t * t * (3 - 2 * t)
+    g = np.linspace(-1, 20, 4201)
+    step = np.column_stack([np.sin(ease(g, tight)), np.cos(ease(g, tight))]) * (g[1] - g[0])
+    line = np.cumsum(step, axis=0)
+    z, x = P[:, 2], P[:, 0]
+    c = np.column_stack([np.interp(z, g, line[:, 0]), np.interp(z, g, line[:, 1])])
+    a = ease(z, wide)
+    return F, np.column_stack([c[:, 0] + x * np.cos(a), P[:, 1], c[:, 1] - x * np.sin(a)])
+
+
+@pytest.mark.parametrize("at, slant", [(7.0, 0.5), (7.5, 0.5), (8.0, 0.35)])
+def test_a_lock_bent_tighter_than_it_is_wide_does_not_go_through_itself(at, slant):
+    # the Goat's hair_neck_19 / 21: the tip rings began past the bend, and the square sections inside it crossed
+    F, P = _bent(*_card(slant, loops=41), at=at)
+    m = _record(F, P)
+    R = np.asarray([Q[::2] for Q in _resampled(m)])
+    assert m.tip_rings
+    assert net._strip_crossings(R[m.k // 3:]) == 0
+    assert _far(P[-N:], _rings(m)[-1]) < 0.12                                              # the end edge as before
+
+
+def _resampled(m, places=48):
+    out = []
+    for Q in _rings(m):
+        x = np.arange(places) * len(Q) / places
+        i, f = x.astype(int), (x % 1)[:, None]
+        out.append(Q[i] * (1 - f) + Q[(i + 1) % len(Q)] * f)
+    return out
+
+
+def test_section_advance_is_1_on_a_straight_lock_and_under_0_where_sections_cross():
+    k = 9
+    z = np.arange(k, dtype=float)
+    flat = (np.ones(k) * 3, np.ones(k), np.ones((k, 16)), np.zeros((k, 2)))
+    axis = np.tile([1.0, 0, 0], (k, 1))
+    straight = logic.section_advance(np.column_stack([0 * z, 0 * z, z]), np.tile([0, 0, 1.0], (k, 1)), axis, *flat)
+    assert straight == pytest.approx(np.ones(k - 1))
+    for radius, crossed in ((3.0, False), (1.0, True)):                                    # half the width: 1.5
+        a = z * 0.2
+        P = radius * np.column_stack([1 - np.cos(a), 0 * a, np.sin(a)])
+        T, A = np.column_stack([np.sin(a), 0 * a, np.cos(a)]), np.column_stack([np.cos(a), 0 * a, -np.sin(a)])
+        adv = logic.section_advance(P, T, A, *flat)
+        assert adv == pytest.approx(np.full(k - 1, 1 - 1.5 / radius), abs=0.01) and (adv.max() < 0) == crossed
