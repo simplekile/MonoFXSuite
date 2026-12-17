@@ -1461,6 +1461,24 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-17, lead 105 -> lead 160** (the user: "Mở lead mới"). The plan lives on the lead's branch only (it conflicts with
+  main's older copy of this file; nothing else on the branch differs but two docs): 160's branch is cut from
+  claude/grooming-lead-105-b5a255, which nobody writes to any more. The newest state is the last blocks of section 10 (search
+  "The ramps of Helen's hand groom"). main is 8c469161 (#180, #182, #183, #184 merged).
+  - **Waits on the user, asked and not answered**: (a) 157's lighter made mesh, e28774a1 on claude/groom-mesh-lighter, no PR: open the PR and merge,
+    or first have 157 fix the root of hair_base_20 (0.0301, limit 0.03). Before / after pictures were sent. (b) Helen's back tips:
+    feather them more like the hand groom, and widen hair_back_02 and hair_back_12 (last handle's Width; too narrow) or leave.
+  - **Test window**: Houdini pid 47436, MCP port 8101, secondary screen, t241_axis/work/helen_axis.hiplc, UNSAVED, the user works in it:
+    never save, reload or close it without their word. `mono_grooming` and `mono_grooming_new` hold the groom of
+    t243_ramps/py/hand_stack.py (one undo step each); hair_bang_12's density 500 is the user's. gui.lock's line "lead 105:" stands for it.
+  - **Sandbox** (E:/01 Dev/sandbox/claude/grooming/tests): t241_axis/h.sh <script> (hython on the suite under test), py/stack_run.py (measure +
+    USD export), py/tipw.py (tip widths); t242_karma/py/karma_var2.py (Karma render of a groom USD), py/stack_sheet.py (sheet);
+    t243_ramps/work (hand groom copy ref_v007.hiplc, hand_v006.usdc, groom_*.usdc); t157_mesh_rays (157's pictures).
+  - **Open for v0.4**: root joints and hair_base_09's look; whether the rig mesh root follows the head; bang zone items 9 / 10 (a real
+    bang anim); the tool's Publish, a real shot and a long range; two wrong tooltips (ring / tilt; Anim and Motion input numbers);
+    four dead Shell buttons; W9 look and release. Known and left: 400 px at UI 1.5 scrolls sideways.
+  - **Sessions**: 157 local_92a28652-74d6-4b5f-8e3e-cde4e6b8bfe9 idle (mesh lighter), 159 local_24e2a978-cdf6-4a29-bd22-afc6036fb167 idle
+    (done). Archive only on the user's word; not 157 before (a) is settled. Next free session number: 161.
 - **2026-12-11, the user's test of main e67b866 (t175, sandbox `t175_user_check`).** Mesh display + move: the
   `mesh_color_parts` cook failed in `_splice` ("Invalid attribute name": the whole merge holds every part's
   attributes, a changed part lacked one). 115 fixed it (PR #106 057ec5d: skip an attribute the changed part lacks,
