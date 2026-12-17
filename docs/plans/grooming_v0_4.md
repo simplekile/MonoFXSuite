@@ -3370,8 +3370,8 @@ user's look in the GUI.
   (claude/groom-slant-guide, t248_slant_guide): the guide and the strands at slanted ends (the user, 2026-12-17: "cuối lọn
   hair_back_08 sai, có 1 lọn vắt ngang, có vẻ sai từ phần guide"): the guide turns 42 and 38 degrees near its end and 51 strands
   cross; the same to 0.0 cm before #187, which changed only the mesh there; the 9 hair_back locks with rails and tip rings have
-  a hooked guide. ○ Rename a lock (the user: "chưa có rename lock à"): not in the tool, only groups, shells and layers;
-  proposed as session 162, waits for the user's start. ✅ Those two widths taken back in the open
+  a hooked guide. ◐ 162 (claude/groom-rename-lock): rename a lock in the LOCKS tree (the user: "chưa có rename lock à",
+  then "ok bắt đầu ss mới đi, với đổi tên lock thì thêm thao tác click double"): double-click on its name, F2, right click. ✅ Those two widths taken back in the open
   test scene on both nodes, the feathering kept (the user: "Trả lại", 2026-12-17); the scene is saved
   ("Lưu scene"; the file before it is t241_axis/work/helen_axis_before_save_1217.hiplc).
 - **SHELLS and the LOCKS shelf off** (the user, 2026-12-16: "tắt shell và lock shelf"): both off by default, two items in the
