@@ -3308,6 +3308,10 @@ user's look in the GUI.
   0.009 cm wider; a node measured and saved before was not tried.
   ◐ The user: "Sửa gốc trước" (2026-12-17, to lead 160): 157 fixes the root for every measured lock (limit and check unchanged) and tries
   a node saved with main's build, on the same branch. PR and merge wait for the user's word after its report.
+  ✅ 157's be802db1 (2026-12-17): the corners' lean was uneven between rings; now even, lean 0.5 -> 0.65. hair_base_20 0.0277 as main, all
+  61 locks pass, limit and check unchanged. Faces as before (70,466 / 78,832), hair outside 11.93 % / 9.38 % (main 11.92 / 9.43), Helen's
+  hair and both rig meshes byte-identical (Goat's hair varies by 0.000006 cm between runs on main too). Helen saved with main's build opens
+  light with no Measure again. A little worse: Goat's largest old-to-new distance 0.161 -> 0.191 cm (hair_top_13). ○ PR and merge: the user.
 - **The ramps of Helen's hand groom** (the user, 2026-12-17: "cho ramp và thickness ramp khớp với bản helen làm tóc thủ công";
   the lead took "ramp" as the Clump's Profile). Read from char_Helen_grooming_v007_ref (a copy, t243_ramps): every head hairgen is 0.1 mm
   with one Hair Profile = our preset Thick middle (within 0.002 mm of publish v006). Its 4.6 mm clump level has a Clump Profile a
