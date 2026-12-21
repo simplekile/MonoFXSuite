@@ -184,7 +184,9 @@ SHORTCUTS: tuple[tuple[str, str], ...] = (
     ("I", "Isolate the selection (again: show all), in the panel and over the viewport while Edit points is on"),
     ("Esc", "Leave isolate, else deselect: the whole groom as strands"),
     ("Alt+click an eye", "Show only that lock or group (again: the eyes as they were)"),
-    ("Right-click a row", "Display, Flip root, Exclude from hair, Rename bones, Confirm match, group color"),
+    ("Double-click a lock's name", "Rename it: Enter or a click elsewhere keeps the name, Esc leaves the old one"),
+    ("F2", "Rename the current lock, group or layer"),
+    ("Right-click a row", "Rename, Display, Flip root, Exclude from hair, Rename bones, Confirm match, group color"),
     ("Drag rows", "Reorder, or move locks into another group"),
     ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"),
     ("Shift / Ctrl click", "Select several locks"),
@@ -2567,6 +2569,7 @@ def bind(ui: Any, controller: GroomController) -> None:
                 "shell_delete", "shell_select_locks", "shell_add_cap", "shell_edit"):   # D2: hair shells
         ui.on(_ev, getattr(controller, _ev))
     ui.on("pick_cell", controller.pick_cell)            # A5 (note 63): a lock row's Skin / Guide cell
+    ui.on("clear_cell", controller.clear_cell)          # a click on a lock row's name
     ui.on("select_in_stack", controller.select_in_stack)
     ui.on("open_effect", controller.open_effect)
     ui.on("set_value", controller.set_value)
@@ -2625,7 +2628,7 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("drop", controller.drop)
     # t147, the Goat's menus (layout A): lock row, group row, Give settings › Keep the name
     for name in ("duplicate_locks", "copy_settings", "paste_settings", "settings_source", "move_to_group",
-                 "new_group_for", "rename_group", "set_group_excluded", "delete_group", "group_menu_state",
+                 "new_group_for", "rename_group", "rename_lock", "set_group_excluded", "delete_group", "group_menu_state",
                  "set_keep_name", "whorl_list", "edit_whorls"):
         ui.on(name, getattr(controller, name))
     ui.on("poll", controller.poll)

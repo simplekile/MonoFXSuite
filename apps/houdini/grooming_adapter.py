@@ -142,7 +142,8 @@ _SHADE_PARMS = {config.SHADE_PARM, config.SHADE_OVERLAY_PARM} | {
     config.SHADE_RAMP_PARM}   # t177, t191
 _KEY_SKIP_PARMS |= _SHADE_PARMS
 # Spine prim attributes the hair loop does not read (display, filters, cache bookkeeping).
-_KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "whorl_cd", "shade_cd", "shade_set",
+_KEY_SKIP_ATTRIBS = {config.ATTR_NAME,          # t247: a rename regrows nothing (`_stamp_names` writes it)
+                     "visible", "shown", "grows", "lock_cd", "group_cd", "whorl_cd", "shade_cd", "shade_set",
                      *config.SHADE_COLOR_KEYS, config.SHADE_RAMP_KEY, "lock_match", "cached", "cache_key",
                      "cache_mode", "disp", "row_display",   # a lock's display reaches its key as its factor
                      "mask_set", "mask_add_n",              # its layers reach it as the digest of their cover
@@ -615,7 +616,7 @@ def assign_pieces(pieces: Sequence[tuple[str, tuple[float, float, float], float]
         return out
     out = [-1] * len(pieces)
     free = {lk.id: lk for lk in locks}
-    by_name = {lk.name: lk for lk in locks if lk.name}
+    by_name = {lk.mesh_name or lk.name: lk for lk in locks if lk.mesh_name or lk.name}   # t247: the piece's name
     for i, (name, _root, _length) in enumerate(pieces):
         lk = by_name.get(name) if name else None
         if lk is not None and lk.id in free:
@@ -675,8 +676,15 @@ def apply_detect(data: model.GroomData, pieces: Sequence[MeshPiece], piece_group
             locks.append(lk)
             continue
         name = piece.name or logic.lock_name(group, taken)
+        own = ""
+        if piece.name and any(x.name == name and (x.mesh_name or x.drawn) for x in out.locks):
+            # t247: the artist gave that name to another lock: this one is numbered, its piece's name kept
+            i = 2
+            while f"{piece.name}_{i}" in taken:
+                i += 1
+            name, own = f"{piece.name}_{i}", piece.name
         taken.append(name)
-        locks.append(model.Lock(id=m.lock_id, name=name, group=group, root=root,  # type: ignore[arg-type]
+        locks.append(model.Lock(id=m.lock_id, name=name, group=group, root=root, mesh_name=own,  # type: ignore[arg-type]
                                 length=length, match="ok" if first else "new",
                                 direction=tuple(round(c, 6) for c in piece.direction)))  # type: ignore[arg-type]
         stale = True
@@ -2816,6 +2824,18 @@ def publish_changes(node) -> str:
     return _prim_changes(data, os.path.dirname(hou.hipFile.path()), asset)
 
 
+def published_prim(node, lock_id: int) -> tuple[str, str] | None:
+    """(version, "<group>/<lock>") of lock `lock_id` in the last publish, None when it holds none (t247: a rename of a
+    published lock says its materials need binding again)."""
+    data = view_data(node)
+    asset = data.asset or asset_from_scene(hou.hipFile.basename())
+    hip_dir = os.path.dirname(hou.hipFile.path())
+    usd0, _ = logic.publish_paths(hip_dir, asset, "v001")
+    version, old = usd_paths.last_published(os.path.dirname(os.path.dirname(usd0)), _existing_versions(hip_dir, asset))
+    path = old.locks.get(int(lock_id)) if old is not None else None
+    return (version, path) if path else None
+
+
 def _prim_changes(data: model.GroomData, hip_dir: str, asset: str) -> str:
     usd0, _ = logic.publish_paths(hip_dir, asset, "v001")
     folder = os.path.dirname(os.path.dirname(usd0))
@@ -3381,6 +3401,10 @@ def measure_records(node, lock_ids: Iterable[int] | None = None,
                     tips = None
                     if not flip and dist is not None:
                         tips = logic.tip_rings(DP[local], fcs, cr, LP, LT, LA, LW, LD, LR, LC, dist[local])
+                        # t248: its guide and strands too: read again along rings that turn into that edge
+                        again = logic.slanted_record(DP[local], fcs, cr, dist[local], LP, LT, round_section) if tips else None
+                        if again is not None:
+                            (LP, LT, LA, LW, LD, LTw, LU, LR, LC), rails, tips = again
                     out[lid] = model.Measured.make(u=LU, points=LP, tangent=LT, axis=LA, width=LW, depth=LD,
                                                    twist=LTw, outline=LR, centre=LC, samples=0,
                                                    method=config.MEASURE_LOOP, rails=rails, tip_rings=tips, **gaps)
@@ -4496,6 +4520,24 @@ def geo_stats(node, lock_ids: Sequence[int] | None = None) -> dict:
 _HAIR_PACKED_PATHS: dict[int, str] = {}
 
 
+def _stamp_names(geo, keyed, parts) -> None:
+    """t247: prim `name` of the merged strands says each lock's name now. A rename regrows nothing, so a kept lock's
+    strands still say the name they were grown with. `parts`: (keyed spine, its kept strands); read one strand a
+    lock, written only when some lock's differs."""
+    attr = config.ATTR_NAME
+    if keyed.findPrimAttrib(attr) is None or geo.findPrimAttrib(attr) is None:
+        return
+    for spine, g in parts:
+        if g.findPrimAttrib(attr) is not None and g.intrinsicValue("primitivecount") \
+                and g.prim(0).stringAttribValue(attr) != spine.stringAttribValue(attr):
+            break
+    else:
+        return
+    now = {p.intAttribValue(config.ATTR_LOCK_ID): p.stringAttribValue(attr) for p in keyed.iterPrims()}
+    ids = geo.primIntAttribValues(config.ATTR_LOCK_ID)
+    geo.setPrimStringAttribValues(attr, [now.get(i, was) for i, was in zip(ids, geo.primStringAttribValues(attr))])
+
+
 def cook_hair_cache(sop) -> None:
     """Python SOPs "hair_cache" (the display's strands: every lock shown and not excluded; the display's
     shot deform reads it) and "groom_cache" (output 1 "Groom" and publish: every lock not excluded, full):
@@ -4529,6 +4571,7 @@ def cook_hair_cache(sop) -> None:
         cache.put_derived(sid, MERGED_LOCK, which, key, whole)
         _MERGE_LAYOUT[(sid, which)] = (key, items, geos)
     geo.merge(whole)
+    _stamp_names(geo, sop.inputs()[1].geometry(), [(p, g) for _lid, _name, g, p in parts])
 
 
 # W3: what each node's last merge (hair_cache / groom_cache) was made of: (key, [(lock, mode, cache key)], the
@@ -4834,6 +4877,7 @@ def cook_groom_captured(sop) -> None:
     sid = sop.parent().sessionId()
     grows = keyed.findPrimAttrib("grows") is not None
     missing = 0
+    parts = []
     for p in keyed.iterPrims():
         if grows and p.intAttribValue("grows") == 0:
             continue
@@ -4843,6 +4887,8 @@ def cook_groom_captured(sop) -> None:
             missing += 1
         else:
             geo.merge(got)
+            parts.append((p, got))
+    _stamp_names(geo, keyed, parts)
     if missing:
         sop.addWarning(f"{missing} locks have no capture in the cache: read output 1 again")
 
@@ -7872,11 +7918,12 @@ def spines_from_publish(data: model.GroomData, published: model.GroomData) -> tu
     here ever had that id (the id seeds its scatter: the same hair), else a new one. Regions are marked out of date.
     Returns (new data, {"edited": names, "drawn": names, "not_found": names})."""
     out = model.GroomData.from_json(data.to_json())
-    by_name = {lk.name: lk for lk in out.locks if not lk.drawn}
+    by_name = {lk.mesh_name or lk.name: lk for lk in out.locks if not lk.drawn}   # t247: a renamed lock: its piece
     got = {"edited": [], "drawn": [], "not_found": []}
     for p in published.locks:
         if p.drawn:
-            same = next((lk for lk in out.locks if lk.drawn and lk.name == p.name and lk.curve == p.curve), None)
+            same = next((lk for lk in out.locks if lk.drawn and lk.curve == p.curve
+                         and (lk.name == p.name or lk.id == p.id)), None)      # t247: renamed since
             if same is not None:
                 # the same drawn lock is here already: the publish's tilt still comes in, as a mesh lock's does
                 # (t97 should-fix 2: it was dropped silently); a publish without one keeps the scene's
@@ -7894,7 +7941,7 @@ def spines_from_publish(data: model.GroomData, published: model.GroomData) -> tu
             out.copy_lock_effects(p.id, lk.id, published)
             got["drawn"].append(lk.name)
         elif p.edited or p.handles is not None:
-            lk = by_name.get(p.name)
+            lk = by_name.get(p.mesh_name or p.name)
             if lk is None:
                 got["not_found"].append(p.name)
                 continue

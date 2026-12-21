@@ -365,7 +365,7 @@ def test_lock_menu_is_layout_a(panel) -> None:
     adapter, ui, c = panel
     menu, texts = _menu_texts(ui, (ctl.SEL_LOCKS, 1))
     words = [t for t in texts if t]
-    assert words == ["Hide", "Isolate    I", "Frame    F", "Display", "Duplicate    Ctrl+D", "Copy settings",
+    assert words == ["Hide", "Isolate    I", "Frame    F", "Display", "Rename    F2", "Duplicate    Ctrl+D", "Copy settings",
                      "Paste settings", "Move to group", "Confirm match", "Flip root", "Exclude from hair",
                      "Whorl", "Reset settings", "Reset shape", "Measure from the mesh", "Draw from its card",  # t250
                      "Edit points    Enter",

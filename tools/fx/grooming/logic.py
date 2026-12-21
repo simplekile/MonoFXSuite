@@ -3204,7 +3204,7 @@ def chain_tangents(centres, reach: float):
 
 def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = False,
                 round_section: float = 0.15, smooth: float = config.MEASURED_LOOP_SMOOTH, faces=None,
-                cut_tip: bool = True):
+                cut_tip: bool = True, slant_from: int | None = None):
     """Pure (numpy, t165): a measured record from a card's loops (`card_rings`). Each loop gives a section: its
     centre (`_ring_centre`), the width axis from its points' spread in a frame carried along the loops (a loop
     rounder than `round_section` turns evenly between its neighbours, no turn is a step: `carried_angle`), width / depth its
@@ -3223,6 +3223,9 @@ def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = Fa
     Loops leaning along a slanted or fanned end read the slant as width; the cut reads the lock. `cut_tip` False (t218,
     a card without rails): the cut sections only, the tip as without `faces` (round 1's path: round 2's cut tip bent
     the Goat's tubes); without them Helen's hair_back_20 / back_04 read 11.4 cm wide at 0.86 where the card is ~5.
+    `slant_from` (t248, `slant_rings`): the rings from that one on lean into the card's slanted end edge on purpose and
+    the last one is it: their sections stay the rings' own across the spine, where a station's plane meets only the
+    side of the card that has not ended yet.
     Returns (points, tangents, axes, widths, depths, twists, u, outline, centre)."""
     np = _np()
     P = np.asarray(points, dtype=float).reshape(-1, 3)
@@ -3283,6 +3286,8 @@ def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = Fa
     step = float(np.linalg.norm(np.diff(cen, axis=0), axis=1).sum()) / max(int(stations) - 1, 1) if n > 1 else 0.0
     # how far each loop leans from square to the chain (deg); a cap node counts as 90 (no loop there)
     nodes_lean = [math.degrees(math.acos(min(1.0, abs(float(_newell(Q) @ tan[k]))))) for k, Q in enumerate(loops)]
+    if slant_from is not None:
+        nodes_lean[slant_from:] = [0.0] * (n - slant_from)
 
     def end_point(cap, k, out):
         if cap is None or len(cap) == 0:
@@ -3493,7 +3498,8 @@ def card_rails(points, faces, rings: CardRings, grow):
 
 
 def rail_record(points, rails, n_rings: int, spine, axes, samples: int = config.MEASURED_RAIL_SAMPLES,
-                cap: int = config.MEASURED_RAIL_CAP, most: int = config.MEASURED_RAILS_MAX, tangents=None):
+                cap: int = config.MEASURED_RAIL_CAP, most: int = config.MEASURED_RAILS_MAX, tangents=None,
+                run_on: bool = False):
     """Pure (numpy, t165 round 3): the rails (`card_rails`) as a record's `rails`: each rail at `samples` places (the
     loops evenly by loop index, then `cap` places along its own run past the last loop, by arc), each place as (u, a,
     b): u its nearest place on the spine (`spine` the K stations, u = station index / (K - 1), as the HDA reads a spine
@@ -3504,7 +3510,9 @@ def rail_record(points, rails, n_rings: int, spine, axes, samples: int = config.
     high end, sharing those two rails. Flat: [NT, NB, S, cap share] + (NT + NB) shares + (NT + NB) x S x 3 numbers; the
     cap share is the share of the places where the last loop sits; a rail's share is where it lies across the width
     there (0 the low end, 1 the high end, growing along its chain): a strand at s takes the rails at that share in each
-    chain (by index the two chains' middles lay 2.5 cm apart on hair_back_08)."""
+    chain (by index the two chains' middles lay 2.5 cm apart on hair_back_08). `run_on` (t248, a card that ends on a
+    slant: its spine ends in the middle of the end edge): a place past the spine's end has u over 1, on the last
+    segment run on straight, as the HDA reads it, and the cap share is 1 (no cap: the rails turn into the end edge evenly)."""
     np = _np()
     P = np.asarray(points, dtype=float).reshape(-1, 3)
     SP = np.asarray(spine, dtype=float).reshape(-1, 3)
@@ -3531,8 +3539,12 @@ def rail_record(points, rails, n_rings: int, spine, axes, samples: int = config.
     A0, B0 = SP[:-1], SP[1:]
     E = B0 - A0
     ee = np.maximum(np.einsum("ij,ij->i", E, E), 1e-30)
-    t = np.clip(np.einsum("nij,ij->ni", X[:, None, :] - A0[None], E) / ee[None], 0.0, 1.0)
+    top = np.ones(K - 1)
+    if run_on:
+        top[-1] = np.inf
+    t = np.clip(np.einsum("nij,ij->ni", X[:, None, :] - A0[None], E) / ee[None], 0.0, top[None])
     near = A0[None] + t[..., None] * E[None]
+    tf = np.minimum(t, 1.0)                                      # the frame past the end is the end's
     dd = np.linalg.norm(near - X[:, None, :], axis=2)
     # each rail follows the spine: a place looks for its nearest segment only from a little behind the last one on
     # (`MEASURED_RAIL_TRACK` segments): the nearest of all jumped to another bend of a hooked lock (Goat hair_top_12:
@@ -3548,9 +3560,9 @@ def rail_record(points, rails, n_rings: int, spine, axes, samples: int = config.
             prev = lo + int(np.argmin(dd[j, k, lo:]))
             seg[j, k] = prev
     seg = seg.reshape(-1)
-    tt = t[np.arange(len(X)), seg]
     c = near[np.arange(len(X)), seg]
-    u = (seg + tt) / max(K - 1, 1)
+    u = (seg + t[np.arange(len(X)), seg]) / max(K - 1, 1)
+    tt = tf[np.arange(len(X)), seg]
     D = np.diff(SP, axis=0)
     D /= np.maximum(np.linalg.norm(D, axis=1, keepdims=True), 1e-12)
     T = np.vstack([D[:1], D[:-1] + D[1:], D[-1:]])
@@ -3573,7 +3585,9 @@ def rail_record(points, rails, n_rings: int, spine, axes, samples: int = config.
     two = [(ja - i) % m for i in range((ja - jb) % m + 1)]
     if float(b[one].mean()) < float(b[two].mean()):
         one, two = two, one
-    out = [float(len(one)), float(len(two)), float(S), (body - 1) / (S - 1)]
+    # run_on: no cap. Past the cap share the HDA draws the strands inside onto the two sides and smooths their path: here
+    # both start at the card's bend, left the lock hollow (Goat hair_neck_19) and cut the bend's corner off
+    out = [float(len(one)), float(len(two)), float(S), 1.0 if run_on else (body - 1) / (S - 1)]
     lo, hi = float(a[ja, kb]), float(a[jb, kb])
     for ch in (one, two):
         sh = np.maximum.accumulate(np.clip((a[ch, kb] - lo) / max(hi - lo, 1e-12), 0.0, 1.0))
@@ -3583,10 +3597,11 @@ def rail_record(points, rails, n_rings: int, spine, axes, samples: int = config.
         out.extend(np.stack([u[j], a[j], b[j]], axis=1).reshape(-1).tolist())
     # the rails as the HDA puts them back (a place's spine point and frame by vertex-uniform u, `rail_at`): a nearest
     # place that jumps between two bends of the spine comes back elsewhere, and the strands bend there
-    x = np.clip(u.reshape(-1), 0.0, 1.0) * (K - 1)
+    x = np.clip(u.reshape(-1), 0.0, np.inf if run_on else 1.0) * (K - 1)
     i0 = np.minimum(np.floor(x).astype(int), K - 2)
     w = (x - i0)[:, None]
     cb = SP[i0] * (1 - w) + SP[i0 + 1] * w
+    w = np.minimum(w, 1.0)
     ab = SA[i0] * (1 - w) + SA[i0 + 1] * w
     ab /= np.maximum(np.linalg.norm(ab, axis=1, keepdims=True), 1e-12)
     tb = T[i0] * (1 - w) + T[i0 + 1] * w
@@ -3597,38 +3612,51 @@ def rail_record(points, rails, n_rings: int, spine, axes, samples: int = config.
     if rail_turn(back[one], back[two], out[4:4 + len(one)], out[4 + len(one):4 + len(one) + len(two)],
                  out[3]) > config.MEASURED_RAIL_STRAND_TURN:
         return None                                     # strands on these rails would bend: the spine's path instead
+    if run_on and _rail_turn_between(out, SP, SA, T) > config.MEASURED_RAIL_STRAND_TURN:
+        return None                                     # ... between the places (a tube curled tighter than it is thick)
     return out
 
 
-def tip_rings(points, faces, rings: CardRings, spine, tangents, axes, widths, depths, outline, centre, grow,
-              places: int = config.MEASURED_TIP_PLACES):
-    """Pure (numpy, t245): where a card that ends on a slant is as a lock nears its end. The stations' sections are cut
-    square to the spine, so a slanted end came out in steps, rings crossed where the spine turns, and a spine that
-    leaves the card (`loop_record` without its cut tip) ended the lock in a square stub beside the card's point. From
-    station i0 on the lock follows the card's RAILS (`card_rails`) instead: ring i0 + k is every rail at k / (K - 1 -
-    i0) of what is left of it, so the rings turn evenly from the square section into the card's own end edge, the last
-    ring, and none crosses another. i0: the last station where the shortest rail has `MEASURED_TIP_KEEP` of what the
-    longest has left, or MEASURED_TIP_FROM if none has; never past a bend so tight that square sections go through each
-    other there (`section_advance` under MEASURED_TIP_FOLD).
-    Returns None for a card that narrows to its point (its end is less than
-    `MEASURED_TIP_END` of its widest across, or its rails end within `MEASURED_TIP_SLANT` station steps along the
-    spine's end) or without rails, else the flat record [K, i0, M, v] + (K - 1 - i0) x M x (u, a, b, t): M places round
-    the ring at equal angles of the unit section (the outline's: from the width axis toward the depth axis, half box,
-    about the section's centre), v the place where the card reaches farthest; a place's u along the spine (station /
-    (K - 1)), its offsets there along the width axis, tangent x axis and the tangent, scene units."""
+def _rail_turn_between(rails, spine, axes, tangents, sub: int = 4, across: int = 25) -> float:
+    """Pure (numpy, t248): `rail_turn` of a rails record read as the HDA reads it: each strand between the rails at its
+    offset across the width in the middle (`rail_choose`), and `sub` steps between two places, where u and the offsets run
+    evenly while the frame turns (`rail_at`). On a tube curled tighter than it is thick a rail's u runs back there and
+    the strands swing over: 150 deg on the Goat's hair_neck_19, where its places alone read 41."""
     np = _np()
-    rails, nr = card_rails(points, faces, rings, grow)
-    if rails is None:
-        return None
-    P = np.asarray(points, dtype=float).reshape(-1, 3)
-    SP, T, A = (np.asarray(v, dtype=float).reshape(-1, 3) for v in (spine, tangents, axes))
-    K = len(SP)
-    step = float(np.linalg.norm(np.diff(SP, axis=0), axis=1).sum()) / max(K - 1, 1)
-    if K < 8 or step <= 0:
-        return None
+    nt, nb, S = (int(v) for v in rails[:3])
+    Q = np.asarray(rails[4 + nt + nb:], dtype=float).reshape(nt + nb, S, 3)
+    xs, at = np.linspace(0, S - 1, (S - 1) * sub + 1), np.arange(S)
+    f = np.asarray([[np.interp(xs, at, q[:, c]) for c in range(3)] for q in Q]).transpose(0, 2, 1).reshape(-1, 3)
+    SP, SA, T = (np.asarray(v, dtype=float).reshape(-1, 3) for v in (spine, axes, tangents))
+    SM = np.cross(T, SA)
+    x = f[:, 0] * (len(SP) - 1)
+    i = np.clip(np.floor(x).astype(int), 0, len(SP) - 2)
+    w = (x - i)[:, None]
+    c = SP[i] * (1 - w) + SP[i + 1] * w
+    w = np.clip(w, 0.0, 1.0)
+    a, m = (v[i] * (1 - w) + v[i + 1] * w for v in (SA, SM))
+    a, m = (v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-12) for v in (a, m))
+    R = (c + a * f[:, 1:2] + m * f[:, 2:]).reshape(nt + nb, len(xs), 3)
+    xr = 0.5 * float(rails[3]) * (S - 1)
+    mid = np.asarray([np.interp(xr, at, q[:, 1]) for q in Q])
+    lo, hi = float(mid.min()), float(mid.max())
+    shares = []
+    for v in (mid[:nt], mid[nt:]):
+        sh = np.maximum.accumulate(np.clip((v - lo) / max(hi - lo, 1e-12), 0.0, 1.0))
+        sh[0], sh[-1] = 0.0, 1.0
+        shares.append(sh)
+    return rail_turn(R[:nt], R[nt:], *shares, float(rails[3]), across=across)
+
+
+def _end_lines(P, rails, out, step: float):
+    """Pure (numpy, t245): the rails (point index lists) of a card that ends on a slant as lines that end where the lock
+    does along them: one that bends round the end edge onto the end face at its farthest, the few of the narrow edge that
+    run along the end edge to the point at the corner. `out` the lock's way near its end, `step` a station's length.
+    Returns (lines, arcs, ends, each end along `out`, the card's own point), None when they end within
+    `MEASURED_TIP_SLANT` steps of each other."""
+    np = _np()
     lines = [P[np.asarray(r, dtype=int)] for r in rails]
     arcs = [np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(Q, axis=0), axis=1))] for Q in lines]
-    out = T[int(round(0.9 * (K - 1)))]
     # a rail that bends round the end edge onto the end face ends where it was farthest along its own way
     for j, (Q, s) in enumerate(zip(lines, arcs)):
         a, b = (np.array([np.interp(s[-1] - r * step, s, Q[:, c]) for c in range(3)]) for r in (2.0, 1.0))
@@ -3662,6 +3690,112 @@ def tip_rings(points, faces, rings: CardRings, spine, tangents, axes, widths, de
             arcs[j % m] = np.r_[arcs[j % m][:k + 1], arcs[j % m][k] + float(np.linalg.norm(X[k] - Q[k]))]
         ends = np.asarray([Q[-1] for Q in lines])
         far = ends @ out
+    return lines, arcs, ends, far, point
+
+
+def slant_rings(points, rails, rings: CardRings, spine, tangents):
+    """Pure (numpy, t248, the user on hair_back_08: "sai từ phần guide"): the loops of a card that ends on a slant, with its
+    last ones replaced by rings that turn evenly into the end edge, so a spine through their centres runs down the
+    middle of the lock to the middle of that edge. Through the middle of what a plane across the lock still meets
+    (`loop_record`'s tip) it jumped to the long side where the short one had ended, then hooked out to the point: 42 and 38
+    deg on hair_back_08. Ring k is every rail at the same share of what it has left past loop kx, the last loop where the
+    shortest rail has `MEASURED_TIP_KEEP` of what the longest has left (never before `MEASURED_TIP_FROM` of the loops).
+    `rails` from `card_rails`, `spine` / `tangents` the record's as measured without it.
+    Returns (points, the rings, the rails, kx): the rails as point index lists, one point a ring, so every strand between two of
+    them flows the lock's way and ends on the end edge (the few rails that run along the edge to the point carried a bundle of
+    strands across the others' ends). None when the card has no slanted end."""
+    np = _np()
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    SP, T = (np.asarray(v, dtype=float).reshape(-1, 3) for v in (spine, tangents))
+    K, n = len(SP), len(rings.rings)
+    step = float(np.linalg.norm(np.diff(SP, axis=0), axis=1).sum()) / max(K - 1, 1)
+    if K < 8 or n < 3 or step <= 0:
+        return None
+    got = _end_lines(P, rails, T[int(round(0.9 * (K - 1)))], step)
+    if got is None:
+        return None
+    lines, arcs, _ends, _far, _point = got
+    cen = np.asarray([_ring_centre(P[np.asarray(r, dtype=int)]) for r in rings.rings])
+    gone = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(cen, axis=0), axis=1))]
+    lo = max(1, int(np.searchsorted(gone, config.MEASURED_TIP_FROM * gone[-1])))
+    kx = None
+    for k in range(n - 1, lo - 1, -1):
+        if any(len(s) <= k for s in arcs):
+            continue                                             # a rail has ended before this loop
+        left = np.asarray([s[-1] - s[k] for s in arcs])
+        kx = k
+        if float(left.min()) >= config.MEASURED_TIP_KEEP * float(left.max()):
+            break
+    if kx is None:
+        return None
+    left = np.asarray([s[-1] - s[kx] for s in arcs])
+    m = max(2, int(math.ceil(float(left.mean()) / step)))
+    more = [np.asarray([[np.interp(s[kx] + w * k / m, s, Q[:, c]) for c in range(3)] for Q, s, w in zip(lines, arcs, left)])
+            for k in range(1, m + 1)]
+    M = len(lines)
+    ids = [[len(P) + M * k + j for j in range(M)] for k in range(m)]
+    Pn = np.vstack([P] + more)
+    cr = CardRings([list(r) for r in rings.rings[:kx + 1]] + ids, rings.cap0, np.zeros(0, dtype=int), "")
+    runs = [[int(p) for p in r[:kx + 1]] + [ring[j] for ring in ids] for j, r in enumerate(rails)]
+    return Pn, cr, runs, kx
+
+
+def slanted_record(points, faces, rings: CardRings, grow, spine, tangents, round_section: float = 0.15):
+    """Pure (numpy, t248): the record of a card that ends on a slant (one `tip_rings` answers for on the record `spine` /
+    `tangents`), read again along `slant_rings`: guide, rails and tip rings all turn into the end edge together.
+    Returns (the nine of `loop_record`, rails or None, tip rings), None when the card gives no such rings."""
+    np = _np()
+    runs, _nr = card_rails(points, faces, rings, grow)
+    if runs is None:
+        return None
+    K = len(spine)
+    got = slant_rings(points, runs, rings, spine, tangents)
+    if got is None:
+        return None
+    P, cr, runs, kx = got
+    rec = loop_record(P, cr, K, round_section=round_section, faces=faces, slant_from=kx + 1)
+    LP, LT, LA, LW, LD, _LTw, _LU, LR, LC = rec
+    tips = tip_rings(points, faces, rings, LP, LT, LA, LW, LD, LR, LC, grow)
+    if tips is None:
+        return None
+    cen = np.asarray([_ring_centre(P[np.asarray(r, dtype=int)]) for r in cr.rings])
+    gone = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(cen, axis=0), axis=1))]
+    S, lo = config.MEASURED_RAIL_SAMPLES, config.MEASURED_RAIL_CAP
+    cap = int(np.clip(round(S * (1.0 - gone[kx] / max(float(gone[-1]), 1e-12))), lo, S // 2))
+    return rec, rail_record(P, runs, kx + 1, LP, LA, cap=cap, tangents=LT, run_on=True), tips
+
+
+def tip_rings(points, faces, rings: CardRings, spine, tangents, axes, widths, depths, outline, centre, grow,
+              places: int = config.MEASURED_TIP_PLACES):
+    """Pure (numpy, t245): where a card that ends on a slant is as a lock nears its end. The stations' sections are cut
+    square to the spine, so a slanted end came out in steps, rings crossed where the spine turns, and a spine that
+    leaves the card (`loop_record` without its cut tip) ended the lock in a square stub beside the card's point. From
+    station i0 on the lock follows the card's RAILS (`card_rails`) instead: ring i0 + k is every rail at k / (K - 1 -
+    i0) of what is left of it, so the rings turn evenly from the square section into the card's own end edge, the last
+    ring, and none crosses another. i0: the last station where the shortest rail has `MEASURED_TIP_KEEP` of what the
+    longest has left, or MEASURED_TIP_FROM if none has; never past a bend so tight that square sections go through each
+    other there (`section_advance` under MEASURED_TIP_FOLD).
+    Returns None for a card that narrows to its point (its end is less than
+    `MEASURED_TIP_END` of its widest across, or its rails end within `MEASURED_TIP_SLANT` station steps along the
+    spine's end) or without rails, else the flat record [K, i0, M, v] + (K - 1 - i0) x M x (u, a, b, t): M places round
+    the ring at equal angles of the unit section (the outline's: from the width axis toward the depth axis, half box,
+    about the section's centre), v the place where the card reaches farthest; a place's u along the spine (station /
+    (K - 1)), its offsets there along the width axis, tangent x axis and the tangent, scene units."""
+    np = _np()
+    rails, nr = card_rails(points, faces, rings, grow)
+    if rails is None:
+        return None
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    SP, T, A = (np.asarray(v, dtype=float).reshape(-1, 3) for v in (spine, tangents, axes))
+    K = len(SP)
+    step = float(np.linalg.norm(np.diff(SP, axis=0), axis=1).sum()) / max(K - 1, 1)
+    if K < 8 or step <= 0:
+        return None
+    got = _end_lines(P, rails, T[int(round(0.9 * (K - 1)))], step)
+    if got is None:
+        return None
+    lines, arcs, ends, far, point = got
+    m = len(lines)
     across = ends - ends.mean(axis=0)
     across = float(np.ptp(across @ np.linalg.svd(across, full_matrices=False)[2][0]))
     if across < config.MEASURED_TIP_END * float(np.max(widths)):

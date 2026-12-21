@@ -57,7 +57,8 @@ How to:
 | Find and organise | |
 |---|---|
 | [howto/pick_a_lock.md](howto/pick_a_lock.md) | select a lock, several, a group |
-| [howto/groups.md](howto/groups.md) | make a group, move locks, rename (changes the published names); delete a group |
+| [howto/groups.md](howto/groups.md) | make a group, move locks, rename a lock or a group (changes the published names); delete a group |
+| [howto/rename_lock.md](howto/rename_lock.md) | a lock's name: double-click, F2; what a new name changes |
 | [howto/see_less.md](howto/see_less.md) | hide, isolate, X-ray, Display; a lock does not show |
 | [howto/copy_settings.md](howto/copy_settings.md) | settings or shape from one lock to others; duplicate |
 

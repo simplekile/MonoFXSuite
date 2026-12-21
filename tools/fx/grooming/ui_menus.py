@@ -211,8 +211,9 @@ def new_group(ui, ids: list[int]) -> None:
         QTimer.singleShot(0, lambda: rename(ui, gid))
 
 
-def rename(ui, gid: str) -> None:
-    item = ui._rows.get((SEL_GROUP, gid)) if ui.is_alive() else None
+def rename(ui, row_id, kind: str = SEL_GROUP) -> None:
+    """The name of a group's or a lock's row, typed in place (F2, the menu's Rename)."""
+    item = ui._rows.get((kind, row_id)) if ui.is_alive() else None
     if item is not None and item.flags() & Qt.ItemFlag.ItemIsEditable:
         ui._tree.scrollToItem(item)
         ui._tree.setCurrentItem(item)
@@ -227,6 +228,8 @@ def lock_menu(ui, item, row: dict, menu: QMenu) -> None:
     _view_block(ui, row, menu)
     menu.addSeparator()
     _kind, ids = ui._targets(row)
+    menu.addAction(_icon(ui, "pencil"), "Rename    F2").triggered.connect(   # t247: the row clicked only
+        lambda: rename(ui, row["id"], SEL_LOCKS))
     menu.addAction(_icon(ui, "copy-plus"), "Duplicate    Ctrl+D").triggered.connect(
         lambda: ui._fire("duplicate_locks", list(ids)))
     menu.addAction(_icon(ui, "copy"), "Copy settings").triggered.connect(lambda: ui._fire("copy_settings", row["id"]))
@@ -358,7 +361,11 @@ def keep_name_box(ui, name: str):
 
 
 def renamed(ui, row: dict, text: str) -> bool:
-    """F2 on a group row: its new name (the controller refuses a taken or empty one on the result line)."""
+    """A name typed on a lock or group row (the controller refuses a taken or empty one on the result line)."""
+    if row.get("kind") == SEL_LOCKS:             # t247: an empty one goes on too, to be refused with a line
+        if text != row.get("name"):
+            QTimer.singleShot(0, lambda: ui._fire("rename_lock", row["id"], text))
+        return True
     if row.get("kind") != SEL_GROUP or row.get("deleted"):
         return False
     if text and text != row.get("name"):

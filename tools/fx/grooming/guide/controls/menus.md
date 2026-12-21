@@ -76,6 +76,7 @@ With a lock selected. A right click on its row shows the same.
 | **Guides** | Locks › Display |
 | **Hair preview** | Locks › Display |
 | **Hair** | Locks › Display |
+| **Rename** | Locks, F2 |
 | **Duplicate** | Locks, Ctrl+D |
 | **Copy settings** | Locks |
 | **Paste settings** | Locks. Copy a lock's settings first |
