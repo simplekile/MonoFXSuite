@@ -21,6 +21,16 @@ lock to a drawn lock was ruled out: the hair would ride the head rigidly and los
   strands after Update regions, on main too). Work now goes to drawing locks by hand; measured locks get no new fixes
   unless the user asks. What drawing needs first: the user's pick, asked 2026-12-21. #188 (slanted guides) and #189
   (rename a lock) are open, not merged, waiting on the user.
+- Drawing on cards with a Pen (Bezier, cubic): 163 (`claude/groom-draw-card-pen`), asked 2026-12-21.
+- Length and Frizz per clump (the user's "Giao session", 2026-12-21): the user's stock SideFX lock (Guide Process
+  Frizz + Set Length on 14 child guides, then Hair Clump onto them) waves and cuts each sub-clump as one body; ours
+  draws per strand. A `per` choice (strand / clump) on both effects: 164 (`claude/groom-fx-per-clump`). A noise mask
+  for effects is left for later.
+
+| Việc | Trạng thái |
+|---|---|
+| Draw on card + Pen Bezier / cubic | ◐ 163 |
+| Length / Frizz per clump | ◐ 164 |
 
 ## Decided
 
