@@ -26,6 +26,7 @@ except ImportError:
 
 from apps.houdini import grooming_masks as gm
 from tools.fx.grooming import config, model
+from tools.fx.grooming import lock_curve
 from tools.fx.grooming import scalp as sc
 
 PARM_REGIONS = "regions"
@@ -393,6 +394,9 @@ def fit_data(data: model.GroomData, s: float, R, t) -> tuple[model.GroomData, di
         if lk.drawn:
             lk.curve = [[float(v) for v in sc.apply(s, Rm, t, p)] for p in lk.curve]
             lk.drawn_curve = [[float(v) for v in sc.apply(s, Rm, t, p)] for p in lk.drawn_curve]
+            # t250: a Bezier lock's arms are offsets: turned and scaled, never moved
+            lk.arms = lock_curve.transform_arms(lk.arms, lambda A: s * (A @ Rm.T))
+            lk.drawn_arms = lock_curve.transform_arms(lk.drawn_arms, lambda A: s * (A @ Rm.T))
             lk.width_cm *= s
             lk.depth_cm *= s
             got["drawn"] += 1

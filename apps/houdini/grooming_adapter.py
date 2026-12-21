@@ -53,6 +53,7 @@ from apps.houdini.grooming_shells import (  # noqa: F401  (hair shells: the pane
 )
 from apps.houdini.grooming_shot import shot_status  # noqa: F401  (v0.4 W5: the shot from the animated rig mesh)
 from tools.fx.grooming import config, limits, logic, model, ramp_curve, shade_ramp, shot_files, strand_width, usd_paths
+from tools.fx.grooming import card_draw, lock_curve
 from tools.fx.grooming.logic import DetectReport, LockInfo, MeshPiece, PublishResult
 
 
@@ -637,7 +638,8 @@ def assign_pieces(pieces: Sequence[tuple[str, tuple[float, float, float], float]
 
 
 def apply_detect(data: model.GroomData, pieces: Sequence[MeshPiece], piece_groups: Sequence[str],
-                 report: DetectReport, asset: str = "", crumb_ids: Sequence[int] = ()) -> model.GroomData:
+                 report: DetectReport, asset: str = "", crumb_ids: Sequence[int] = (),
+                 unit_cm: float = 1.0) -> model.GroomData:
     """New GroomData after Detect: matched locks keep id and settings and take the new root / length,
     new pieces become locks (name from the mesh, else `logic.lock_name` of the group), locks with no
     piece move to `orphans` with their settings. Regions go stale whenever a lock is added, removed or
@@ -656,8 +658,11 @@ def apply_detect(data: model.GroomData, pieces: Sequence[MeshPiece], piece_group
     taken = [lk.name for lk in out.locks] + [o.name for o in out.orphans]
     locks: list[model.Lock] = []
     stale = bool(crumb_ids)
+    cards = {lk.card for lk in out.locks if lk.drawn and lk.card}
     for m in report.matches:
         piece, group = by_index[m.piece]
+        if m.lock_id not in old and cards and card_draw.card_hit(cards, piece.name, piece.root, unit_cm):
+            continue                    # t250: a card a drawn lock was made from: that lock is its hair
         # stored unrounded: match_locks' "unchanged" rule compares within 1e-5 x length, and rounding to
         # 6 decimals would already exceed that for a 2 cm lock in a metre scene
         root = tuple(float(c) for c in piece.root)
@@ -1756,7 +1761,7 @@ def detect(node) -> DetectReport:
     locks = [lk for lk in mesh_locks(data) if lk.id not in stored]
     report = logic.match_locks(pieces, locks, data.next_lock_id())
     asset = asset_from_scene(hou.hipFile.basename())
-    new = apply_detect(data, pieces, groups, report, asset=asset, crumb_ids=stored)
+    new = apply_detect(data, pieces, groups, report, asset=asset, crumb_ids=stored, unit_cm=_unit_cm(node))
     first_split = node.parm(PARM_REGIONS) is not None and node.parm(PARM_REGIONS).evalAsGeometry() is None
     with hou.undos.group(UNDO_PREFIX + "Detect locks"):
         write_data(node, new, UNDO_PREFIX + "Detect locks")
@@ -3042,6 +3047,7 @@ def cook_assign(sop) -> None:
     pieces = list(zip(uniq, _prim_values(geo, "root", "v"), _prim_values(geo, "length", "f")))
     flags, crumbs = _crumbs(geo, _unit_cm(top))
     ids = assign_pieces(pieces, mesh_locks(data), flags)   # a drawn lock (v0.2b) is never a mesh piece
+    piece_ids = list(ids)       # t250: per piece, before measured locks are put in (inject_measured)
     # v0.4 W1: a measured lock grows from its record, not its piece (the same with input 1 unwired)
     if any(lk.is_measured for lk in data.locks):
         ids = inject_measured(geo, ids, data, grooming_store.measured_token(top))
@@ -3102,7 +3108,10 @@ def cook_assign(sop) -> None:
             if values:
                 prim.setAttribValue(attr, values)
     geo.addAttrib(hou.attribType.Prim, ATTR_DRAWN, 0)
-    missing = ids.count(-1) - len(crumbs)
+    cards = {lk.card for lk in data.locks if lk.drawn and lk.card}
+    taken = sum(1 for i, pc in zip(piece_ids, pieces) if i == -1 and cards          # t250: drawn from its card
+                and card_draw.card_hit(cards, pc[0], pc[1], _unit_cm(top)))
+    missing = ids.count(-1) - len(crumbs) - taken
     if missing:
         sop.addWarning(f"{missing} locks are not in the groom data yet: press Detect locks")
     if crumbs:
@@ -3288,14 +3297,15 @@ def _point_array(geo, name: str, size: int):
 
 
 def measure_records(node, lock_ids: Iterable[int] | None = None,
-                    method: str = config.MEASURE_DEFAULT) -> dict[int, model.Measured]:
+                    method: str = config.MEASURE_DEFAULT, cards: Iterable[str] | None = None) -> dict:
     """{lock id: Measured} of these mesh locks (None: every mesh lock whose piece the mesh has), measured from the
     hair mesh as Detect sees it (SPINES_RAW, before the root flip and settings). `method` "loop" (t165, the default):
     a card that is a clean loop strip (`logic.card_rings`) is read by its own edge loops (`logic.loop_record`, as many
     stations as SPINES_RAW, evenly along the arc); any other card, and every card with "sample", by its face samples
     (the `measure_samples` points of the piece): each station's width, depth, twist and the outline
     (`logic.spine_offsets`, `logic.measured_outline`, the sliced tip). The record says which (`method`, and `note` why
-    a Loop fell back). A lock whose piece the mesh does not have is left out. Reads only; no undo."""
+    a Loop fell back). A lock whose piece the mesh does not have is left out. Reads only; no undo. `cards` (t250): the
+    pieces of these names (unique mesh names) instead, keyed by name, the root end as Detect took it (no flip)."""
     import numpy as np
     if method not in config.MEASURE_METHODS:
         raise ValueError(f"unknown measure method {method!r}")
@@ -3306,6 +3316,12 @@ def measure_records(node, lock_ids: Iterable[int] | None = None,
     ids = assign_pieces(list(zip(uniq, _prim_values(raw, "root", "v"), _prim_values(raw, "length", "f"))),
                         mesh_locks(data))
     want = None if lock_ids is None else {int(i) for i in lock_ids}
+    if cards is not None:      # t250: by card key (its unique name, else its root: `card_draw.card_hit`)
+        keys = [str(c) for c in cards]
+        roots_ = _prim_values(raw, "root", "v")
+        unit_ = float(node.evalParm("unit_cm")) if node.parm("unit_cm") is not None else 100.0
+        ids = [card_draw.card_hit(keys, n, r, unit_) or -1 for n, r in zip(uniq, roots_)]
+        want = None
     if not raw.iterPrims():
         return {}
     samples = _cooked(node, "measure_samples")
@@ -3330,6 +3346,8 @@ def measure_records(node, lock_ids: Iterable[int] | None = None,
     edges = _piece_edges(dg, DP, dpc)          # t164: the card's own cuts at the stations near its tip
     # t199 OL16: the face lists of the measured locks' pieces only (every piece's took 0.36 s on Helen)
     wanted = None if want is None else {int(pc) for lid, pc in zip(ids, pieces) if lid >= 0 and lid in want}
+    if cards is not None:
+        wanted = {int(pc) for lid, pc in zip(ids, pieces) if lid != -1}
     faces = _piece_faces(dg, dpc, wanted) if method == config.MEASURE_LOOP else {}
     dist = np.asarray(dg.pointFloatAttribValues("dist"), dtype=float) if faces and dg.findPointAttrib("dist") else None
     round_section = float(node.evalParm("round_section")) if node.parm("round_section") is not None else 0.15
@@ -3337,7 +3355,7 @@ def measure_records(node, lock_ids: Iterable[int] | None = None,
     out: dict[int, model.Measured] = {}
     for i, prim in enumerate(raw.iterPrims()):
         lid = ids[i]
-        if lid < 0 or (want is not None and lid not in want):
+        if lid == -1 or (cards is None and lid < 0) or (want is not None and lid not in want):
             continue
         pts = np.asarray([v.point().number() for v in prim.vertices()], dtype=np.int64)
         pc = pieces[i]
@@ -3346,7 +3364,7 @@ def measure_records(node, lock_ids: Iterable[int] | None = None,
         W, D = arrays["lock_width"][pts], arrays["lock_thick"][pts]
         U, Tw = arrays["curveu"][pts], arrays["lock_twist"][pts]
         # pointed tips (2026-12-08): the record runs on past the spine's tip end to the card's own point
-        lk = data.lock(lid)
+        lk = data.lock(lid) if cards is None else None
         flip = bool(lk is not None and lk.root_flip)
         verts = DP[dorder[dstarts[pc]:dstarts[pc + 1]]] if 0 <= pc < len(dstarts) - 1 else DP[:0]
         gaps = dict(root_gap=(g0s[i] if g0s else 0.0, g1s[i] if g1s else 0.0),
@@ -5945,7 +5963,7 @@ def cook_frozen_regions(sop) -> None:
 def drawn_spine_arrays(curve, n_points: int, unit_cm: float, width_cm: float, thick_cm: float,
                        taper: float = config.DRAWN_TAPER_DEFAULT, width_mult: float = 1.0, thick_mult: float = 1.0,
                        twist_add: float = 0.0, root_on_skin=None, skin_normal=None, width_ramp=None,
-                       depth_ramp=None) -> dict:
+                       depth_ramp=None, kind=None, arms=None) -> dict:
     """Pure (numpy): a drawn lock's spine as the network writes it (`cook_drawn_locks`). Its curve through the
     handles at `n_points` equal lengths (`logic.drawn_spine`); the root moved onto the skin (`root_on_skin`), the
     move fading over the first quarter (the spike's drawn lock); the frame from "across the lock, lying on the
@@ -5954,7 +5972,7 @@ def drawn_spine_arrays(curve, n_points: int, unit_cm: float, width_cm: float, th
     thick_mult, in scene units. Returns P, tangent, axis, minor, curveu, width, thick, twist (per point) and root,
     direction, length."""
     import numpy as np
-    P = np.asarray(logic.drawn_spine(curve, int(n_points)), dtype=float)
+    P = np.asarray(lock_curve.spine(curve, int(n_points), kind, arms), dtype=float)   # t250: its curve kind
     S = logic.arc_lengths(P)
     U = S / S[-1] if S[-1] > 0 else np.zeros(len(P))
     if root_on_skin is not None:
@@ -6313,7 +6331,14 @@ def lock_handles(node, lock_ids: Sequence[int] | None = None) -> dict[int, dict]
             "tip": {"width": lk.tip_share("width"), "thick": lk.tip_share("depth"), "set": bool(lk.tipped)}
             if lk.is_measured else None,
             "depth_min": float(cooked.get("depth_min", 0.0)),     # Minimum depth, as resolved
-            "shares": [float(v) for v in logic.lock_shares(lk.shares, len(H))], "uneven": bool(lk.shares)}
+            "shares": [float(v) for v in logic.lock_shares(lk.shares, len(H))], "uneven": bool(lk.shares),
+            # t250: a drawn lock's curve kind, its Bezier arms (offsets from each handle, node space) and where each
+            # handle's place lies on its curve (a Smooth lock's handles are off it)
+            "kind": lk.curve_args()[0] if lk.drawn else lock_curve.THROUGH,
+            "arms": [list(map(float, a)) for a in lk.arms] if lk.drawn and lk.curve_kind == lock_curve.BEZIER else [],
+            "on_curve": (np.asarray(lock_curve.on_curve(world, *lk.curve_args())).tolist() if lk.drawn
+                         else [tuple(map(float, p)) for p in world]),
+            "card": lk.card}
     return out
 
 
@@ -6368,6 +6393,8 @@ def _store_points(lk: model.Lock, row: dict | None, points, space: str, unit: fl
         if len(old) == len(new) and float(np.abs(old - new).max()) <= config.SPINE_STILL:
             return False, False
         _recount(lk, len(new))                                     # kept by share (redraw, another count)
+        if lk.curve_kind == lock_curve.BEZIER and len(lk.arms) != len(new):
+            lk.arms = lock_curve.through_arms(new).reshape(len(new), 6).tolist()   # t250: a redraw's own arms
         lk.curve = [tuple(map(float, p)) for p in new]
         lk.root = lk.curve[0]
         lk.length = float(logic.arc_lengths(new)[-1])
@@ -6395,6 +6422,209 @@ def _store_points(lk: model.Lock, row: dict | None, points, space: str, unit: fl
     return True, root_moved
 
 
+def _store_arms(lk: model.Lock, arms, unit: float) -> bool:
+    """t250: a Bezier drawn lock's arms, checked (finite, one a handle, each within config.LOCK_REACH_MAX_CM) before
+    anything is stored. True when they changed."""
+    import numpy as np
+    if not lk.drawn or lk.curve_kind != lock_curve.BEZIER:
+        raise ValueError(f"{lk.name}: arms are a Bezier lock's (its curve is {lk.curve_args()[0]})")
+    A = lock_curve.clean_arms(arms, len(lk.curve))
+    if A and float(np.abs(np.asarray(A)).max()) * unit > config.LOCK_REACH_MAX_CM:
+        raise ValueError(f"{lk.name}: an arm longer than {config.LOCK_REACH_MAX_CM:g} cm")
+    if len(A) == len(lk.arms) and (not A or float(np.abs(np.asarray(A) - np.asarray(lk.arms)).max())
+                                   <= config.SPINE_STILL):
+        return False
+    lk.arms = A
+    return True
+
+
+def set_curve_kind(node, lock_ids: Iterable[int], kind: str) -> dict:
+    """t250: the curve kind of these drawn locks (Through points / Smooth / Bezier, `lock_curve`), ONE undo step
+    "Curve kind". Each keeps its shape as closely as the kind can (`lock_curve.convert`: through -> Bezier exactly,
+    other ways by its handles' places on the curve), its handle count, root, tilts and sections; its curve as drawn
+    (Reset shape) is made the same kind. Locks of the mesh are left alone. Returns {"locks", "gap_cm": {id: cm},
+    "message"}."""
+    import numpy as np
+    kind = lock_curve.clean_kind(kind)
+    data = read_data(node)
+    unit = _unit(node)
+    changed, gaps = [], {}
+    for lid in _lock_ids(lock_ids):
+        lk = _lock_or_raise(data, lid)
+        if not lk.drawn or lk.curve_args()[0] == kind:
+            continue
+        old_kind = lk.curve_args()[0]
+        new, A, gaps[lk.id] = lock_curve.convert(lk.curve, old_kind, kind, lk.arms, unit)
+        new = np.asarray(new, dtype=float)
+        new[0] = lk.curve[0]
+        if len(lk.drawn_curve):
+            dn, dA, _g = lock_curve.convert(lk.drawn_curve, old_kind, kind, lk.drawn_arms or None, unit)
+            dn = np.asarray(dn, dtype=float)
+            dn[0] = lk.drawn_curve[0]
+            same = list(lk.curve) == list(lk.drawn_curve) and list(lk.arms) == list(lk.drawn_arms)
+            lk.drawn_curve = [tuple(map(float, p)) for p in (new if same else dn)]
+            lk.drawn_arms = [list(a) for a in (A if same else dA)]
+        lk.curve = [tuple(map(float, p)) for p in new]
+        lk.arms = [list(a) for a in A]
+        lk.curve_kind = "" if kind == lock_curve.THROUGH else kind
+        changed.append(lk.id)
+    if changed:
+        write_data(node, data, config.UNDO_SPINE["curve_kind"])
+    res = _spine_result(changed, [], data, f"Curve {lock_curve.LABELS[kind]}")
+    far = {i: g for i, g in gaps.items() if g > config.RESAMPLE_TOL_CM}
+    if far:
+        res["message"] += "; the guide moved " + ", ".join(f"{data.lock(i).name} {g:.2f} cm" for i, g in far.items())
+    res["gap_cm"] = gaps
+    return res
+
+
+def _card_shapes(node, keys) -> dict:
+    """t250: {card key: card_draw.CardShape} of these pieces of the hair mesh (`measure_records(cards=)`, the root end
+    as Detect took it). A key the mesh does not hold is left out."""
+    from tools.fx.grooming import card_draw
+    keys = [k for k in keys if k]
+    if not keys:
+        return {}
+    return {key: _shape_of(m) for key, m in measure_records(node, cards=keys).items()}
+
+
+def _shape_of(m):
+    return card_draw.CardShape(m.rows("points"), m.values("width"), m.values("depth"), m.rows("axis"))
+
+
+def _card_keys(node, data) -> dict:
+    """t250: {lock id: card key} of the mesh locks whose piece the hair mesh holds (`card_draw.card_key`: the piece's
+    unique name, else its root), and "pieces": the keys of every piece."""
+    raw = _cooked(node, NODE_SPINES_RAW)
+    names = _prim_values(raw, "mesh_name", "s") or [""] * len(raw.iterPrims())
+    uniq = unique_names(names)
+    roots = _prim_values(raw, "root", "v")
+    ids = assign_pieces(list(zip(uniq, roots, _prim_values(raw, "length", "f"))), mesh_locks(data))
+    keys = [card_draw.card_key(n, r) for n, r in zip(uniq, roots)]
+    out = {int(i): k for i, k in zip(ids, keys) if i >= 0}
+    out["pieces"] = keys
+    return out
+
+
+def convert_cards(node, lock_ids: Iterable[int], kind: str | None = None) -> dict:
+    """t250 (the user, 2026-12-21: "chọn 1 lọn, convert lọn đó thành các guide có các handle"): these locks of the mesh
+    become DRAWN locks in place, ONE undo step "Lock from card": same id, name, group, settings, layers and effects;
+    their guide the card's middle line through the fewest handles within config.STROKE_TOL_CM
+    (`card_draw.guide_handles`), root on the skin, Width / Depth the card's at its root, no taper, no tilt (Measure
+    puts the card's width, depth and twist on the handles). `kind` the curve kind (None: Through points). The lock
+    remembers its card (`Lock.card`, `card_draw.card_key`): Detect does not bring the card back as a new lock. Returns {"locks",
+    "gap_cm", "message"}."""
+    import numpy as np
+    from tools.fx.grooming import card_draw
+    kind = lock_curve.clean_kind(kind)
+    data = read_data(node)
+    unit = _unit(node)
+    snap = _skin_snap(node)[0]
+    locks = [_lock_or_raise(data, lid) for lid in _lock_ids(lock_ids)]
+    locks = [lk for lk in locks if not lk.drawn]
+    keys = _card_keys(node, data)
+    shapes = {lid: _shape_of(m) for lid, m in measure_records(node, [lk.id for lk in locks]).items()}
+    changed, gaps, skipped = [], {}, []
+    lo_w, hi_w = config.DRAWN_WIDTH_RANGE_CM
+    lo_d, hi_d = config.DRAWN_THICK_RANGE_CM
+    for lk in locks:
+        card = shapes.get(lk.id)
+        if card is None or lk.id not in keys or len(card.P) < 2 or card.length() <= 0:
+            skipped.append(lk.name)
+            continue
+        card = card.reversed() if lk.root_flip else card
+        root = np.asarray(snap(card.P[0]), dtype=float)
+        H, gaps[lk.id] = card_draw.guide_handles(card, root, unit)
+        A = None
+        if kind != lock_curve.THROUGH:
+            H, A, _g = lock_curve.convert(H, lock_curve.THROUGH, kind, None, unit)
+            H = np.asarray(H, dtype=float)
+            H[0] = root
+        pts = [tuple(map(float, p)) for p in H]
+        lk.card = keys[lk.id]
+        lk.source = config.SOURCE_DRAWN
+        lk.curve, lk.drawn_curve = pts, list(pts)
+        lk.curve_kind = "" if kind == lock_curve.THROUGH else kind
+        lk.arms = [list(map(float, a)) for a in A] if A is not None else []
+        lk.drawn_arms = [list(a) for a in lk.arms]
+        lk.width_cm = min(max(card_draw.root_size(card.W) * unit, lo_w), hi_w)
+        lk.depth_cm = min(max(card_draw.root_size(card.D) * unit, lo_d), hi_d)
+        lk.taper = config.DRAWN_TAPER_NEW
+        lk.width_ramp, lk.depth_ramp = [], []
+        lk.tilt, lk.widths, lk.depths, lk.shares = [], [], [], []
+        lk.spine, lk.handles = [], None
+        lk.measured, lk.shell = None, None
+        lk.tip_width = lk.tip_depth = None
+        lk.root_flip, lk.match = False, "ok"
+        lk.root = tuple(map(float, root))
+        changed.append(lk.id)
+    if changed:
+        data.mark_stale("locks drawn from their cards", changed)
+        write_data(node, data, config.UNDO_SPINE["card"])
+    res = _spine_result(changed, [], data, "Drawn from card")
+    if skipped:
+        res["message"] += "; no card found for " + ", ".join(skipped)
+    far = {i: g for i, g in gaps.items() if g > config.STROKE_TOL_CM}
+    if far:
+        res["message"] += "; the guide misses its card by " + ", ".join(
+            f"{data.lock(i).name} {g:.2f} cm" for i, g in far.items())
+    res["gap_cm"] = gaps
+    return res
+
+
+def measure_from_card(node, lock_ids: Iterable[int], card: str | None = None) -> dict:
+    """t250 (the user: "user bấm vào đo, tool sẽ áp các số đo đc cho width depth twist"): these drawn locks read
+    their card again at each handle as the lock is now (`card_draw.measure`), ONE undo step "Measure from card":
+    Width / Depth the card's at the root, each handle's Width x / Depth x and tilt (the card's twist against the
+    lock's own frame). The card: `card` when given, else the lock's own (`Lock.card`), else the card whose middle line
+    lies nearest its guide (`card_draw.nearest_card`, within 2 cm). Returns {"locks", "off_cm": {id: worst handle
+    off its card, cm}, "message"}."""
+    import numpy as np
+    from tools.fx.grooming import card_draw
+    data = read_data(node)
+    unit = _unit(node)
+    snap, normal = _skin_snap(node)
+    locks = [lk for lk in (_lock_or_raise(data, lid) for lid in _lock_ids(lock_ids)) if lk.drawn]
+    want = {card} if card else {lk.card for lk in locks if lk.card}
+    if not card and any(not lk.card for lk in locks):
+        taken = {x.card for x in data.locks if x.drawn and x.card}
+        want |= {k for k in _card_keys(node, data)["pieces"] if k not in taken}
+    shapes = _card_shapes(node, sorted(want))
+    changed, offs, skipped = [], {}, []
+    n = 48
+    for lk in locks:
+        name = card or lk.card or card_draw.nearest_card(lk.curve, shapes, unit)
+        shape = shapes.get(name)
+        if shape is None:
+            skipped.append(lk.name)
+            continue
+        root = np.asarray(snap(lk.curve[0]), dtype=float)
+        a = drawn_spine_arrays(lk.curve, n, unit, 1.0, 1.0, 1.0, root_on_skin=root, skin_normal=normal(lk.curve[0]),
+                               kind=lk.curve_args()[0], arms=lk.curve_args()[1])
+        K = len(lk.curve)
+        shares = logic.lock_shares(lk.shares, K)     # where the network puts a handle's tilt and sections
+        m = card_draw.measure(shape.rooted_at(root), a["P"], a["tangent"], a["axis"], shares, unit)
+        lk.width_cm, lk.depth_cm = m.width_cm, m.depth_cm
+        lk.taper = 1.0
+        lk.width_ramp, lk.depth_ramp = [], []
+        lk.widths, lk.depths, lk.tilt = m.widths, m.depths, m.tilt
+        lk.card = name
+        offs[lk.id] = max(m.off_cm) if m.off_cm else 0.0
+        changed.append(lk.id)
+    if changed:
+        data.mark_stale("locks measured from their cards", changed)
+        write_data(node, data, config.UNDO_SPINE["measure_card"])
+    res = _spine_result(changed, [], data, "Measured from card")
+    if skipped:
+        res["message"] += "; no card found for " + ", ".join(skipped)
+    far = {i: o for i, o in offs.items() if o > 1.0}
+    if far:
+        res["message"] += "; handles off their card: " + ", ".join(f"{data.lock(i).name} {o:.1f} cm"
+                                                                     for i, o in far.items())
+    res["off_cm"] = offs
+    return res
+
+
 def _spine_result(changed: list[int], roots: list[int], data: model.GroomData, what: str) -> dict:
     names = [(data.lock(i).name if data.lock(i) else str(i)) for i in changed]
     msg = f"{what}: {', '.join(names)}" if names else f"{what}: nothing changed"
@@ -6403,11 +6633,12 @@ def _spine_result(changed: list[int], roots: list[int], data: model.GroomData, w
     return {"locks": changed, "roots_moved": roots, "message": msg}
 
 
-def set_points(node, points: dict, space: str = "points", step: str = "move") -> dict:
+def set_points(node, points: dict, space: str = "points", step: str = "move", arms: dict | None = None) -> dict:
     """Set the handles of one or several locks in ONE undo step (config.UNDO_SPINE[step], "move" by default: a
     viewer-state drag writes once on release). `points`: {lock id: K places}, in the node's space ("points") or the
     lock's root frame ("frame"; locks of the mesh only). A different K re-counts the handles. Returns {"locks":
-    ids changed, "roots_moved": ids, "message"}."""
+    ids changed, "roots_moved": ids, "message"}. `arms` (t250): {lock id: arms} of Bezier drawn locks, set in the same
+    step (one [in xyz, out xyz] a handle, offsets in the node's space)."""
     if space not in ("points", "frame"):
         raise ValueError(f"space {space!r}")
     given: dict[int, object] = {}
@@ -6427,6 +6658,8 @@ def set_points(node, points: dict, space: str = "points", step: str = "move") ->
         lk = _lock_or_raise(data, lid)
         row = drawn_rows.get(lk.id) if lk.drawn else rows.get(lk.id)
         ch, rm = _store_points(lk, row, pts, space, unit, data, snap)
+        if arms and lid in {_lock_id(k) for k in arms}:
+            ch = _store_arms(lk, next(v for k, v in arms.items() if _lock_id(k) == lid), unit) or ch
         if ch:
             changed.append(lk.id)
         if rm:
@@ -6456,6 +6689,7 @@ def reset_points(node, lock_ids: Iterable[int]) -> dict:
 
 
 def _transform(node, lock_ids, fn, step: str) -> dict:
+    import numpy as np
     data = read_data(node)
     unit = _unit(node)
     rows = _measured_rows(node)
@@ -6464,7 +6698,10 @@ def _transform(node, lock_ids, fn, step: str) -> dict:
         lk = _lock_or_raise(data, lid)
         if lk.drawn:
             new = fn(logic._arr(lk.curve), None)
+            arms = lock_curve.transform_arms(lk.arms, lambda A: fn(np.vstack([np.zeros(3), A]), None)[1:])
             ch, _ = _store_points(lk, None, new, "points", unit, data)
+            if arms != lk.arms:
+                lk.arms, ch = arms, True
         else:
             row = rows.get(lk.id)
             if row is None:
@@ -6523,11 +6760,14 @@ def set_handle_count(node, lock_ids: Iterable[int], count: int | None) -> dict:
     for lid in ids:
         lk = _lock_or_raise(data, lid)
         if lk.drawn:
-            length_cm = float(logic.arc_lengths(logic.curve_points(lk.curve))[-1]) * unit
+            length_cm = float(logic.arc_lengths(lock_curve.points(lk.curve, *lk.curve_args()))[-1]) * unit
             K = logic.handle_count(length_cm, count)
             if K == len(lk.curve) and lk.handles == count and not lk.shares:
                 continue
-            new, gaps[lk.id] = logic.drawn_handle_count(lk.curve, K, unit)      # t80 N6: the public refit
+            if lk.curve_kind:       # t250: the same curve of its kind on K handles
+                new, lk.arms, gaps[lk.id] = lock_curve.resample(lk.curve, K, *lk.curve_args(), unit_cm=unit)
+            else:
+                new, gaps[lk.id] = logic.drawn_handle_count(lk.curve, K, unit)      # t80 N6: the public refit
             lk.curve = [tuple(map(float, p)) for p in new]
             _recount(lk, K, force=True)                     # note 28: even handles again
         else:
@@ -6603,8 +6843,9 @@ def insert_handle(node, lock_id: int, share: float | None = None, point=None) ->
     lk = _lock_or_raise(data, lid)
     unit = _unit(node)
     if lk.drawn:
-        ch = logic.insert_drawn_handle(lk.curve, lk.shares, share, unit, lk.tilt, lk.widths, lk.depths)
+        ch = _insert_drawn(lk, share, unit)
         lk.curve = [tuple(map(float, p)) for p in ch.spine]
+        lk.arms = getattr(ch, "arms", lk.arms)
     else:
         row = _measured_rows(node).get(lid)
         if row is None:
@@ -6620,6 +6861,48 @@ def insert_handle(node, lock_id: int, share: float | None = None, point=None) ->
     if ch.gap_cm > config.RESAMPLE_TOL_CM:
         msg += f"; the guide moved {ch.gap_cm:.2f} cm"
     return {"locks": [lid], "index": ch.index, "gap_cm": ch.gap_cm, "message": msg}
+
+
+class _KindChange:
+    """A logic.HandleChange with the drawn lock's new arms (t250)."""
+
+    def __init__(self, ch, spine, arms):
+        self.__dict__.update(ch._asdict() if hasattr(ch, "_asdict") else dict(ch.__dict__))
+        self.spine, self.arms = spine, arms
+
+
+def _insert_drawn(lk: model.Lock, share: float, unit: float):
+    """A handle inserted on a drawn lock of any curve kind (t250). Through: `logic.insert_drawn_handle` as before.
+    Tilts, widths, depths and shares come from the same call on the handles' places on the curve; the new handles:
+    a Bezier lock split exactly there (de Casteljau), a Smooth lock's places with the new one fitted again."""
+    import numpy as np
+    kind, arms = lk.curve_args()
+    if kind == lock_curve.THROUGH:
+        return logic.insert_drawn_handle(lk.curve, lk.shares, share, unit, lk.tilt, lk.widths, lk.depths)
+    on = lock_curve.on_curve(lk.curve, kind, arms)
+    ch = logic.insert_drawn_handle(on, lk.shares, share, unit, lk.tilt, lk.widths, lk.depths)
+    if kind == lock_curve.BEZIER:
+        H, A, _j = lock_curve.split_bezier(lk.curve, arms, share)
+        H[0] = np.asarray(lk.curve[0], dtype=float)
+        return _KindChange(ch, [tuple(map(float, p)) for p in H], A)
+    S = lock_curve.smooth_through(ch.spine)
+    S[0] = np.asarray(lk.curve[0], dtype=float)
+    return _KindChange(ch, [tuple(map(float, p)) for p in S], [])
+
+
+def _delete_drawn(lk: model.Lock, ks):
+    """Handles removed from a drawn lock of any curve kind (t250): the neighbours keep their places on the curve."""
+    kind, arms = lk.curve_args()
+    if kind == lock_curve.THROUGH:
+        return logic.delete_drawn_handles(lk.curve, lk.shares, ks, lk.tilt, lk.widths, lk.depths)
+    on = lock_curve.on_curve(lk.curve, kind, arms)
+    ch = logic.delete_drawn_handles(on, lk.shares, ks, lk.tilt, lk.widths, lk.depths)
+    keep = [k for k in range(len(lk.curve)) if k not in set(int(x) for x in ks)]
+    if kind == lock_curve.BEZIER:
+        return _KindChange(ch, [tuple(map(float, lk.curve[k])) for k in keep], [list(arms[k]) for k in keep])
+    S = lock_curve.smooth_through(ch.spine)
+    S[0] = lk.curve[0]
+    return _KindChange(ch, [tuple(map(float, p)) for p in S], [])
 
 
 def remove_handles(node, picks: dict) -> dict:
@@ -6640,7 +6923,7 @@ def remove_handles(node, picks: dict) -> dict:
         lk = _lock_or_raise(data, lid)
         try:
             if lk.drawn:
-                ch = logic.delete_drawn_handles(lk.curve, lk.shares, ks, lk.tilt, lk.widths, lk.depths)
+                ch = _delete_drawn(lk, ks)
                 K = len(lk.curve)
             else:
                 rows = _measured_rows(node) if rows is None else rows
@@ -6657,6 +6940,7 @@ def remove_handles(node, picks: dict) -> dict:
         lk = data.lock(lid)
         if lk.drawn:
             lk.curve = [tuple(map(float, p)) for p in ch.spine]
+            lk.arms = getattr(ch, "arms", lk.arms)
         else:
             lk.spine = ch.spine
         lk.shares, lk.tilt, lk.widths, lk.depths = ch.shares, ch.tilt, ch.widths, ch.depths
@@ -6942,14 +7226,18 @@ def most_skin_group(data: model.GroomData, owners: Sequence[Sequence[int]]) -> s
 def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: float = config.DRAWN_THICK_CM,
               taper: float = config.DRAWN_TAPER_NEW, group: str | None = None, name: str = "",
               tol_cm: float = config.STROKE_TOL_CM, handles: int | None = None, exact: bool = False,
-              label: str = "draw") -> dict:
+              label: str = "draw", kind: str | None = None, arms=None) -> dict:
     """A new lock drawn on bare skin along `stroke` (node space, root first; the root goes onto the skin), with
     its width, thickness and tip taper. ONE undo step "Draw lock" that also gives it its footprint (U3: the frozen
     region points within `logic.drawn_footprint_cm(width)` of its root, taken from the locks that owned them), so
     it has hair at once and only the locks that gave skin recook. Returns {"id", "name", "gave": [names of the
     locks that gave skin], "gave_ids", "gap_cm", "count", "message"}. `exact` (the Pen, P3): `stroke` IS the
-    handles, kept as given (2 to config.HANDLES_MAX; under HANDLES_MIN the same curve at HANDLES_MIN equal lengths)."""
+    handles, kept as given (2 to config.HANDLES_MAX; under HANDLES_MIN the same curve at HANDLES_MIN equal lengths).
+    `kind` (t250, `lock_curve.KINDS`, None = through): a stroke's handles are fitted as today, then made that kind with
+    the same shape; the Pen's handles are that kind's own (Smooth: control points; Bezier: anchors with `arms`, one
+    [in xyz, out xyz] a handle, none = the Catmull-Rom's)."""
     import numpy as np
+    kind = lock_curve.clean_kind(kind)
     data = read_data(node)
     unit = _unit(node)
     width_cm = _in_range(width_cm, config.DRAWN_WIDTH_RANGE_CM, "width (cm)")
@@ -6984,8 +7272,26 @@ def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: f
         H, gap = logic.stroke_handles(Q, unit, tol_cm)
     H = np.asarray(H, dtype=float)
     H[0] = Q[0]
+    A: list = []
+    if kind != lock_curve.THROUGH:
+        if exact:
+            given = arms is not None and len(arms) == len(Q) == len(H)
+            if kind == lock_curve.BEZIER:
+                A = lock_curve.clean_arms(arms, len(H)) if given else \
+                    lock_curve.through_arms(H).reshape(len(H), 6).tolist()
+        else:
+            H, A, _g = lock_curve.convert(H, lock_curve.THROUGH, kind, unit_cm=unit)
+            H = np.asarray(H, dtype=float)
+            H[0] = Q[0]
+            gap = logic.curve_gap(lock_curve.points(H, kind, A), Q) * unit
+
+    def edit(lk):
+        if kind != lock_curve.THROUGH:
+            lk.curve_kind = kind
+            lk.arms = [list(a) for a in A]
+            lk.drawn_arms = [list(a) for a in A]
     lk, gave, gave_ids, no_regions = _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name,
-                                                config.UNDO_SPINE[label])
+                                                config.UNDO_SPINE[label], edit)
     took = "shares skin with" if _regions_by_older_rule(node) else "skin from"     # older rule: nobody loses skin
     msg = f"Drew {lk.name}" + (f"; {took} {', '.join(gave)}" if gave else "") + _gap_text(gap, len(H), tol_cm)
     if no_regions:
@@ -6995,14 +7301,19 @@ def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: f
 
 
 def pen_lock(node, handles, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: float = config.DRAWN_THICK_CM,
-             taper: float = config.DRAWN_TAPER_NEW, twin=None, group: str | None = None, name: str = "") -> dict:
+             taper: float = config.DRAWN_TAPER_NEW, twin=None, group: str | None = None, name: str = "",
+             kind: str | None = None, arms=None, twin_arms=None) -> dict:
     """The Pen's lock (P3): a drawn lock with exactly `handles` (node space, root first, the root snapped onto the
     skin; `draw_lock(exact=True)`), and with `twin` (the Mirror X twin's handles) a second one, both in ONE undo step
     "Pen lock". Returns draw_lock's result, with "twin" (the twin's) when one was drawn."""
     with hou.undos.group(config.UNDO_SPINE["pen"]):
-        res = draw_lock(node, handles, width_cm, thick_cm, taper, group, name, exact=True, label="pen")
+        res = draw_lock(node, handles, width_cm, thick_cm, taper, group, name, exact=True, label="pen", kind=kind,
+                        arms=arms)
         if twin is not None:
-            res["twin"] = draw_lock(node, twin, width_cm, thick_cm, taper, group, exact=True, label="pen")
+            if twin_arms is None and arms is not None:
+                twin_arms = lock_curve.mirror_arms(arms)
+            res["twin"] = draw_lock(node, twin, width_cm, thick_cm, taper, group, exact=True, label="pen", kind=kind,
+                                    arms=twin_arms)
             res["message"] += f"; its Mirror X twin {res['twin']['name']}"
     return res
 
@@ -7092,7 +7403,7 @@ def lock_record(node, lock_id: int) -> dict:
     if lk.drawn:
         rec.update(width_cm=lk.width_cm, depth_cm=lk.depth_cm, taper=lk.taper, width_ramp=list(lk.width_ramp),
                    depth_ramp=list(lk.depth_ramp), card_widths=list(rec["widths"]),
-                   card_depths=list(rec["depths"]))
+                   card_depths=list(rec["depths"]), kind=lk.curve_args()[0], arms=[list(a) for a in lk.arms])
         return rec
     geo = _cooked(node, NODE_SPINES)
     row = _spine_rows(geo).get(lk.id)
@@ -7155,6 +7466,14 @@ def _lock_from_record(node, rec: dict, root, label: str, verb: str) -> dict:
         lk.depths = logic.resample_sections(_rec_get(rec, "card_depths", "card_thicks",
                                                      _rec_get(rec, "depths", "thicks")) or [], K)
         lk.shares = _rec_shares(rec, K)
+        kind = rec.get("kind") or lock_curve.THROUGH         # t250: a copy keeps its curve kind and arms
+        if kind in lock_curve.KINDS and kind != lock_curve.THROUGH:
+            A = rec.get("arms") or []
+            if kind == lock_curve.BEZIER and len(A) != K:
+                A = lock_curve.through_arms(H).reshape(K, 6).tolist()
+            lk.curve_kind = kind
+            lk.arms = [list(map(float, a)) for a in A] if kind == lock_curve.BEZIER else []
+            lk.drawn_arms = [list(a) for a in lk.arms]
     group = rec.get("group") if rec.get("group") in {g.id for g in data.groups} else None
     lk, gave, gave_ids, no_regions = _new_drawn(
         node, data, H, _in_range(rec["width_cm"], config.DRAWN_WIDTH_RANGE_CM, "width (cm)"),
@@ -7702,7 +8021,8 @@ def cook_drawn_locks(sop) -> None:
     for k, lk in enumerate(drawn):
         s = data.resolve(lk.id)
         key = (scalp_key, repr(lk.curve), n, unit, lk.width_cm, lk.depth_cm, lk.taper, s.get("width_mult", 1.0),
-               s.get("depth_mult", 1.0), s.get("twist_add", 0.0), repr(lk.width_ramp), repr(lk.depth_ramp))
+               s.get("depth_mult", 1.0), s.get("twist_add", 0.0), repr(lk.width_ramp), repr(lk.depth_ramp),
+               lk.curve_kind, repr(lk.arms))
         a = memo.get(key)
         if a is None:
             on = nrm = None
@@ -7712,7 +8032,7 @@ def cook_drawn_locks(sop) -> None:
                     on, nrm = tuple(hit[0].positionAtInterior(hit[1], hit[2])), tuple(hit[0].normal())
             a = drawn_spine_arrays(lk.curve, n, unit, lk.width_cm, lk.depth_cm, lk.taper, s.get("width_mult", 1.0),
                                    s.get("depth_mult", 1.0), s.get("twist_add", 0.0), on, nrm,
-                                   lk.width_ramp, lk.depth_ramp)
+                                   lk.width_ramp, lk.depth_ramp, *lk.curve_args())
         used[key] = a
         pts = geo.createPoints([tuple(p) for p in a["P"]])
         made.append(a)
@@ -7786,7 +8106,7 @@ __all__ = [
     "mask_stroke", "mask_problem", "mask_rebake", "set_brush", "brush", "paint_enter", "paint_exit", "paint_layer",
     "import_masks", "masks_from_publish",
     # v0.2b control points and drawn locks (the viewer state B3 and the panel B4)
-    "lock_handles", "lock_spines", "set_points", "reset_points", "rotate_points", "scale_points", "set_handle_count", "insert_handle", "remove_handles",
+    "lock_handles", "lock_spines", "set_points", "set_curve_kind", "convert_cards", "measure_from_card", "reset_points", "rotate_points", "scale_points", "set_handle_count", "insert_handle", "remove_handles",
     "handle_share_at", "redraw_lock",
     "set_tilt", "picks", "set_picks", "edit_tilt_values", "set_section", "set_tip", "edit_tip_values", "edit_section_values", "lock_shapes",
     "lock_record", "duplicate_lock", "paste_lock", "paste_shape", "remove_locks", "shown_as_mesh",

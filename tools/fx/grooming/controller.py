@@ -2680,6 +2680,9 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("measure_again", controller.measure_again)
     ui.on("set_drawn_value", controller.set_drawn_value)
     ui.on("delete_drawn", controller.delete_drawn)
+    ui.on("set_curve_kind", controller.set_curve_kind)      # t250
+    ui.on("card_draw", controller.card_draw)
+    ui.on("card_measure", controller.card_measure)
     ui.on("drawn_selected", controller.drawn_selected)
     # the effects stack (v0.3): the Effects tab, an effect's properties, Section shape
     for name in ("effects_add", "effects_duplicate", "effects_remove", "effects_move", "effects_step", "effects_set",

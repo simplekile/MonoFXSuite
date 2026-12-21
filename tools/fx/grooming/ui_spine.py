@@ -749,6 +749,7 @@ def drawn_section(ui, props: dict) -> None:
         if not v["unit"]:   # the field lines up with the ones followed by "cm"
             row.layout().addSpacing(QFontMetrics(z.font("small")).horizontalAdvance("cm") + row.layout().spacing())
         lay.addWidget(row)
+    _curve_row(ui, shape)
     delete = QToolButton()
     delete.setObjectName("DeleteLock")
     delete.setText("  Delete lock")
@@ -767,6 +768,51 @@ def drawn_section(ui, props: dict) -> None:
     row.setContentsMargins(0, z.px(8), 0, 0)
     lay.addWidget(holder)
     lay.addSpacing(z.px(14))
+
+
+def _curve_row(ui, shape: dict) -> None:
+    """t250: Curve (Through points / Smooth / Bezier) for the whole lock, and Measure from its card."""
+    from tools.fx.grooming import lock_curve
+    U = _ui()
+    z = ui.z
+    combo = U._Combo()
+    for kind in lock_curve.KINDS:
+        combo.addItem(lock_curve.LABELS[kind], kind)
+    # _Combo asks for 8 characters; with the sheet's padding Houdini cut "Through points" to "Through poir" (t250 GUI)
+    combo.setMinimumContentsLength(max(len(lock_curve.LABELS[k]) for k in lock_curve.KINDS) + 1)
+    now = shape.get("curve")
+    combo.setCurrentIndex(lock_curve.KINDS.index(now) if now in lock_curve.KINDS else -1)
+    if now is None:
+        combo.setPlaceholderText("mixed")
+    combo.setToolTip("; ".join(f"{lock_curve.LABELS[k]}: {lock_curve.HELP[k][0].lower()}{lock_curve.HELP[k][1:]}"
+                               for k in lock_curve.KINDS) +
+                     ". A change keeps the shape as closely as the new curve can; one undo step")
+    combo.activated.connect(lambda i: ui._fire("set_curve_kind", combo.itemData(i)))
+    label = U._label("Curve", "body")
+    row = QHBoxLayout()
+    row.addWidget(label)
+    row.addStretch(1)
+    row.addWidget(combo)
+    holder = QWidget()
+    holder.setLayout(row)
+    row.setContentsMargins(z.px(4), z.px(2), 0, z.px(2))
+    ui._props_lay.addWidget(holder)
+    measure = QToolButton()
+    measure.setText("  Measure from its card")
+    measure.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+    measure.setIcon(_lucide_icon("ruler", z.px(15)))
+    measure.setIconSize(QSize(z.px(15), z.px(15)))
+    measure.setToolTip("The card's width, depth and twist onto each handle (the lock's own card, else the nearest card "
+                       "no lock holds); one undo step")
+    ids = list(shape["ids"])
+    measure.clicked.connect(lambda: ui._fire("card_measure", ids))
+    row = QHBoxLayout()
+    row.addStretch(1)
+    row.addWidget(measure)
+    holder = QWidget()
+    holder.setLayout(row)
+    row.setContentsMargins(0, z.px(4), 0, 0)
+    ui._props_lay.addWidget(holder)
 
 
 def delete_selected(ui) -> None:

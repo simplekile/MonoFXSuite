@@ -271,10 +271,15 @@ def lock_menu(ui, item, row: dict, menu: QMenu) -> None:
     if again:
         menu.addAction(_icon(ui, "refresh"), "Measure again from the mesh").triggered.connect(
             lambda: ui._fire("measure_again", again))
+    if mesh:    # t250: the lock of the hair mesh becomes a drawn lock along its card
+        menu.addAction(_icon(ui, "handles"), "Draw from its card").triggered.connect(lambda: ui._fire("card_draw", mesh))
+    drawn = _picked(ui, row, "drawn")
+    if drawn:   # t250: the card's width, depth and twist on each handle
+        menu.addAction(_icon(ui, "ruler"), "Measure from its card").triggered.connect(
+            lambda: ui._fire("card_measure", drawn))
     menu.addSeparator()
     menu.addAction(_icon(ui, "handles"), "Edit points    Enter").triggered.connect(
         lambda: (ui._fire("select", SEL_LOCKS, tuple(ids)), ui._fire("set_tool", S.TOOL_POINTS)))
-    drawn = _picked(ui, row, "drawn")
     if drawn:
         menu.addAction(_icon(ui, "trash", TEXT_ERROR), "Delete drawn lock    Del").triggered.connect(
             lambda: ui._fire("delete_drawn", drawn))

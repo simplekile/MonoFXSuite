@@ -38,7 +38,7 @@ from __future__ import annotations
 import math
 from typing import Any, Callable, Iterable
 
-from tools.fx.grooming import config
+from tools.fx.grooming import config, lock_curve
 
 TOOL_SELECT = "select"
 TOOL_POINTS = "points"
@@ -96,7 +96,10 @@ LOCK_OPS = {
 # picked). F frames them (the hotkey of view_frame, as Paint's F); I isolates them (the key filter, `viewport_key`).
 VIEW_ITEMS = (("view_isolate", "Isolate the picked locks"), ("view_hide", "Hide the picked locks"),
               ("view_frame", "Frame the picked locks"))
-HAIR_ITEMS = (("hair_flip", "Flip root"), ("hair_exclude", "Exclude from hair"), ("hair_reset_shape", "Reset shape"))
+HAIR_ITEMS = (("hair_flip", "Flip root"), ("hair_exclude", "Exclude from hair"), ("hair_reset_shape", "Reset shape"),
+              ("hair_card_draw", "Draw from its card"), ("hair_card_measure", "Measure from its card"))
+# t250 (the user, 2026-12-21): a lock of the mesh becomes a drawn lock along its card; Measure puts the card's width,
+# depth and twist on a drawn lock's handles. Which picked locks each acts on (`card_ready`).
 FRAME_HOTKEY = "F"
 # the orientation of Houdini's xform handle on the picks (B7', the user): `points_view.ORIENTS`
 ORIENTS = ("world", "local", "normal", "view")
@@ -143,7 +146,7 @@ class ToolRecord:
     """The tool in hand, one source for the state, its bar and HUD, and the panel."""
 
     FIELDS = ("tool", "step", "mode", "lock_ids", "width_cm", "thick_cm", "taper", "held", "message", "node", "orient",
-              "through", "falloff", "live_hair", "rest_note", "smooth", "draw_handles", "pen")
+              "through", "falloff", "live_hair", "rest_note", "smooth", "draw_handles", "pen", "curve_kind")
 
     def __init__(self) -> None:
         self.tool = TOOL_SELECT
@@ -164,6 +167,7 @@ class ToolRecord:
         self.smooth = SMOOTH_DEFAULT  # D4 (P3): Draw's sideways smoothing of a stroke on a shell, 0..1
         self.draw_handles = 0      # D4 (P3): the next drawn lock's handles, 0 = Auto (fewest within the tolerance)
         self.pen = False           # P3 Pen (the user's pick A, 2026-12-12): Draw on a shell places handles by clicks
+        self.curve_kind = lock_curve.THROUGH   # t250: the next drawn lock's curve kind (Curve on the toolbar)
 
     def as_dict(self) -> dict:
         return {f: (list(getattr(self, f)) if f == "lock_ids" else getattr(self, f)) for f in self.FIELDS}
@@ -223,6 +227,11 @@ def normal_fields(fields: dict, rec: ToolRecord | None = None) -> dict:
         elif name == "draw_handles":
             n = int(round(clamp(value, 0, config.HANDLES_MAX, rec.draw_handles)))
             out[name] = 0 if n < config.HANDLES_MIN else n
+        elif name == "curve_kind":
+            kind = curve_value(value)
+            if kind is None:
+                raise ValueError(f"curve kind {value!r}")
+            out[name] = kind
         else:
             raise KeyError(f"no field {name!r} in the tool record")
     return out
@@ -1304,11 +1313,48 @@ TOOLBAR = (
      {"draw"}),
     ("draw_handles", "int", "Handles",
      "The next lock's handles, 4 to 12; 0 = Auto (the fewest that keep the stroke within 2.5 mm)", {"draw"}),
+    ("curve", "menu", "Curve",
+     "The lock's curve: Through points (the curve runs through every handle), Smooth (a cubic B-spline the handles"
+     " pull on, never a kink) or Bezier (each handle has two arms; with the Pen a click-drag pulls them out). In Draw"
+     " lock: the next lock's; in Edit points: the edited drawn locks' (their shape kept as closely as it can)",
+     {"draw", "points/edit"}),
     ("pen", "toggle", "Pen",
      "O; on the picked shell, else on the view plane: each click places a handle, the first the root; drag a placed"
      " one to move it, Backspace removes the last, Enter or a double-click finishes, Esc cancels. Off: a drag draws the lock", {"draw"}),
 )
 TOOLBAR_PARMS = tuple(e[0] for e in TOOLBAR)
+
+
+CURVE_ITEMS = tuple((k, lock_curve.LABELS[k]) for k in lock_curve.KINDS)
+
+
+def curve_value(value) -> str | None:
+    """t250: a Curve menu value (its token or index) as a kind, None for anything else."""
+    if isinstance(value, str) and value in lock_curve.KINDS:
+        return value
+    try:
+        i = int(round(float(value)))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return lock_curve.KINDS[i] if 0 <= i < len(lock_curve.KINDS) else None
+
+
+def curve_index(value) -> int:
+    """t250: a Curve value as the toolbar menu's record holds it, its item number (Houdini keeps a menu's value as
+    one; anything that is no kind is item 0, Through points)."""
+    kind = curve_value(value)
+    return lock_curve.KINDS.index(kind) if kind is not None else 0
+
+
+def curve_shown(rec: ToolRecord, locks: dict | None = None) -> str:
+    """t250: what the Curve menu shows: in Edit points the edited drawn locks' kind (the first one's when they
+    differ), else the next lock's."""
+    if rec.tool == TOOL_POINTS and locks:
+        for i in rec.lock_ids:
+            h = locks.get(i) or {}
+            if h.get("drawn"):
+                return h.get("kind") or lock_curve.THROUGH
+    return rec.curve_kind
 
 
 def toolbar_key(tool: str, step: str = STEP_SELECT, has_locks: bool = True) -> str:
@@ -1334,6 +1380,7 @@ def toolbar_values(rec: ToolRecord, strip: dict | None = None, locks: dict | Non
            "redraw": rec.held == "redraw", "handles": int(bar["handles"]), "handles_auto": True,
            "width": bar["width"], "thickness": bar["thickness"], "taper": bar["taper"],
            "smooth": float(rec.smooth), "draw_handles": int(rec.draw_handles), "pen": bool(rec.pen),
+           "curve": curve_shown(rec, locks),
            "tilt": "", "width_x": "", "thick_x": ""}
     h = strip.get("handles") or {}
     if h:
@@ -1507,7 +1554,9 @@ def menu_tree() -> list:
             ("item", HAIR_ITEMS[1][0], HAIR_ITEMS[1][1], _BOTH),
             ("item", HAIR_ITEMS[0][0], HAIR_ITEMS[0][1], _BOTH),
             ("item", "hair_measure", "Measure from the mesh", _BOTH),
-            ("item", "hair_measure_again", "Measure again from the mesh", _BOTH)], _BOTH),
+            ("item", "hair_measure_again", "Measure again from the mesh", _BOTH),
+            ("item", HAIR_ITEMS[3][0], HAIR_ITEMS[3][1], _BOTH),
+            ("item", HAIR_ITEMS[4][0], HAIR_ITEMS[4][1], _BOTH)], _BOTH),
         MENU_SEP,
         ("item", "op_remove", LOCK_OPS["remove"][2], _BOTH),
         MENU_SEP,
@@ -1657,6 +1706,16 @@ def hair_labels(locks: list) -> dict:
     every_flip = bool(locks) and all(getattr(lk, "root_flip", False) for lk in locks)
     return {"hair_exclude": "Include in hair" if every_out else "Exclude from hair",
             "hair_flip": "Root back at the scalp end" if every_flip else "Flip root"}
+
+
+def card_ready(item: str, locks: list) -> list[int]:
+    """t250: the picked locks a card item acts on: Draw from its card the locks of the mesh (not drawn), Measure from
+    its card the drawn ones."""
+    if item == "hair_card_draw":
+        return [lk.id for lk in locks if not getattr(lk, "drawn", False)]
+    if item == "hair_card_measure":
+        return [lk.id for lk in locks if getattr(lk, "drawn", False)]
+    return []
 
 
 def _n_locks(n: int) -> str:
@@ -1893,6 +1952,7 @@ __all__ = ["TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOLS", "MO
            "scale_factor", "wheel_width", "signed_angle", "is_drag", "map_handle", "nearest",
            "handles_text", "locks_text", "hud_template", "hud_values", "bar_values", "bar_visible", "field_change",
            "status_text", "menu_items", "menu_blocks", "step_own_items", "hair_labels", "VIEW_ITEMS", "HAIR_ITEMS",
+           "card_ready", "CURVE_ITEMS", "curve_value", "curve_index", "curve_shown",
            "FRAME_HOTKEY", "menu_fields", "BAR", "HAIR_PICK_PX", "DRAG_PX",
            "STEP_SELECT", "STEP_EDIT", "STEP_OFF", "STEPS", "PICK_REPLACE", "PICK_ADD", "PICK_REMOVE", "PICK_TOGGLE",
            "PICK_MODES", "FILTER_KEYS", "HOVER_DELAY_S", "TILT_SNAP_DEG", "Picks", "pick_mode", "apply_pick",

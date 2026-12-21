@@ -1357,3 +1357,29 @@ def test_long_texts_never_widen_properties(app, prefs, real_font, monkeypatch, s
         assert "out of date: " + "; ".join(STALE) in shown   # every reason still in words
     else:
         assert any(LONG_NAME in s for s in shown)
+
+
+def test_t250_curve_and_card_actions_from_the_panel(env) -> None:
+    """t250 (the user, 2026-12-21): a drawn lock's Properties show its curve kind; Curve, Draw from its card and Measure
+    from its card each call the adapter once (one undo step) on the right locks, and refuse the wrong kind of lock."""
+    adapter, view, c = env
+    calls = []
+
+    def rec(name, locks_out):
+        def fn(node, ids, *args, **kw):
+            calls.append((name, list(ids), args, kw))
+            return {"locks": list(ids) if locks_out else [], "message": name}
+        return fn
+    adapter.set_curve_kind = rec("set_curve_kind", True)
+    adapter.convert_cards = rec("convert_cards", True)
+    adapter.measure_from_card = rec("measure_from_card", True)
+    c.select_locks([5])
+    shape = c.properties(c.data())["drawn_shape"]
+    assert shape["curve"] == "through" and shape["carded"] is False
+    assert c.set_curve_kind("bezier") and calls[-1][:3] == ("set_curve_kind", [5], ("bezier",))
+    assert c.card_measure() and calls[-1][:2] == ("measure_from_card", [5])
+    assert c.card_draw() is False and view.messages[-1][1]          # a drawn lock is no lock of the mesh
+    c.select_locks([2, 3])
+    assert c.card_draw() and calls[-1][0] == "convert_cards" and calls[-1][1] == [2, 3]
+    assert calls[-1][3].get("kind") in ("through", "smooth", "bezier")
+    assert c.card_measure() is False and view.messages[-1][1]

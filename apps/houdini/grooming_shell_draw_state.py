@@ -208,12 +208,15 @@ def redraw(state) -> None:
     """The picked shell, the other shown ones, and while drawing the live lock, its handles and the dashed part."""
     ds = _drawables(state)
     got = surfaces(state.node) if state.node is not None else None
-    if got is None:
+    live = getattr(state, "shell_live", None) or {}
+    if got is None and not live:
         hide(state)
         return
-    picked, others, _scalp, _mesh = got
+    # t250 GUI: a Pen lock with no shell picked (root on the scalp, handles on the view plane) is drawn too; before,
+    # no shell hid everything and the Pen showed nothing until the lock was finished
+    picked, others = (got[0], got[1]) if got is not None else (None, [])
     np = _np()
-    ds["picked"].setGeometry(_tri_geo(picked.P, picked.T))
+    ds["picked"].setGeometry(_tri_geo(picked.P, picked.T) if picked is not None else hou.Geometry())
     if others:
         P = np.concatenate([o.P for o in others])
         base = np.cumsum([0] + [len(o.P) for o in others[:-1]])
@@ -270,11 +273,11 @@ def _readout(state, stroke: sd.ShellStroke | None = None) -> str:
     return sd.status_text(int(live.get("count", 0)), stroke.length_cm(), sh.name, text, stroke.past)
 
 
-def mouse(state, left: bool, mx: float, my: float, o, d, ctrl: bool = False) -> bool:
+def mouse(state, left: bool, mx: float, my: float, o, d, ctrl: bool = False, alt: bool = False) -> bool:
     """The Draw tool's mouse while a shell is picked: press on the shell, drag, release draws the lock (the Pen:
     `pen_mouse`)."""
     if pk.STATE.pen or getattr(state, "pen_lock", None) is not None:
-        return pen_mouse(state, left, mx, my, o, d, ctrl)
+        return pen_mouse(state, left, mx, my, o, d, ctrl, alt)
     ps = _ps()
     c = state.cur
     if c is None:
@@ -316,7 +319,7 @@ def mouse(state, left: bool, mx: float, my: float, o, d, ctrl: bool = False) -> 
         rec = pk.STATE
         out = stroke.finish(rec.smooth)
         args = (out["stroke"].tolist(), rec.width_cm, rec.thick_cm, rec.taper)
-        kw = {"handles": rec.draw_handles or None}
+        kw = {"handles": rec.draw_handles or None, "kind": rec.curve_kind}
         res = state._write("draw", lambda: ps._ga().draw_lock(state.node, *args, **kw), c)
         c["result"], c["finish"] = res, {k: v for k, v in out.items() if k != "stroke"}
         if res:
@@ -364,6 +367,7 @@ def _pen_new(state):
     pen = getattr(state, "pen_lock", None)
     if pen is None:
         pen = sd.PenLock(picked, scalp, others, state.unit)
+        pen.kind = pk.STATE.curve_kind          # t250: the toolbar's Curve, for this lock
         state.pen_lock = pen
     else:
         pen.set_surfaces(picked, others)        # - / + since the last click: the next handles land on the new layer
@@ -392,7 +396,10 @@ def _pen_live(state, pen, o=None, d=None) -> None:
     N = pen.normals(extra[1] if extra else None)
     out = {"t": time.perf_counter(), "handles": np.asarray(pen.handles()), "count": len(pen)}
     if len(H) >= 2:
-        out["ribbon"] = sd.ribbon(H, N, rec.width_cm, rec.taper, state.unit)
+        arms = pen.arms()
+        if arms is not None and len(arms) < len(H):
+            arms = arms + [[0.0] * 6] * (len(H) - len(arms))
+        out["ribbon"] = sd.ribbon(H, N, rec.width_cm, rec.taper, state.unit, kind=pen.kind, arms=arms)
     past = [k for k, w in enumerate(pen.where) if w == "past"] + ([len(pen)] if extra and extra[2] == "past" else [])
     if past:
         out["past"] = H[max(0, past[0] - 1):past[-1] + 1]
@@ -416,9 +423,10 @@ def pen_readout(state) -> str:
     return sd.pen_text(len(pen), pen.length_cm(), sh.name, text, sum(w == "past" for w in pen.where))
 
 
-def pen_mouse(state, left: bool, mx: float, my: float, o, d, ctrl: bool = False) -> bool:
+def pen_mouse(state, left: bool, mx: float, my: float, o, d, ctrl: bool = False, alt: bool = False) -> bool:
     """Pen: a press places a handle (the first the root) or grabs a placed one (Ctrl: removes it), a drag moves the
-    handle under the press (a new one too), a second press within PEN_DOUBLE_S where the first was finishes."""
+    handle under the press (a new one too), a second press within PEN_DOUBLE_S where the first was finishes.
+    t250, Curve Bezier: a drag right after placing a handle pulls its arms out instead (Alt: the out arm alone)."""
     ps = _ps()
     c = state.cur
     pen = getattr(state, "pen_lock", None)
@@ -467,13 +475,18 @@ def pen_mouse(state, left: bool, mx: float, my: float, o, d, ctrl: bool = False)
                     state.pen_lock = None
                 state.cur = {"kind": "shell_draw", "pen": "done", "press_px": (mx, my)}
                 return True
-            state.cur = {"kind": "shell_draw", "pen": "move", "k": len(pen) - 1, "press_px": (mx, my)}
+            state.cur = {"kind": "shell_draw", "pen": "pull" if pen.kind == sd.lock_curve.BEZIER else "move",
+                         "k": len(pen) - 1, "press_px": (mx, my)}
         _pen_live(state, pen)
         ps._say("MONO Grooming: " + pen_readout(state))
         redraw(state)
         return True
     if c.get("pen") == "move" and pen is not None and pk.is_drag(c["press_px"], (mx, my)):
         if pen.move(c["k"], o, d):
+            _pen_live(state, pen)
+            redraw(state)
+    if c.get("pen") == "pull" and pen is not None and pk.is_drag(c["press_px"], (mx, my)):
+        if pen.pull(c["k"], o, d, both=not alt):
             _pen_live(state, pen)
             redraw(state)
     if left:
@@ -519,8 +532,9 @@ def pen_finish(state) -> bool:
         no_twin = "; no Mirror X twin: the scalp is not symmetric about x = 0"
     c = {"kind": "pen", "t0": time.perf_counter(), "handles": len(H), "twin": twin is not None,
          "dip_mm": out["dip_mm"], "past": out["past"]}
+    arms = pen.arms()
     res = state._write("pen", lambda: ps._ga().pen_lock(state.node, H.tolist(), rec.width_cm, rec.thick_cm, rec.taper,
-                                                       twin=twin), c)
+                                                       twin=twin, kind=pen.kind, arms=arms), c)
     c["result"] = res
     if res and no_twin:
         res["message"] = res.get("message", "") + no_twin

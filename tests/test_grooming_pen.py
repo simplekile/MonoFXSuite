@@ -273,3 +273,30 @@ def test_o_is_free_in_houdinis_scene_viewer():
     keys = {k for c in viewer for b in c["bindings"] for k in b["keys"]}
     assert pk.PEN_KEY not in keys
     assert "P" in keys and "Enter" in keys and "Backspace" in keys          # why P moved, why the filter takes these
+
+
+def test_a_bezier_pen_pulls_arms_from_a_click_and_drag_and_a_plain_click_is_a_corner():
+    """t250 (the user, 2026-12-21: "vẽ bằng pen tool, vẽ kiểu bezier"): with Curve Bezier a drag right after a click pulls
+    the handle's out arm to the cursor's place on the view plane through it and its in arm the opposite way (Alt: the
+    out arm alone); a click without a drag keeps a corner (arms 0). The arms reach the adapter; any other kind gives
+    none, and the length follows the curve."""
+    from tools.fx.grooming import lock_curve
+    p, _cap = pen()
+    p.kind = lock_curve.BEZIER
+    for x in (0.02, 0.04, 0.06):
+        p.click(*top_ray(x, 0.0))
+    assert p.arms() == [[0.0] * 6] * 3
+    flat = p.length_cm()
+    o, d = np.array([0.05, 1.0, 0.0]), np.array([0.0, -1.0, 0.0])          # straight down, 1 cm past handle 1 in x
+    assert p.pull(1, o, d)
+    out = np.array(p.A[1][3:])
+    assert np.allclose(p.A[1][:3], -out) and np.linalg.norm(out) > 0.0
+    assert np.isclose(out[0], 0.05 - p.P[1][0]) and np.isclose(out[1], 0.0, atol=1e-9)   # on the view plane
+    assert p.length_cm() != pytest.approx(flat)
+    p.pull(2, np.array([0.07, 1.0, 0.01]), d, both=False)                     # Alt: the out arm alone
+    assert p.A[2][:3] == [0.0, 0.0, 0.0] and np.linalg.norm(p.A[2][3:]) > 0.0
+    assert len(p.arms()) == 3
+    p.remove(2)
+    assert len(p.A) == 2
+    p.kind = lock_curve.THROUGH
+    assert p.arms() is None
