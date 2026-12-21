@@ -14,6 +14,14 @@ each lock's animated modelled piece, and its mesh locks' roots leave the animate
 0.1 cm on sh020 / sh025, worst 1.40 cm, unsigned distance; `grooming_v0_2.md`, known limits). Converting every
 lock to a drawn lock was ruled out: the hair would ride the head rigidly and lose the anim department's motion.
 
+## Drawing locks first (the user, 2026-12-21)
+
+- "lọn tự động sửa mãi vẫn lỗi. tôi nghĩ nên tập trung vào khả năng vẽ lọn": the locks measured from the modelled mesh
+  kept going wrong after each fix (slanted ends t245 / t248, the Goat's neck, regions on the Goat: hair_neck_01 413 -> 7
+  strands after Update regions, on main too). Work now goes to drawing locks by hand; measured locks get no new fixes
+  unless the user asks. What drawing needs first: the user's pick, asked 2026-12-21. #188 (slanted guides) and #189
+  (rename a lock) are open, not merged, waiting on the user.
+
 ## Decided
 
 - **Direction C.** The made mesh (B7' item 14: one tube per lock, made from the lock as its hair grows) becomes
