@@ -655,3 +655,50 @@ def test_stack_rows_eye_rename_and_delete_in_the_tree(app, prefs) -> None:
         assert c.data().effect(a) is None
     finally:
         ui.close()
+
+
+def test_length_and_frizz_draw_per_strand_or_per_clump(env) -> None:
+    """t251: a Per strip on Length and Frizz, one undo step; a line says where per clump falls back to per strand."""
+    adapter, view, c = env
+    c.select("defaults")
+    ln = c.effects_add("length")
+    c.select(SEL_EFFECT, (ln,))
+    rows = {r.get("key"): r for r in c.properties()["params"] if r.get("key")}
+    assert rows["per"]["type"] == "segment" and rows["per"]["value"] == "strand"
+    assert [v for v, _t, _tip in rows["per"]["choices"]] == ["strand", "clump"]
+    c.effects_set_param(ln, "random_min", 0.8)
+    n = len(adapter.writes)
+    c.effects_set_param(ln, "per", "clump")
+    assert len(adapter.writes) == n + 1 and c.data().effect(ln).params["per"] == "clump"
+    c.select(SEL_EFFECT, (ln,))
+    notes = [r["text"] for r in c.properties()["params"] if r["type"] == "warn"]
+    assert notes == ["No Clump acts before it: per strand."]
+    c.select("group", ("back",))
+    c.effects_add("clump")                              # on Back's locks only; it acts before the Frizz added next
+    c.select("defaults")
+    fr = c.effects_add("frizz")
+    c.effects_set_param(fr, "value", 0.4)
+    c.effects_set_param(fr, "per", "clump")
+    c.select(SEL_EFFECT, (fr,))
+    notes = [r["text"] for r in c.properties()["params"] if r["type"] == "warn"]
+    assert len(notes) == 1 and notes[0].startswith("No Clump acts before it on ") and "per strand there" in notes[0]
+    c.select(SEL_EFFECT, (ln,))                         # the Length still lies under the Clump: per strand everywhere
+    assert [r["text"] for r in c.properties()["params"] if r["type"] == "warn"] == ["No Clump acts before it: per strand."]
+
+
+def test_panel_draws_the_per_strip(app, prefs) -> None:
+    """Offscreen: Length's Per is two joined buttons, Strand checked; a click on Clump writes it in one step."""
+    from PySide6.QtWidgets import QToolButton
+    adapter, ui, c = _panel(app)
+    try:
+        ln = c.effects_add("length")
+        ui._fire("select", SEL_EFFECT, (ln,))
+        app.processEvents()
+        seg = {b.accessibleName(): b for b in ui.findChildren(QToolButton)
+               if b.accessibleName() in ("Strand", "Clump") and b.isVisibleTo(ui)}
+        assert set(seg) == {"Strand", "Clump"} and seg["Strand"].isChecked() and not seg["Clump"].isChecked()
+        seg["Clump"].click()
+        app.processEvents()
+        assert c.data().effect(ln).params["per"] == "clump"
+    finally:
+        ui.close()

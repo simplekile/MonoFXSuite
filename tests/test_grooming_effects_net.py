@@ -390,3 +390,49 @@ def test_every_ramp_of_every_effect_packs_with_an_interpolation(basis):
     curl = next(e for e in d.lock_stack(1) if e.kind == "curl" and e.params["turns_ramp"])
     top = max(ramp_curve.curve(r["keys"])(i / 500) for i in range(501))
     assert fx.curl_turns_max(curl.params) == pytest.approx(curl.params["turns_per_cm"] * top, abs=1e-3)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# t251: Length / Frizz per clump
+# ---------------------------------------------------------------------------------------------------------------------
+def _slot(row, kind):
+    at = row["fx_kind"].index(net.KIND_CODES[kind])
+    return row["fx_p"][at * net.STRIDE + net.PER_CLUMP_SLOT[kind]]
+
+
+def test_per_is_strand_by_default_and_cleaned():
+    assert fx.default_params("length")["per"] == "strand" and fx.default_params("frizz")["per"] == "strand"
+    assert fx.clean_params("length", {"per": "clump"})["per"] == "clump"
+    assert fx.clean_params("frizz", {"per": "lock"})["per"] == "strand"            # garbage: the default
+    assert fx.clean_params("frizz", {})["per"] == "strand"                         # an older groom: per strand
+
+
+def test_per_strand_keeps_the_keys_older_builds_made():
+    d = _clumped()
+    d.add_effect("frizz", params={"value": 0.5})
+    e = d.lock_stack(1)[-1]
+    old = fx.LockEffect(**{**e.__dict__, "params": {k: v for k, v in e.params.items() if k != "per"}})
+    assert e.digest() == old.digest()
+    clump = fx.LockEffect(**{**e.__dict__, "params": {**e.params, "per": "clump"}})
+    assert clump.digest() != e.digest()
+
+
+def test_per_clump_is_packed_only_after_a_clump():
+    d = _clumped()
+    d.add_effect("length", params={"random_min": 0.8, "per": "clump"})
+    d.add_effect("frizz", params={"value": 0.5, "per": "clump"})
+    stack = d.lock_stack(1)
+    row = net.pack_lock(stack, 100.0)
+    assert _slot(row, "length") == 1.0 and _slot(row, "frizz") == 1.0
+    assert all(net.per_clump(stack, e.id) for e in stack if e.kind in ("length", "frizz"))
+    strand = _clumped()
+    strand.add_effect("length", params={"random_min": 0.8})
+    assert _slot(net.pack_lock(strand.lock_stack(1), 100.0), "length") == 0.0
+
+
+def test_per_clump_falls_back_to_per_strand_above_any_clump():
+    d = _data()
+    ln = d.add_effect("length", params={"random_min": 0.8, "per": "clump"})
+    stack = d.lock_stack(1)
+    assert _slot(net.pack_lock(stack, 100.0), "length") == 0.0
+    assert net.per_clump(stack, ln.id) is False and net.per_clump(stack, 999) is None
