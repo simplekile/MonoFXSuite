@@ -4,6 +4,8 @@
 
 ### Houdini
 - **MONO Grooming, locks cut on a slant**: where a card of the hair mesh ends on a slant, the lock's mesh (Mesh display, output 2 and the published mesh) now follows that edge down to the card's own point, instead of ending in steps or a square stub, and the hair fills the same shape. Where such a lock also bends sharply near its end, its mesh no longer folds through itself there. Locks that end in a point are as before. A lock measured before keeps its shape: right click it, Measure again from the mesh.
+- **MONO Grooming, draw from a card**: right click a lock of the hair mesh > Draw from its card turns it into a drawn lock along its card, root on the skin, with as few handles as hold the card's middle. Measure from its card then puts the card's width, depth and twist on each handle. Several locks at once; one undo step each.
+- **MONO Grooming, curves for drawn locks**: Curve on the Draw lock toolbar, in Edit points and in Properties picks Through points (as before), Smooth (a B-spline the handles pull on) or Bezier (two arms a handle). With the Pen, click and drag pulls a Bezier point's arms out; in Edit points drag an arm's tip (Alt: one arm alone). Changing the curve keeps the shape as closely as it can. Scenes saved before open the same.
 
 
 ## [0.1.56] - 2026-12-17

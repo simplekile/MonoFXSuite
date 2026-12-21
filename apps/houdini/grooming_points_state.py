@@ -851,7 +851,10 @@ class PointsTool(object):
                                    "root_moved": h["root_moved"], "length_cm": h["length_cm"],
                                    "tilt": list(h.get("tilt") or []), "width": list(h.get("width") or []),
                                    "thick": list(h.get("thick") or []), "name": self.names.get(lid, str(lid)),
-                                   "shares": list(h.get("shares") or []) if h.get("uneven") else [], "tip": h.get("tip"), "depth_min": float(h.get("depth_min") or 0.0)}
+                                   "shares": list(h.get("shares") or []) if h.get("uneven") else [], "tip": h.get("tip"), "depth_min": float(h.get("depth_min") or 0.0),
+                                   # t250: a drawn lock's curve kind and, Bezier, its arms (offsets, node space)
+                                   "kind": h.get("kind") or "through",
+                                   "arms": np.asarray(h.get("arms") or [], dtype=float).reshape(-1, 6)}
             self.order = [i for i in want if i in self.locks]
             counts = {i: self.locks[i]["count"] for i in self.order}
             fitted = self.picks.fit({i: counts.get(i, 0) for i in self.picks.locks})
@@ -1141,7 +1144,10 @@ class PointsTool(object):
         from tools.fx.grooming import logic
         np = _np()
         if lk["drawn"]:
-            return logic.drawn_spine(world, 49)
+            from tools.fx.grooming import lock_curve
+            arms = self._arms_of(lk)
+            return lock_curve.spine(world, 49, lk.get("kind") or lock_curve.THROUGH,
+                                    arms if arms is not None and len(arms) == len(world) else None)
         M = lk["measured"]
         S = logic.arc_lengths(M)
         K = len(world)
@@ -1150,6 +1156,74 @@ class PointsTool(object):
         knots = lk.get("shares") or None                     # note 28: uneven handles at their own shares
         at = logic.at_lengths(M, S[-1] * logic.lock_shares(knots, K))
         return M + logic.catmull_rom_at(world - at, S / S[-1], knots)
+
+    def _arms_of(self, lk):
+        """t250: a Bezier drawn lock's arms ((K, 6) offsets), the dragged ones while an arm drag runs; else None."""
+        if lk.get("kind") != "bezier" or not len(lk.get("arms", ())):
+            return None
+        got = getattr(self, "arm_preview", None) or {}
+        lid = next((i for i, v in self.locks.items() if v is lk), None)
+        return got.get(lid, lk["arms"])
+
+    def _arm_tips(self) -> dict:
+        """t250: {(lock, k, side): (handle, tip)} node space, side 0 the in arm, 1 the out arm, for the edited Bezier
+        locks (an arm of length 0, a corner, has no tip to grab)."""
+        np = _np()
+        out = {}
+        W = self.worlds()
+        for i in self.order:
+            A = self._arms_of(self.locks[i])
+            if A is None or len(A) != len(W[i]):
+                continue
+            for k, w in enumerate(W[i]):
+                for side in (0, 1):
+                    a = np.asarray(A[k][3 * side:3 * side + 3], dtype=float)
+                    if float(np.linalg.norm(a)) > 1e-9:
+                        out[(i, k, side)] = (np.asarray(w, float), np.asarray(w, float) + a)
+        return out
+
+    def _arm_hit(self, M, mouse):
+        """t250: the arm tip under the mouse ((lock, k, side)), or None."""
+        tips = self._arm_tips()
+        if not tips:
+            return None
+        keys = list(tips)
+        s, w, _z = pv.project(_np().array([tips[k][1] for k in keys]), M)
+        j = pv.nearest_disc(s, pv.in_front(w), mouse, pk.handle_pick_px(_ui_scale()))
+        return keys[j] if j is not None else None
+
+    def _arm_drag(self, c, o, d) -> None:
+        """t250: the dragged arm's tip on the view plane through it; the opposite arm keeps its length and turns to
+        stay in line (a smooth point), unless Alt (a broken corner) or it is a corner (length 0)."""
+        from tools.fx.grooming import shell_draw as sd
+        np = _np()
+        lid, k, side = c["hit"]
+        lk = self.locks[lid]
+        h = np.asarray(self.worlds()[lid][k], float)
+        q = sd.past_step(c["tip0"], o, d)
+        if q is None:
+            return
+        A = np.array(lk["arms"], dtype=float)
+        new = np.asarray(q, float) - h
+        A[k][3 * side:3 * side + 3] = new
+        other = A[k][3 * (1 - side):3 * (1 - side) + 3]
+        n_other, n_new = float(np.linalg.norm(other)), float(np.linalg.norm(new))
+        if not c.get("alt") and n_other > 1e-9 and n_new > 1e-9:
+            A[k][3 * (1 - side):3 * (1 - side) + 3] = -new / n_new * n_other
+        self.arm_preview = {lid: A}
+        self.redraw()
+        self._redraw_viewport()
+
+    def _arm_release(self, c) -> None:
+        """t250: the dragged arms written, one undo step (`set_points` with `arms`)."""
+        got = getattr(self, "arm_preview", None) or {}
+        self.arm_preview = {}
+        if not got:
+            return
+        lid = c["hit"][0]
+        world = {lid: _np().asarray(self.locks[lid]["world"]).tolist()}
+        arms = {lid: _np().asarray(got[lid]).tolist()}
+        c["result"] = self._write("move", lambda: _ga().set_points(self.node, world, arms=arms), c)
 
     @staticmethod
     def _lines(polylines, closed: bool = False, colours=None):
@@ -1177,6 +1251,8 @@ class PointsTool(object):
         editing = rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT
         W = self.worlds()
         lines = [self._preview_spine(self.locks[i], W[i]) for i in self.order] if editing else []
+        tips = self._arm_tips() if editing else {}
+        lines += [[h, t] for h, t in tips.values()]     # t250: a Bezier lock's arms, handle to tip
         if stroke is not None and len(stroke) > 1:
             lines.append(stroke)
         g = self._lines(lines)
@@ -1200,6 +1276,11 @@ class PointsTool(object):
                     q = c.createPoint()
                     q.setPosition(hou.Vector3(*map(float, w)))
                     q.setAttribValue("Cd", core)
+            hover_arm = self.hover[1] if self.hover and self.hover[0] == "arm" else None
+            for key, (_h, t) in tips.items():
+                q = c.createPoint()                 # t250: an arm's tip, a small dot to drag
+                q.setPosition(hou.Vector3(*map(float, t)))
+                q.setAttribValue("Cd", WHITE if key == hover_arm else CYAN)
         self.d_ring.setGeometry(d)
         self.d_fill.setGeometry(d)
         self.d_core.setGeometry(c)
@@ -1646,6 +1727,9 @@ class PointsTool(object):
                 if on != pk.STATE.through:
                     set_through(on)
                 return
+            if name == "curve":
+                self._curve_changed(value)
+                return
             calls = pk.toolbar_change(name, value, getattr(self, "toolbar_shown", None) or {})
             if calls:
                 from apps.houdini import grooming_workspace as gw
@@ -1669,6 +1753,21 @@ class PointsTool(object):
             # else: Houdini echoing the state's own write of the record's value (t172c: showing again for it looped)
         except Exception:
             _note(traceback.format_exc())
+
+    def _curve_changed(self, value) -> None:
+        """t250: the toolbar's Curve. Edit points with drawn locks being edited: their kind (one undo step, their shape
+        kept, `set_curve_kind`); and always the next drawn lock's."""
+        kind = pk.curve_value(value)
+        shown = (getattr(self, "toolbar_shown", None) or {}).get("curve")
+        if kind is None or kind == shown:
+            return                       # Houdini echoing the toolbar's own write
+        ids = [i for i in self.order if (self.locks.get(i) or {}).get("drawn")] \
+            if pk.STATE.tool == pk.TOOL_POINTS else []
+        if pk.STATE.curve_kind != kind:
+            pk.update(curve_kind=kind)
+        if ids:
+            self._write("curve_kind", lambda: _ga().set_curve_kind(self.node, ids, kind))
+        self.queue_show()
 
     def lock_op(self, op: str):
         """B7' item 13: Duplicate / Copy / Paste lock / Paste shape / Remove on the picked locks (the lock under the
@@ -1749,7 +1848,8 @@ class PointsTool(object):
         for item, _t in pk.VIEW_ITEMS + pk.HAIR_ITEMS:
             try:
                 states[item]["enable"] = bool(locks) and (item != "hair_reset_shape"
-                                                          or any(lk.edited for lk in locks))
+                                                          or any(lk.edited for lk in locks)) and (
+                    item not in ("hair_card_draw", "hair_card_measure") or bool(pk.card_ready(item, locks)))
                 if item in labels:
                     states[item]["label"] = labels[item]
             except (KeyError, TypeError):
@@ -1833,6 +1933,16 @@ class PointsTool(object):
             out = labels["hair_exclude"] == "Exclude from hair"
             c["result"] = self._write("move", lambda: {"changed": ga.set_excluded(node, ids, out)}, c)
             return _say(f"MONO Grooming: {'excluded' if out else 'included'} {n}")
+        if what in ("card_draw", "card_measure"):
+            # t250: one undo step each; the adapter's message says what it did and what it could not
+            got = pk.card_ready("hair_" + what, locks)
+            if not got:
+                return _say("MONO Grooming: " + ("Draw from its card: pick a lock of the hair mesh"
+                                                 if what == "card_draw" else "Measure from its card: pick a drawn lock"))
+            fn = ga.convert_cards if what == "card_draw" else ga.measure_from_card
+            c["result"] = self._write("card", lambda: fn(node, got, **({"kind": pk.STATE.curve_kind}
+                                                                       if what == "card_draw" else {})), c)
+            return None
         if what == "reset_shape":
             edited = [lk.id for lk in locks if lk.edited]
             if not edited:
@@ -2540,6 +2650,13 @@ class PointsTool(object):
         o, d = self._ray(ui_event)
         c["ray"] = (o, d)
         if rec.step == pk.STEP_EDIT:
+            arm = self._arm_hit(M, mouse)
+            if arm is not None:
+                lid, k, side = arm
+                tip = _np().asarray(self.worlds()[lid][k], float) + self.locks[lid]["arms"][k][3 * side:3 * side + 3]
+                c.update(kind="arm", hit=arm, tip0=tip, alt=bool(dev.isAltKey()))
+                self.cur = c
+                return True
             got = self._edit_hit(M, mouse)
             if got is not None and got[0] == "handle":
                 c.update(kind="disc", hit=got[1])
@@ -2681,7 +2798,9 @@ class PointsTool(object):
 
     def _drag(self, c, mx, my, o, d, M) -> None:
         kind = c["kind"]
-        if kind == "move":
+        if kind == "arm":
+            self._arm_drag(c, o, d)
+        elif kind == "move":
             self._drag_move(c, o, d)
         elif kind == "tilt":
             raw = pv.dial_degrees(c["centre_px"], c["press_px"], (mx, my))
@@ -2986,6 +3105,8 @@ class PointsTool(object):
                             c["result"] = self._write("move", lambda: self._set_points(worlds, "move"), c)
                 else:
                     self.redraw()
+            elif kind == "arm":
+                self._arm_release(c)
             elif kind == "sdrag":
                 self._section_release(c)
             elif kind == "tilt":
@@ -3039,6 +3160,8 @@ class PointsTool(object):
         Edit) or drops the picked handles (Edit, a plain click on an edited lock or empty space)."""
         rec = pk.STATE
         shift, ctrl = c["shift"], c["ctrl"]
+        if c["kind"] == "arm":
+            return                                  # t250: a click on an arm's tip changes nothing
         if c["kind"] == "disc":
             lid, k = c["hit"]
             new = pk.click_handle(self.picks, lid, k, shift, ctrl)
@@ -3597,7 +3720,8 @@ class PointsTool(object):
                 (self.cur or {}).get("kind") == "shell_draw":
             # D4 on a shell; the Pen with or without a shell (without: the view plane, the user 2026-12-12)
             self.draw_ring.show(False)
-            return _sds().mouse(self, left, mx, my, o, d, bool(dev.isCtrlKey()))   # D4 / the Pen: on the shell
+            return _sds().mouse(self, left, mx, my, o, d, bool(dev.isCtrlKey()),     # D4 / the Pen: on the shell
+                                bool(dev.isAltKey()))
         if self.cur is None:
             _sds().hide(self)
             _sds()._hud_follow(self)                            # the HUD back to "from the skin"
@@ -3643,7 +3767,7 @@ class PointsTool(object):
             else:
                 rec = pk.STATE
                 args = (stroke.tolist(), rec.width_cm, rec.thick_cm, rec.taper)
-                res = self._write("draw", lambda: _ga().draw_lock(self.node, *args), c)
+                res = self._write("draw", lambda: _ga().draw_lock(self.node, *args, kind=rec.curve_kind), c)
                 c["result"] = res
                 if res:
                     # the new lock is the selection while Draw lock stays on (review_b finding 4)
@@ -3698,6 +3822,9 @@ def bind_toolbar(t) -> None:
                             default_value=pk.TOOL_SELECT, menu_items=[tuple(i) for i in pk.TOOL_ITEMS])
         elif kind == "toggle":
             t.bindParameter(T.Toggle, name=parm, label=label, help=help_, default_value=bool(defaults[parm]))
+        elif kind == "menu":       # t250: Curve
+            t.bindParameter(T.Menu, name=parm, label=label, help=help_, default_value=str(defaults[parm]),
+                            menu_items=[tuple(i) for i in pk.CURVE_ITEMS])
         elif kind == "int":
             t.bindParameter(T.Int, name=parm, label=label, help=help_, min_limit=0, max_limit=config.HANDLES_MAX,
                             default_value=int(defaults[parm]))

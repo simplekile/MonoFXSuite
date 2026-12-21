@@ -88,6 +88,7 @@ With a lock selected. A right click on its row shows the same.
 | **Reset settings** | Locks |
 | **Reset shape** | Locks |
 | **Measure from the mesh** | Locks |
+| **Draw from its card** | Locks |
 | **Edit points** | Locks, Enter |
 | **Rename bones** | Locks. Bone names from the lock's name and side now, at the next publish. Breaks anim keyed on the old names: the first click warns, the second renames |
 
@@ -137,6 +138,7 @@ Only what a modelled lock does not have.
 
 | What | Where, and what it does |
 |---|---|
+| **Measure from its card** | Right click |
 | **Delete drawn lock** | Right click, Del |
 
 ## Right click a missing lock

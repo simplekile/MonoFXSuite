@@ -437,6 +437,10 @@ UNDO_SPINE: dict[str, str] = {
     "paste_shape": "MONO Grooming: Paste shape",
     "paste_lock": "MONO Grooming: Paste lock",
     "remove": "MONO Grooming: Remove locks",            # Del: exclude a mesh lock, delete a drawn one
+    "curve_kind": "MONO Grooming: Curve kind",          # t250: Through points / Smooth / Bezier of drawn locks
+    "arms": "MONO Grooming: Move arms",                 # t250: a Bezier handle's arms dragged
+    "card": "MONO Grooming: Lock from card",            # t250: a card of the hair mesh made a drawn lock
+    "measure_card": "MONO Grooming: Measure from card", # t250: width / depth / tilt at each handle from its card
 }
 # Hair shells (docs/plans/grooming_hair_shell_draw.md): one undo step per gesture
 UNDO_SHELL: dict[str, str] = {

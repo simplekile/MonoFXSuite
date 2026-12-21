@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from tools.fx.grooming import config, logic, shells
+from tools.fx.grooming import config, lock_curve, logic, shells
 
 GUARD_MM = shells.GUARD_MM   # no stroke point under the scalp + this (the scalp is the guard; one constant)
 SMOOTH_SIGMA_CM = 2.0    # Smooth 1: a Gaussian along the stroke of this sigma, cm
@@ -378,10 +378,12 @@ def handles_of(stroke, unit_cm: float, count: int = 0):
     return np.asarray(H, float), float(gap)
 
 
-def ribbon(handles, up, width_cm: float, taper: float, cm_per_unit: float, per_segment: int = 8):
+def ribbon(handles, up, width_cm: float, taper: float, cm_per_unit: float, per_segment: int = 8,
+           kind: str | None = None, arms=None):
     """The live lock (P2): a strip of the lock's width along the curve through its handles, narrowing to `taper` x
-    the width at the tip, facing `up` (normals near each curve point: the shell's). (points (2k, 3), triangles)."""
-    C = np.asarray(logic.curve_points(np.asarray(handles, float), per_segment), float)
+    the width at the tip, facing `up` (normals near each curve point: the shell's). (points (2k, 3), triangles).
+    `kind` / `arms` (t250): the lock's curve kind (`lock_curve`), the curve through the handles without."""
+    C = np.asarray(lock_curve.points(np.asarray(handles, float), kind, arms, per_segment), float)
     if len(C) < 2:
         return np.zeros((0, 3)), np.zeros((0, 3), int)
     tan = _unit(np.gradient(C, axis=0))
@@ -443,6 +445,8 @@ class PenLock:
         self.P: list = []        # the handles as clicked (node space)
         self.N: list = []        # the normal where each landed
         self.where: list = []    # "root", a surface's name, or "past"
+        self.kind = lock_curve.THROUGH   # t250: the lock's curve kind (the toolbar's Curve when the Pen started)
+        self.A: list = []        # t250, Bezier: each handle's arms [in xyz, out xyz] (offsets); a click's are 0 (a corner)
 
     def set_surfaces(self, picked: Surface | None, shown=()) -> None:
         """The surfaces clicks land on: the picked shell, then the other shown ones; none without a picked shell (the
@@ -501,7 +505,25 @@ class PenLock:
         self.P.append(got[0])
         self.N.append(got[1])
         self.where.append(got[2])
+        self.A.append([0.0] * 6)
         return True
+
+    def pull(self, k: int, origin, direction, both: bool = True) -> bool:
+        """t250, Bezier: handle k's out arm to where the ray meets the view plane through the handle (Illustrator's
+        click-drag), its in arm the opposite (`both`; Alt: the out arm alone, a broken corner)."""
+        if not 0 <= k < len(self.P):
+            return False
+        q = past_step(self.P[k], origin, direction)
+        if q is None:
+            return False
+        out = np.asarray(q, float) - np.asarray(self.P[k], float)
+        old_in = self.A[k][:3]
+        self.A[k] = [float(c) for c in (-out if both else np.asarray(old_in, float))] + [float(c) for c in out]
+        return True
+
+    def arms(self):
+        """The arms for the adapter (Bezier), else None."""
+        return [list(a) for a in self.A] if self.kind == lock_curve.BEZIER and self.A else None
 
     def move(self, k: int, origin, direction) -> bool:
         if not 0 <= k < len(self.P):
@@ -522,7 +544,7 @@ class PenLock:
         """Handle k goes; the root only when it is the last one left."""
         if not 0 <= k < len(self.P) or (k == 0 and len(self.P) > 1):
             return False
-        for a in (self.P, self.N, self.where):
+        for a in (self.P, self.N, self.where, self.A):
             del a[k]
         return True
 
@@ -565,8 +587,15 @@ class PenLock:
         H = self.handles() if H is None else np.asarray(H, float)
         if len(H) < 2:
             return 0.0
-        C = np.asarray(logic.curve_points(H), float)
+        C = np.asarray(self._curve(H), float)
         return float(np.linalg.norm(np.diff(C, axis=0), axis=1).sum() * self.cm)
+
+    def _curve(self, H):
+        """The lock's curve through H (t250: its kind; Bezier with the arms placed so far)."""
+        arms = self.arms()
+        if arms is not None and len(arms) != len(H):
+            arms = arms + [[0.0] * 6] * (len(H) - len(arms)) if len(H) > len(arms) else arms[:len(H)]
+        return lock_curve.points(H, self.kind, arms)
 
     def dip_mm(self, H=None) -> float:
         """How far the curve through the handles dips under the scalp at most, mm (0 = nowhere), over the scalp only
@@ -574,7 +603,7 @@ class PenLock:
         H = self.handles() if H is None else np.asarray(H, float)
         if len(H) < 2:
             return 0.0
-        C = np.asarray(logic.curve_points(H), float)[1:]
+        C = np.asarray(self._curve(H), float)[1:]
         foot, n, inside = self.scalp.closest(C)
         h = np.einsum("ij,ij->i", C - foot, n)
         under = -h[inside]

@@ -67,7 +67,8 @@ How to:
 | [howto/edit_points.md](howto/edit_points.md) | move or rotate a lock's handles by hand; no handles; hair stopped moving; take it back |
 | [howto/section_mode.md](howto/section_mode.md) | tilt, width, depth at one handle; U does nothing |
 | [howto/cross_section.md](howto/cross_section.md) | oval, box, star or a drawn outline |
-| [howto/draw_a_lock.md](howto/draw_a_lock.md) | a new lock by hand, by drag or click by click |
+| [howto/draw_a_lock.md](howto/draw_a_lock.md) | a new lock by hand, by drag or click by click; Bezier or smooth curve |
+| [howto/draw_from_card.md](howto/draw_from_card.md) | a drawn lock that follows a card of the hair mesh; measure its width, depth, twist |
 | [howto/shells.md](howto/shells.md) | cap and sheet: locks drawn at the right height; symmetry, parting |
 
 | Hair | |

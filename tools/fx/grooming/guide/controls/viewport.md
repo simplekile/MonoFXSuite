@@ -47,6 +47,7 @@ Edit points, second step: the handles of the picked locks show.
 | **Handles** | Toolbar. Handles on each edited lock (- / + in the viewport). Auto: one every 8 cm, 4 to 12 |
 | **Auto** | Toolbar. Handles by the lock's length (one every 8 cm, 4 to 12). Off keeps the number above |
 | **Reset shape** | Toolbar. The edited locks back to their measured spine (a drawn lock: the curve as drawn), one undo step |
+| **Curve** | Toolbar. The lock's curve: Through points (the curve runs through every handle), Smooth (a cubic B-spline the handles pull on, never a kink) or Bezier (each handle has two arms; with the Pen a click-drag pulls them out). In Draw lock: the next lock's; in Edit points: the edited drawn locks' (their shape kept as closely as it can) |
 | **Handle** | Key: T / R / E / U |
 | **Orientation** | Key: right-click |
 | **Handles** | Key: - / + |
@@ -131,6 +132,8 @@ The right-click menu in both steps of Edit points.
 | **Flip root** | Right click › Hair |
 | **Measure from the mesh** | Right click › Hair |
 | **Measure again from the mesh** | Right click › Hair |
+| **Draw from its card** | Right click › Hair |
+| **Measure from its card** | Right click › Hair |
 | **Remove** | Right click, Del |
 | **Draw lock** | Right click › Tools, L |
 | **Paint** | Right click › Tools, B |
@@ -144,6 +147,7 @@ The right-click menu in both steps of Edit points.
 | **Tip taper** | Toolbar. The next lock's tip: the share of its width left there, 0 pointed, 1 as wide as the root |
 | **Smooth** | Toolbar. On a shell: how much of the hand's sideways jitter a stroke loses, 0 none, 1 most (the shell keeps its depth) |
 | **Handles** | Toolbar. The next lock's handles, 4 to 12; 0 = Auto (the fewest that keep the stroke within 2.5 mm) |
+| **Curve** | Toolbar. The lock's curve: Through points (the curve runs through every handle), Smooth (a cubic B-spline the handles pull on, never a kink) or Bezier (each handle has two arms; with the Pen a click-drag pulls them out). In Draw lock: the next lock's; in Edit points: the edited drawn locks' (their shape kept as closely as it can) |
 | **Pen** | Toolbar. O; on the picked shell, else on the view plane: each click places a handle, the first the root; drag a placed one to move it, Backspace removes the last, Enter or a double-click finishes, Esc cancels. Off: a drag draws the lock |
 | **Width** | Key: mousewheel |
 | **Draw a lock from the skin** | Key: left mouse drag |

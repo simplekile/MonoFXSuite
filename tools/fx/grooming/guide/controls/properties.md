@@ -92,6 +92,8 @@ On this page: [Properties](#properties) · [Properties › tabs](#properties--ta
 | **Width** (field) | Width at the root, cm (the footprint follows the width: Update regions) |
 | **Depth** (field) | Depth at the root, cm (the footprint follows the width: Update regions) |
 | **Tip taper** (field) | The share of the width and depth left at the tip; 0 = pointed, 1 = as wide as the root |
+| **Curve** (menu) | Through points: the curve goes through every handle (Catmull-Rom); Smooth (B-spline): a cubic B-spline: the handles pull the curve towards them, it never kinks; Bezier: each handle has two arms: drag them to bend the curve (as Houdini's Curve SOP or a Pen tool). A change keeps the shape as closely as the new curve can; one undo step |
+| **Measure from its card** (button) | The card's width, depth and twist onto each handle (the lock's own card, else the nearest card no lock holds); one undo step |
 | **Delete lock** (button) | Delete lock (Del): its skin goes back to its neighbours; one undo step |
 
 ## A group

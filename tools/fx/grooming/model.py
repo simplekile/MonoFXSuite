@@ -591,6 +591,26 @@ def _lock_side(raw) -> str | None:
     raise NewerRecord(f"a lock's side {raw!r} is not one this build knows ({', '.join(config.RIG_SIDES_NAMES)})")
 
 
+def _curve_fields(lk: dict) -> dict:
+    """t250: a stored lock's curve kind, arms, arms as drawn and card. A kind this build does not know is refused
+    (`NewerRecord`); arms of another count than the handles are dropped (the curve is then today's through its
+    handles' Catmull-Rom arms)."""
+    from tools.fx.grooming import lock_curve
+    kind = lk.get("curve_kind") or ""
+    if kind and kind not in lock_curve.KINDS:
+        raise NewerRecord(f"a lock's curve kind {kind!r} is not one this build knows ({', '.join(lock_curve.KINDS)})")
+    if kind == lock_curve.THROUGH:
+        kind = ""
+    out: dict = {"curve_kind": kind, "card": str(lk.get("card") or "")}
+    for key, pts in (("arms", "curve"), ("drawn_arms", "drawn_curve")):
+        try:
+            got = lock_curve.clean_arms(lk.get(key), len(lk.get(pts) or ()))
+        except (TypeError, ValueError):
+            got = []
+        out[key] = got
+    return out
+
+
 def _motion(raw) -> str:
     """A lock's stored motion (plan 5.6): absent = config.MOTION_RIG_MESH; a value this build does not know is refused
     (`NewerRecord`), never dropped."""
@@ -859,6 +879,18 @@ class Lock:
     # wide as the lock before it), None = the card's own. Written to the JSON only when set
     tip_width: float | None = None
     tip_depth: float | None = None
+    # t250 (the user's pick A, 2026-12-21): a drawn lock's curve kind (`lock_curve.KINDS`; "" = through, today's
+    # Catmull-Rom) and, for "bezier", its handles' arms ([in xyz, out xyz] a handle, offsets in scene units); the arms as
+    # drawn for Reset shape. `card`: the hair mesh card (piece name) a lock drawn on a card was made from, which its
+    # Measure reads. All written to the JSON only when set, so older data keeps its bytes (no schema step).
+    curve_kind: str = ""
+    arms: list[list[float]] = field(default_factory=list)
+    drawn_arms: list[list[float]] = field(default_factory=list)
+    card: str = ""
+
+    def curve_args(self) -> tuple[str, list]:
+        """(kind, arms) for `lock_curve`'s functions."""
+        return (self.curve_kind or "through"), self.arms
 
     @property
     def tipped(self) -> bool:
@@ -904,7 +936,8 @@ class Lock:
         if self.tilted or self.sectioned or self.tipped:
             return True
         if self.drawn:
-            return len(self.drawn_curve) > 0 and list(self.curve) != list(self.drawn_curve)
+            return len(self.drawn_curve) > 0 and (list(self.curve) != list(self.drawn_curve)
+                                                  or list(self.arms) != list(self.drawn_arms))
         return len(self.spine) > 0
 
     def reset_spine(self) -> bool:
@@ -921,6 +954,7 @@ class Lock:
         if self.drawn:
             if len(self.drawn_curve) > 0:
                 self.curve = list(self.drawn_curve)
+                self.arms = [list(a) for a in self.drawn_arms]
                 self.root, self.length, self.direction = _curve_place(self.curve)  # type: ignore[assignment]
             return True
         self.spine = []
@@ -2503,6 +2537,9 @@ class GroomData:
                 lk.pop("motion", None)       # schema 18: only when not the default
             if lk.get("side") is None:
                 lk.pop("side", None)         # P8: only on a lock whose side the artist set
+            for key in ("curve_kind", "arms", "drawn_arms", "card"):
+                if not lk.get(key):
+                    lk.pop(key, None)        # t250: only on a lock with a curve kind / arms / card
             for key in ("tip_width", "tip_depth"):
                 if lk.get(key) is None:
                     lk.pop(key, None)        # t225: only on a lock whose tip the artist set
@@ -2585,6 +2622,7 @@ class GroomData:
                     motion=_motion(lk.get("motion")),
                     side=_lock_side(lk.get("side")),
                     tip_width=logic.clean_tip(lk.get("tip_width")), tip_depth=logic.clean_tip(lk.get("tip_depth")),
+                    **_curve_fields(lk),
                 )
                 for lk in raw.get("locks", [])
             ],

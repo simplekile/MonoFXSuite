@@ -4296,3 +4296,35 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     shelf's buttons turn it on first (`ui.set_shelf_shown(True)`, it writes the prefs).
   - View: `ui_shelf.py` (the buttons, the +'s menu, cell menus), `ui_stack.plan_effect_drop` (what a drop does, its tag).
     Not built: pinning kinds on the shelf, saved effects.
+- Draw from a card and curve kinds (t250, 2026-12-21; branch `claude/groom-draw-card-pen`; the user's words: "user chọn
+  1 lọn, convert lọn đó thành các guide có các handle, user bấm vào đo, tool sẽ áp các số đo đc cho width depth twist";
+  decisions in the lead's notes `t250_draw_card_pen_decisions.md`):
+  - Curve kinds (`lock_curve.py`, pure numpy): `through` (today's uniform Catmull-Rom, `logic.curve_points`, byte for
+    byte), `smooth` (clamped uniform cubic B-spline, Greville places), `bezier` (arms: per handle 6 floats [in xyz, out
+    xyz], offsets in the node's space). `Lock.curve_kind` / `arms` / `drawn_arms` / `card` are written only when not
+    empty, so a scene saved before opens with the same JSON (Helen, Goat: `data_sha` and strands per lock equal to the
+    base build's). `convert` changes kind keeping the shape (fit; `gap_cm` said). Every spine reader of a drawn lock
+    goes through `lock_curve.spine` / `points` with `lk.curve_args()`: a new reader that calls `logic.drawn_spine`
+    directly ignores Bezier and Smooth. Handle insert / delete / count / rotate / scale / mirror / fit_data carry arms
+    (`transform_arms`, `mirror_arms`, `split_bezier`).
+  - Cards: Helen's hair pieces all share one mesh name, so a card is keyed by `card_draw.card_key` (its unique name,
+    else `"@x y z"` of its SPINES_RAW root) and matched by `card_hit` within `CARD_ROOT_CM` 0.05 cm. `apply_detect` and
+    `cook_assign` skip a piece a drawn lock holds (`lk.card`): no mesh lock comes back for it, no "not in the groom data"
+    warning. `cook_assign` takes the piece ids BEFORE `inject_measured` (which reorders them).
+  - `convert_cards(node, ids, kind)`: middle line from `measure_records`, reversed with root_flip, root on the skin,
+    `logic.stroke_handles` (12 at most; the gap past STROKE_TOL_CM is said), width / depth from the first three rows
+    (median), clamped to DRAWN ranges, taper 0.5. `measure_from_card(node, ids)`: the lock's card, else the nearest
+    unclaimed one within 2 cm (`nearest_card`); per handle the card's width / depth (multipliers clamped to
+    SECTION_RANGE, so the base width is raised when the card widens past it) and the twist from the drawn spine's axis
+    to the card's (`signed_turn`, reduced to (-90, 90] deg: a card's axis has no sign), unwrapped along the lock.
+  - Measured (hython `t250_draw/py/card_check.py`, 4 cards each; past the root fade, u >= 0.25): Helen guide p95
+    0.17-0.48 cm, width / depth median 0.997-1.001, axis p95 2.1-7.7 deg; hair_back_16 needs more than 12 handles:
+    p95 1.02 cm, the convert gap 1.11 cm said on the result line (a known miss, the limit 0.5 kept). Goat 0.16-0.22 cm,
+    0.98-1.0, 1.5-9.9 deg. The root moves onto the skin by design (0.3-3.3 cm on Goat's floating cards) and fades over
+    the first quarter. A converted lock grows fewer strands than its mesh lock (Helen hair_back_01 3316 -> 2284): the
+    drawn footprint rule (`REGION_FOOTPRINT` x width) is not the card's own region.
+  - UI: viewport toolbar `Curve` (Draw lock, Edit points; `points_keys.CURVE_ITEMS`), Pen + Bezier pulls arms on a
+    click-drag (`PenLock.pull`, Alt one arm), Edit points draws Bezier arm tips (`_arm_tips`, drag `_arm_drag`, one
+    undo step on release through `set_points(arms=)`), right-click Hair > Draw from its card / Measure from its card
+    (`card_ready`), Properties' Curve row and Measure button (`ui_spine._curve_row`). Not built: a Card mode in Draw
+    lock that converts the card under the cursor.

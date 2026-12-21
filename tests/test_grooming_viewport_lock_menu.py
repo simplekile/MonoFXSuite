@@ -60,7 +60,8 @@ def test_the_lock_actions_are_in_lock_settings_and_hair_in_both_steps(step) -> N
                                  pk.WHORL_MENU, "hair_confirm"]
     assert settings[3].count(pk.MENU_SEP) == 2
     hair = _sub(layout, pk.HAIR_MENU)
-    assert _ids(hair[3]) == ["hair_exclude", "hair_flip", "hair_measure", "hair_measure_again"]
+    assert _ids(hair[3]) == ["hair_exclude", "hair_flip", "hair_measure", "hair_measure_again", "hair_card_draw",
+                             "hair_card_measure"]      # t250: a lock drawn from its card, Measure from its card
     move = _sub(layout, pk.MOVE_MENU)
     assert _ids(move[3]) == [f"move_{k}" for k in range(pk.MOVE_SLOTS)] + ["move_new"]
     whorl = _sub(layout, pk.WHORL_MENU)

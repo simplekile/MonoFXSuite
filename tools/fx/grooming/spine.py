@@ -32,7 +32,7 @@ import importlib
 import math
 from typing import Any
 
-from tools.fx.grooming import config, limits, logic, model
+from tools.fx.grooming import config, limits, lock_curve, logic, model
 from tools.fx.grooming import numfield
 
 # The tools and drag modes: the names of points_keys (B3), kept here so the panel runs without it
@@ -722,8 +722,12 @@ class SpineMixin:
                                      ("Depth", any(lk.depth_ramp for lk in drawn))) if on]
             if ramps:   # t149: Tip taper does nothing there (Goat: every drawn lock had a Width ramp)
                 values["taper"]["ramp"] = " and ".join(ramps)
+            kinds = {lock_curve.clean_kind(lk.curve_kind) for lk in drawn}
             props["drawn_shape"] = {"ids": [lk.id for lk in drawn], "values": values,
-                                    "note": "the next lock takes these" if self.tool_now() == TOOL_DRAW else ""}
+                                    "note": "the next lock takes these" if self.tool_now() == TOOL_DRAW else "",
+                                    # t250: the curve kind (one menu for the whole lock) and whether a card is known
+                                    "curve": next(iter(kinds)) if len(kinds) == 1 else None,
+                                    "carded": any(lk.card for lk in drawn)}
         props["drawn_ids"] = [lk.id for lk in drawn] if kind == "locks" and len(drawn) == len(locks) else []
         return props
 
@@ -1282,6 +1286,47 @@ class SpineMixin:
             self._warn(f"{note}; {text}")
         else:
             self.view.set_message(text)
+        return bool(res.get("locks"))
+
+    def set_curve_kind(self, kind: str) -> bool:
+        """t250: the selected drawn locks' curve (Through points / Smooth / Bezier), the shape kept as closely as the
+        new kind can; one undo step."""
+        kind = lock_curve.clean_kind(kind)
+        ids = self.drawn_selected()
+        if not ids:
+            return False
+        res = self._spine_call("set_curve_kind", "Curve", ids, kind)
+        if res is None:
+            return False
+        self.view.set_message(res.get("message", f"Curve: {lock_curve.LABELS[kind]}"))
+        return bool(res.get("locks"))
+
+    def card_draw(self, ids=None) -> bool:
+        """t250: the selected locks of the hair mesh become drawn locks along their cards (Draw from its card), one undo
+        step; the curve is the Draw lock tool's."""
+        data = self.data()
+        ids = [int(i) for i in ids] if ids else [lk.id for lk in self._selected_locks(data) if not lk.drawn]
+        if not ids:
+            self.view.set_message("Draw from its card: select a lock of the hair mesh", error=True)
+            return False
+        kind = getattr(getattr(points_keys(), "STATE", None), "curve_kind", lock_curve.THROUGH)
+        res = self._spine_call("convert_cards", "Lock from card", ids, kind=kind)
+        if res is None:
+            return False
+        self.view.set_message(res.get("message", "Drawn from the card"))
+        return bool(res.get("locks"))
+
+    def card_measure(self, ids=None) -> bool:
+        """t250: Measure from its card: the card's width, depth and twist onto each handle of the selected drawn
+        locks, one undo step."""
+        ids = [int(i) for i in ids] if ids else self.drawn_selected()
+        if not ids:
+            self.view.set_message("Measure from its card: select a drawn lock", error=True)
+            return False
+        res = self._spine_call("measure_from_card", "Measure from card", ids)
+        if res is None:
+            return False
+        self.view.set_message(res.get("message", "Measured from the card"))
         return bool(res.get("locks"))
 
     def drawn_selected(self) -> list[int]:
