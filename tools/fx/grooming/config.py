@@ -7,6 +7,9 @@ from __future__ import annotations
 HDA_TYPE = "mono::grooming::0.1"
 HDA_LABEL = "MONO Grooming"
 DATA_PARM = "groom_data"            # hidden multi-line string parm holding GroomData JSON
+# t169: the measured locks' records (3 of Helen's 3.1 MB) in a parm of their own, so an edit's undo step copies
+# only the small groom_data (Houdini copies a string parm's text into the undo step: 0.14 s for 3 MB)
+MEASURED_PARM = "measured_data"
 WINDOW_TITLE = "MONO Grooming"
 
 # Geometry attributes (the contract between the HDA network and the tool).
@@ -24,7 +27,13 @@ ATTR_CLUMP_ID = "clump_id"
 NO_OWNER = -1
 
 DISPLAY_MODES: tuple[str, ...] = ("mesh", "guide", "hair_preview", "hair")
-COLOR_BY: tuple[str, ...] = ("lock", "group")
+DISPLAY_NEW = "hair"     # what a node made now draws (OnCreated); the parm's default stays Hair preview (saved scenes)
+COLOR_BY: tuple[str, ...] = ("lock", "group", "root_area", "whorl")
+# Color by Whorl (item 3, 2026-12-10): a tagged lock in its whorl's colour (`logic.whorl_color`), the others grey
+NO_WHORL_COLOR: tuple[float, float, float] = (0.32, 0.32, 0.32)
+# v0.4 Root area W2: Color by Root area (the HDA's `color_by` item 2) colours the skin by who grows there and draws
+# each lock's root oval (`grooming_root_area.set_view`); the hair keeps its lock colours. The panel checks this flag
+ROOT_AREA_VIEW = True
 PLAY_DISPLAY: tuple[str, ...] = ("same", "guide", "hair_preview")  # index = the DISPLAY_MODES index it caps at
 PREVIEW_FRACTION = 0.10
 PREVIEW_MAX_STRANDS = 20_000
@@ -52,10 +61,13 @@ LOOP_ONLY_ATTRIBS = ("tightness", "clumpblend", "fit_s", "fit_t", "fit_u0", "fit
                      "clumpid", "skinprim", "skinprimuv")
 # The HDA's output 1 "Groom" (and the publish) carry only these besides P, in whatever class the cache has
 # them (docs/plans/grooming_v0_1.md, Geometry contract); output 0 "Display" is what the viewport draws
+STRAND_NODE = -1.0          # the setting `strand_thickness` of a lock no level sets: the node's parm Strand width
+ATTR_STRAND_RAMP = "strand_ramp"       # spine prim: a lock's Thickness ramp (u, v a key), [] = Hair Generate's own taper
+ATTR_STRAND_RAMP_N = "strand_ramp_n"   # and its key count
 GROOM_ATTRIBS = ("width", "lock_id", "name", "group", "clump_id", "id")
-OUTPUT_LABELS = ("Display", "Groom", "Mesh", "Rig mesh")   # B7' item 11: output 2, the hair mesh as groomed + drawn
+OUTPUT_LABELS = ("Display", "Groom", "Mesh", "Rig mesh", "Sim guides")   # B7' item 11: output 2, the hair mesh as groomed + drawn
 # locks' cards; v0.4 W2: output 3, the rig mesh (frozen topology per lock, for rig / anim)
-# v0.4 W2: the rig mesh's R x S per lock are W1a's RIG_RINGS / RIG_SIDES below (P9 (a), frozen in `model.RigLock`)
+# v0.4 W2: the rig mesh's R x S per lock are RIG_RINGS / RIG_SIDES below (P9 (a), frozen in `model.RigLock`)
 # `groom_id` UV (plan 5.2, laid out as spike S-UV's test mesh, t130): a cell per frozen slot, RIG_GRID_COLUMNS cells a
 # row (slot % columns across, slot // columns up: rows past v = 1 for slot 64 on, so no cell ever moves when slots are
 # added), RIG_GUTTER of the cell on each side; inside a cell u round the tube (0..1, the seam duplicated), v root to tip
@@ -82,6 +94,71 @@ XRAY_LEVELS: dict[str, float] = {"Light": 0.08, "Medium": 0.15, "Strong": 0.25, 
 XRAY_DEFAULT = "Medium"
 GHOST_TINT = (0.30, 0.31, 0.35)
 GHOST_MIX = 0.5               # how far the others' colour goes to GHOST_TINT
+# How the locks out of focus are drawn (the user's pick of the t164 X-ray sheet, 2026-12-09; a view state kept by the
+# panel, hidden parm `others_mode`): Ghost = each lock's made mesh, smooth shaded (point normals), no wire, in its own
+# colour, see-through at GHOST_SURFACE_ALPHA (sheet tile 12); Outline = P7 D's coloured wire; Nearby = that wire only
+# for the locks within NEARBY_CM of a lock in focus; Hidden = nothing. The X-ray of the edited lock (`edit_xray`)
+# draws the locks in focus as a wire over everything (the points state's X-ray drawable). As displayed (t203, the
+# user's "test xem", 2026-12-13, then "mờ đi"): each lock keeps its own display (hair, mesh, guide), dimmed: towards
+# GHOST_TINT and see-through at the X-ray level (`xray_opacity`). Last, so the parm's index of the four before stays.
+OTHERS_MODES: tuple[str, ...] = ("Ghost", "Outline", "Nearby", "Hidden", "As displayed")
+OTHERS_AS_DISPLAYED = "As displayed"
+# As displayed mixes the others' colour this far towards GHOST_TINT: 1 - the X-ray level (Light 0.92, Medium 0.85,
+# Strong 0.75, Solid 0.6), so a higher level shows more of them, as the level means. Strand Alpha alone does not dim
+# hair: it adds up over a lock's thousands of strands (and the OpenGL ROP ignores it), and GHOST_MIX's 0.5 read only
+# half dim (t203 grabs: neighbours' contrast -47 % against Ghost's -94 %).
+
+
+def as_displayed_mix(level: float) -> float:
+    return min(1.0, max(0.0, 1.0 - float(level)))
+OTHERS_DEFAULT = "Ghost"
+OTHERS_PARM = "others_mode"
+EDIT_XRAY_PARM = "edit_xray"
+GHOST_SURFACE_ALPHA = 0.2     # one surface a lock, not thousands of strands: a higher alpha than GHOST_ALPHA
+# Quick shade (t166, the user's picks 2026-12-09): the viewport hair in one hair colour, darker roots, lighter tips, a
+# random per strand, the lock (or group) colour as an overlay, every lock drawn as strands at its real `width`
+# (gl_shadeopencurves), and a classic Principled hair material (the Vulkan viewport applies it to curves; MaterialX
+# it ignores there) in SHADE_MATERIALS copies of stepped roughness, one picked at random per strand (the viewport
+# reads no per-strand roughness attribute). Shade on/off and the overlay are view state (undo off); the look is the
+# groom's (HDA parms, one undo step an edit).
+SHADE_PARM = "shade"
+SHADE_OVERLAY_PARM = "shade_overlay"
+SHADE_OVERLAY_DEFAULT = 0.35
+SHADE_MATERIALS = 5
+# {parm: (label, default, min, max)}; shade_color is the colour (3 floats), the rest one float each
+SHADE_LOOK: dict[str, tuple[str, object, float, float]] = {
+    "shade_color": ("Hair color", (0.42, 0.28, 0.16), 0.0, 1.0),
+    "shade_root_dark": ("Root darkness", 0.35, 0.0, 1.0),
+    "shade_root_len": ("Root length", 1.0, 0.01, 1.5),
+    "shade_tip_light": ("Tip lightness", 1.35, 0.5, 2.0),
+    "shade_random": ("Random", 0.1, 0.0, 0.5),
+    "shade_rough": ("Roughness", 0.35, 0.0, 1.0),
+    "shade_rough_rand": ("Rough random", 0.1, 0.0, 0.5),
+    "shade_rough_min": ("Rough min", 0.2, 0.0, 1.0),
+    "shade_metallic": ("Metallic", 1.0, 0.0, 1.0),
+    "shade_reflect": ("Reflect", 0.5, 0.0, 1.0),
+}
+# t177 (the user's pick, 2026-12-11): every look setting but the colour may be set on a group or a lock (Settings'
+# rule: lock > group > the node's look, which is All locks'). The colour ones reach each strand as attributes; the
+# material ones cannot (the viewport reads no per-strand roughness), so a group / lock with its own material takes one
+# of SHADE_SETS - 1 more sets of SHADE_MATERIALS materials (set 0 is the groom's). Its parms are `<key>_s<n>`,
+# -1 = the groom's value
+SHADE_SETS = 8
+SHADE_COLOR_KEYS = ("shade_root_dark", "shade_root_len", "shade_tip_light", "shade_random")
+SHADE_MATERIAL_KEYS = ("shade_rough", "shade_rough_rand", "shade_rough_min", "shade_metallic", "shade_reflect")
+# t191 (the user's pick B, 2026-12-12): a root-to-tip colour ramp (`shade_ramp.py`) replaces Root darkness / length
+# and Tip lightness where it is set. The node's is this hidden string parm (the ramp's floats by spaces, "" = none:
+# the classic profile); a group's / lock's is groom_data shade_look[SHADE_RAMP_KEY], reaching each strand as the
+# spine prim float array of the same name ([] = the node's)
+SHADE_RAMP_PARM = "shade_ramp"
+SHADE_RAMP_KEY = "shade_ramp"
+
+
+def shade_set_parm(key: str, n: int) -> str:
+    return f"{key}_s{n}"
+
+
+NEARBY_CM = 3.0               # as the t164 sheet's Nearby tiles the user picked from
 CLUMP_ID_STRIDE = 100_000      # clump_id = lock_id x this + hairclump's clump: clumped per lock, unique per groom
 
 # Publish layout (department name "grooming").
@@ -90,7 +167,13 @@ PUBLISH_FILE_TEMPLATE = "{asset}_grooming_publish.usd"   # asset = "char_Helen"
 # B7' item 11 (the user, 2026-12-03): Publish also writes output 2 "Mesh" (the hair mesh as groomed + the drawn locks'
 # proxy cards) beside the groom, in the same version folder, for modelling
 PUBLISH_MESH_TEMPLATE = "{asset}_grooming_mesh.usd"
+# v0.4 W4 (plan 5.4): the hair rig beside them, UsdSkel and FBX (`_grooming/rig_map.json` is rig.RIG_MAP_NAME)
+PUBLISH_RIG_USD_TEMPLATE = "{asset}_grooming_rig.usd"
+PUBLISH_RIG_FBX_TEMPLATE = "{asset}_grooming_rig.fbx"
 TOOL_DATA_DIR = "_grooming"
+# the root prim of a groom USD, publish and shot cache: <root>/<group>/<lock> (the user's call, 2026-12-15: lower case).
+# The MonoFX Loader has the same one in its config (GROOM_ROOT; tests/test_grooming_usd_paths.py holds them equal).
+GROOM_USD_ROOT = "/groom"
 
 # Re-import matching (logic.match_locks). Distances are fractions of the lock's length, so the rule is the
 # same for a 2 cm fringe lock and a 40 cm back lock, in any scene unit.
@@ -113,35 +196,34 @@ CRUMB_SHARE = 0.1
 WINDING_TURN_DEG = 400.0
 WINDING_LEN_OVER_SIZE = 1.7
 
-# Region split (logic.region_owners): a lock's footprint radius = this x its measured root width.
+# A drawn lock's footprint radius = this x its width (logic.drawn_footprint_cm)
 REGION_FOOTPRINT = 0.5
-# Past the footprints a scalp prim goes to the lock whose hair mesh lies nearest over it; locks whose
-# meshes are within this (cm) of the nearest share it (layers lying on each other)
-REGION_MESH_SHARE_CM = 0.1
-# note 49 mesh limit: a lock may claim open skin by Influence only where its own mesh lies within this of the nearest
-# mesh over that skin (the test before note 49, same distance), and at most REGION_MESH_OVER_MAX_CM over it
-REGION_MESH_OVER_CM = REGION_MESH_SHARE_CM
-REGION_MESH_OVER_MAX_CM = float("inf")
-# note 49: the weighted pick takes a lock only within this many sizes of its root oval (logic.region_owners oval_max);
-# past it the fallback (nearest mesh). Kept from the Influence limit (10, now Max reach in cm) because without it 610
-# of Helen's 24,320 skin prims left the fallback and hair_bang_08 lay outside its mesh (outside 0.99, t119 N49F,
-# 2026-12-06; the lead's call: keep it, internal). Max reach (max_reach_cm) still caps every rule, this one included
-# Rechecked with Overlap (t119 ov, 2026-12-06): bang_08 stays inside its mesh without it now, but off it moves ~400
-# prims among other bang / base locks and thins hair_bang_02's skin (lock_skin_thin 0.207 -> 0.285): kept
-REGION_WEIGHT_OVALS = 10.0
-# pick 1 (the user's "grow by distance", 2026-12-06): above Influence 1 a lock takes skin past its own mesh only within
-# (Influence - 1) x this (cm, straight line) of the skin it holds by its mesh or its root oval: 1.1 -> 1 cm, 2 -> 10 cm.
-# Past the mesh at once (no band), bang_03 went from 2,033 strands at 1 to 10,628 at 1.05
-INFLUENCE_BAND_CM = 10.0
-# Rule the stored split was made with (detail `region_rule` on the frozen regions): older splits are
+# Root area (docs/plans/grooming_territory.md, the user's pick 2026-12-08: only the root oval, a mesh gives none): a
+# lock's default root area is its root oval plus this many cm walked along the skin (setting `root_spread_cm`, never below
+# 0). The one place the default is set
+ROOT_AREA_SPREAD_CM = 0.0
+# Overlap sliders (the user's pick of mockup B, 2026-12-09; rule OK'd 2026-12-11, `logic.overlap_shares`): per lock
+# Strength 0..OVERLAP_STRENGTH_MAX (its claim, x a mask later), Edge 0..1 (0 blend, 1 split by distance), Stack 0..1
+# (1 adds on another Stack 1 lock, 0 shares the overlap). A preset sets (Strength, Edge, Stack); Add sets Stack only.
+OVERLAP_STRENGTH_MAX = 4.0
+OVERLAP_MIN_SHARE = 1e-3       # an owner whose share of a prim is under this does not own it
+OVERLAP_PRESETS: dict[str, tuple[float, float, float]] = {
+    "add": (1.0, 0.0, 1.0),
+    "blend": (1.0, 0.0, 0.0),
+    "split": (1.0, 1.0, 0.0),
+    "win": (4.0, 0.0, 0.0),     # Edge as Blend: next to an Add lock it shares by claim, ~80 / 20
+}
+# Rule the stored split was made with (detail `root_area_rule` on the frozen regions): older splits are
 # marked out of date when the scene loads. 2 = footprint, then the mesh lying over the scalp
-REGION_RULE = 3     # 3: footprints on the skin, whorls recorded
-# Whorl (logic.whorls): a lock whose root has WHORL_MIN_LOCKS - 1 other roots within WHORL_RADIUS_CM starts
-# at a whorl; it gets extra roots inside WHORL_DISK_CM of the whorl's centre, enough for its start's
+ROOT_AREA_RULE = 4     # 4 (v0.4): Root area (root oval + Spread; the overlap sliders give the same split for Add); an older split is made again
+# Color by Root area (grooming_root_area.set_view): skin no lock grows on, skin several locks share; root ovals lifted
+ROOT_AREA_BARE_CD = (0.32, 0.32, 0.34)
+ROOT_AREA_SHARED_CD = (0.95, 0.95, 0.95)
+ROOT_AREA_OVAL_LIFT_CM = 0.05
+# Whorl (tagged by hand, the user 2026-12-09: `GroomData.whorls`): a lock of a whorl gets extra roots inside
+# WHORL_DISK_CM of the whorl's centre (the mean of its locks' roots on the skin), enough for its start's
 # cross-section at the set density (build_hda root_spread). The approved Helen v006: 17.5 % of its roots
 # within 1 cm of its crown whorl, ~4,800 / cm2
-WHORL_RADIUS_CM = 1.5
-WHORL_MIN_LOCKS = 3
 WHORL_DISK_CM = 0.7
 # Start extras (build_hda region_frame): strands rooted round a lock's root on top of its count, as many as
 # bring the hair in its first 3/10 to START_TARGET x the mesh's share there: v006's worst start share (t52, 0.47).
@@ -175,14 +257,10 @@ MASK_SCOPES: tuple[str, ...] = ("all", "group", "locks")   # a density layer's o
 #   "density" a density layer: `density` (D), opacity, owner; its mask layers name it as their `parent`
 #   "paint"   a mask layer: the brush paints a value and a coverage per skin point; unpainted skin is transparent
 #   "fill"    a mask layer: one value over all the skin, full coverage
-#   "influence" an Influence layer (note 49, the user's pick (a), 2026-12-06): owner and opacity like a density layer,
-#             paint / fill layers as its mask (from white: unpainted = 1); its 0..1 result multiplies the Influence of
-#             every lock under its owner where the split weighs skin (never inside a lock's own root oval). It adds
-#             and takes no density: the density code reads kind "density" only
-MASK_KINDS: tuple[str, ...] = ("base", "density", "paint", "fill", "influence")
-MASK_PARENT_KINDS: tuple[str, ...] = ("density", "influence")   # rows that own a mask of paint / fill layers
+MASK_KINDS: tuple[str, ...] = ("base", "density", "paint", "fill")
+MASK_PARENT_KINDS: tuple[str, ...] = ("density",)   # rows that own a mask of paint / fill layers
 MASK_BASE_ID = -1
-MASK_DENSITY_MAX = 20000.0     # a layer's density is kept inside 0..this (Helen's crown: 7,000 / cm2)
+MASK_DENSITY_MAX = 10000.0     # hard end of a density, lock setting or layer (limits.SETTINGS); Helen's crown: 5,104 / cm2
 MASK_DENSITY_DEFAULT = 150.0   # a new density layer's number
 MASK_DENSITY_PICKS: tuple[float, ...] = (0.0, 75.0, 150.0, 300.0)   # the panel's quick picks for a layer's density
 MASK_VALUE_PICKS: tuple[float, ...] = (0.0, 0.5, 1.0)     # ... and for the grey the brush paints into a mask
@@ -212,6 +290,9 @@ ROOT_DENSITY_CELL_CM = 0.5     # roots and skin are counted in boxes of 3 cells 
 PAINT_STATE = "mono_grooming_mask_paint"   # the Python viewer state (apps/houdini/grooming_paint_state.py)
 UNDO_CACHE_PARM = "undo_cache_gb"   # how much hair the per-lock cache may hold (GB): what undo finds without a recook
 UNDO_CACHE_GB = 2.0
+# kept inputs of the last region splits per node (`grooming_adapter._SPLIT_HISTORY`): undo / redo up to this many region
+# edits back still updates the regions locally. Goat: one entry ~0.1-0.2 GB at most (its mesh distances), most shared
+SPLIT_HISTORY = 4
 # the display's deformed states (Shot deform on): one a stroke, each the WHOLE deformed groom, held apart from the
 # limit above with a limit of their own (the user, 2026-11-15, t66 B6). The default and what it holds on Helen:
 # tools/fx/grooming/CLAUDE.md, "t67"
@@ -225,6 +306,11 @@ UNDO_DEFORM_GB = 4.0
 # `width_cm`, `thick_cm`, `taper`.
 SOURCE_MESH = "mesh"           # a lock detected from a hair mesh piece
 SOURCE_DRAWN = "drawn"         # a lock drawn on the skin (no mesh; Detect leaves it alone)
+# v0.3.x (the user, 2026-12-07, t147): Delete group deletes its drawn locks; its locks of the mesh (their piece is still
+# in the hair mesh) go to this group, drawn last in the tree like Missing locks, left out of the hair. Move to group
+# brings one back
+DELETED_GROUP = "_deleted"
+DELETED_GROUP_NAME = "Deleted locks"
 LOCK_SOURCES: tuple[str, ...] = (SOURCE_MESH, SOURCE_DRAWN)
 # How many handles a lock shows (the user, U1, 2026-11-20): one every HANDLE_SPACING_CM of its length, at least
 # HANDLES_MIN, at most HANDLES_MAX (Helen: fringe 4-5, the 89.6 cm back locks 12); a per-lock number (`handles`)
@@ -262,7 +348,15 @@ DRAWN_ROOT_FADE = 0.25
 # A drawn lock (U3: it gets its footprint, REGION_FOOTPRINT x its width round its root, in the same undo step)
 DRAWN_WIDTH_CM = 2.0           # the panel's first values for a new drawn lock (spike t76 Q5's test lock)
 DRAWN_THICK_CM = 0.6
-DRAWN_TAPER_DEFAULT = 0.3      # share of the width and thickness left at the tip
+DRAWN_TAPER_DEFAULT = 0.3      # share of the width and thickness left at the tip, for a stored lock without one
+# A NEW drawn lock's Tip taper (t149, the user's pick 2026-12-07): 0, its hair ends in a point. 0.3 left the tip 30 %
+# of the root (a 2 cm lock 0.61 cm wide at its end). Locks already drawn keep the taper they stored (byte-equal).
+DRAWN_TAPER_NEW = 0.0
+# The hair mesh input is optional (v0.3.x, t151, the user's report on the Goat): a groom of drawn locks needs only
+# the scalp. With nothing wired Detect locks is off (it would call every lock of the mesh missing) and the panel
+# says so in one line; regions, density, Draw lock and Publish run as usual.
+NO_HAIR_MESH_TEXT = ("No hair mesh wired (input \"Hair mesh (rest)\"): Detect locks is off. Draw locks on the skin;"
+                     " wire a hair mesh to groom from it")
 # A drawn lock's Width / Depth ramp root to tip (W2B, note 51): keys [u, value], u 0 root .. 1 tip, value a
 # multiplier of the width / depth set at the root, linear between keys, held past the ends. No ramp ([]) = the Tip
 # taper's curve 1 - (1 - taper) u^2 (`logic.taper_keys` gives it as keys for a ramp editor to start from).
@@ -331,6 +425,7 @@ UNDO_SPINE: dict[str, str] = {
     "reset": "MONO Grooming: Reset lock",
     "handles": "MONO Grooming: Set handle count",
     "draw": "MONO Grooming: Draw lock",
+    "pen": "MONO Grooming: Pen lock",                   # P3: a lock clicked handle by handle (+ its twin)
     "delete": "MONO Grooming: Delete drawn lock",
     "drawn": "MONO Grooming: Drawn lock settings",     # width, thickness, taper of drawn locks
     "tilt": "MONO Grooming: Tilt handle",               # v0.2b redesign: a handle's tilt (ring, strip field)
@@ -342,7 +437,34 @@ UNDO_SPINE: dict[str, str] = {
     "paste_shape": "MONO Grooming: Paste shape",
     "paste_lock": "MONO Grooming: Paste lock",
     "remove": "MONO Grooming: Remove locks",            # Del: exclude a mesh lock, delete a drawn one
+    "curve_kind": "MONO Grooming: Curve kind",          # t250: Through points / Smooth / Bezier of drawn locks
+    "arms": "MONO Grooming: Move arms",                 # t250: a Bezier handle's arms dragged
+    "card": "MONO Grooming: Lock from card",            # t250: a card of the hair mesh made a drawn lock
+    "measure_card": "MONO Grooming: Measure from card", # t250: width / depth / tilt at each handle from its card
 }
+# Hair shells (docs/plans/grooming_hair_shell_draw.md): one undo step per gesture
+UNDO_SHELL: dict[str, str] = {
+    "add_cap": "MONO Grooming: Add cap",
+    "crown": "MONO Grooming: Move crown",
+    "keys": "MONO Grooming: Profile key",
+    "part": "MONO Grooming: Part",
+    "rename": "MONO Grooming: Rename shell",
+    "duplicate": "MONO Grooming: Duplicate shell",
+    "mirror": "MONO Grooming: Mirror shell",
+    "delete": "MONO Grooming: Delete shell",
+    # the Shell tool (L2): every point gesture is one step
+    "move": "MONO Grooming: Move shell points",
+    "scale": "MONO Grooming: Scale shell points",
+    "add_ring": "MONO Grooming: Add ring",
+    "add_point": "MONO Grooming: Add shell point",
+    "remove_ring": "MONO Grooming: Remove ring",
+    "remove_point": "MONO Grooming: Remove shell point",
+    "add_sheet": "MONO Grooming: Add sheet",
+    "length": "MONO Grooming: Sheet length",
+    "mirror_x": "MONO Grooming: Mirror X",
+    "symmetric": "MONO Grooming: Make symmetric",
+}
+SHELL_PART_WIDTH_CM = (0.2, 10.0)   # a part's width (cm)
 # Tilt (the Edit points redesign, the user 2026-11-30; plan "Spikes S1-S4 run ... and the user's answers"): at a
 # handle the lock's flat cross-section turns about the spine by `Lock.tilt[k]` radians (shown in degrees), the spine
 # unchanged. Between handles the tilt is interpolated MONOTONE (`logic.tilt_at`; Catmull-Rom overshot 12 % with
@@ -362,6 +484,25 @@ ATTR_EDIT_WIDTH = "edit_width"
 ATTR_EDIT_THICK = "edit_thick"
 ATTR_EDIT_WF = "edit_wf"
 ATTR_EDIT_TF = "edit_tf"
+# t225, a measured lock's tip (the user, 2026-12-15): its last handle sets how open the lock's end is, `Lock.tip_width` /
+# `tip_depth`: a share of the lock's own width / depth before the tip narrows (0 = the hair meets in a point, 1 = as wide
+# as the lock there), None = never set: the card's own tip. A share, not a multiplier: the card's point is ~0 wide, so a
+# multiplier opened nothing; not cm: a share follows Lock width x, a copy to another lock and Measure again. "Before
+# the tip" = the widest station past TIP_BODY_FROM of the spine. A card whose own tip is under TIP_POINT is a point: a
+# share at or under its own leaves it as it is. Own share over TIP_FLAT: no narrowing to read the ease from, a smoothstep.
+# Clump holds to the strands' ends by smoothstep(0, TIP_HOLD, share) (`MEASURED_TIP_UNCLUMP` takes the rest back)
+TIP_RANGE = (0.0, 2.0)
+TIP_BODY_FROM = 0.6
+TIP_POINT = 0.1
+TIP_FLAT = 0.95
+TIP_HOLD = 0.3
+# The open part is laid on the lock's frame blurred by this many stations (sigma): Helen hair_base_08's spine turns 53 deg
+# in one step at u 0.88, tighter than its opened half width, and 14 of its 157 strands folded back there at share 1
+TIP_FRAME_SMOOTH = 3.0
+TIP_PER_X2 = 0.5                       # a viewport drag that would double a width adds this share at a tip
+ATTR_EDIT_TIP = "edit_tip"             # prim float[2] (width, depth; -1 not set), only while some lock has one
+ATTR_TIP_QW, ATTR_TIP_QD, ATTR_TIP_REF, ATTR_TIP_HOLD = "tip_qw", "tip_qd", "tip_ref", "tip_hold"   # tip_profile's
+ATTR_TIP_A, ATTR_TIP_B = "tip_a", "tip_b"     # ...and its blurred width and depth axes, a vector a station
 # Picks of the Edit points tool (t90 section 3): a change of the picked locks or handles is one undo step, held in
 # one hidden parm of the node (B2' builds it; listed in `_KEY_SKIP_PARMS`, so a pick cooks nothing; JSON from
 # `points_keys.Picks.to_json`). Enter / Esc (Select <-> Edit) are not steps.
@@ -386,18 +527,19 @@ CURVE_SAMPLES = 40
 
 # ---- v0.3 effects stack (docs/plans/grooming_v0_3.md; B1 contract block there; tools/fx/grooming/effects.py) ----
 # `groom_data` schema 8 adds `effects` (the stack, bottom = first applied) and `sections` (drawn section outlines).
-# Kinds of effect. The BASE effects are always in the stack, one each, with fixed ids, never removed: Section shape
-# (pinned at the bottom, Q12), Clump, Lock tilt (the fixed row: never off, carries no influence), Length, Frizz
-# (Q3: today's per-lock clump / length_mult / frizz settings drive them through "setting:<key>" links).
+# Kinds of effect. Two are the lock's own shape, kept in `effects` with fixed ids and never shown as effects (Properties,
+# Shape has them): Section shape (pinned at the bottom, Q12; it reads the lock's `section` setting) and Lock tilt (never
+# off, carries no influence). Every other effect is one the artist added: a new groom has none (the user, 2026-12-16;
+# until schema 19 Clump, Length and Frizz were base effects too, ids 1-3: `stack_migrate`).
 EFFECT_KINDS: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz", "curl", "kink", "bend")
-EFFECT_BASE_KINDS: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz")
+EFFECT_BASE_KINDS: tuple[str, ...] = ("section", "tilt")
 EFFECT_ADDABLE: tuple[str, ...] = ("clump", "curl", "kink", "frizz", "length", "bend")   # the Add menu (Q2 A)
-EFFECT_BASE_IDS: dict[str, int] = {"tilt": 0, "clump": 1, "length": 2, "frizz": 3, "section": 4}
+EFFECT_BASE_IDS: dict[str, int] = {"tilt": 0, "section": 4}
 # Show influence / Color by "Influence: <effect>": hidden until v0.3.1 (the user, 2026-12-04, t113 should fix 1: the
 # HDA does not draw it yet, `effect_view` is a stub). The code stays; True brings the toggle, the row menu item and the
 # Color by entry back.
 SHOW_INFLUENCE = False
-EFFECT_BASE_ORDER: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz")   # a new / migrated stack
+EFFECT_BASE_ORDER: tuple[str, ...] = ("section", "tilt")
 EFFECT_LABELS: dict[str, str] = {"section": "Section shape", "clump": "Clump", "tilt": "Lock tilt",
                                  "length": "Length", "frizz": "Frizz", "curl": "Curl", "kink": "Kink",
                                  "bend": "Bend"}
@@ -405,9 +547,22 @@ EFFECT_SETTING_LINK = "setting:"        # a param "setting:<key>" = the lock's r
 # An effect's painted mask: MaskLayer rows with these kinds and `parent` = the effect's id (plan section 5). Their
 # per-point data sits on MASK_PARM like a density mask's; the density code never reads them.
 EFFECT_MASK_KINDS: tuple[str, ...] = ("effect_paint", "effect_fill")
-EFFECT_RAMP_KEYS = (2, 32)             # keys of a ramp along the strand (or of a param ramp)
 EFFECT_RAMP_UNITS: tuple[str, ...] = ("share", "cm")   # u = arc share of the strand, or cm from the root
+CLUMP_BLEND_NEW = 0.2     # a Clump the artist adds (the user's pick, 2026-12-16: what every groom's own Clump was); one
+                          # stored without a blend still reads 1 (`effects._clean_params`)
 EFFECT_CLUMP_LEVELS = (1, 3)
+# A clump level's Profile is Hair Clump's Clump Profile ramp (u along the clump from root to tip; 1 = the strand stays
+# where it is, 0 = it is drawn all the way to the clump's centre). The HDA drives a fixed number of the ramp's keys
+# (unused ones repeat the last key, which Hair Clump reads the same: measured, 2026-12-13), so a profile holds at most
+# CLUMP_PROFILE_KEYS keys. No profile = Hair Clump's own default ramp (B-spline, CLUMP_PROFILE_DEFAULT): what every
+# Clump gave before the Profile reached the HDA.
+CLUMP_PROFILE_KEYS = 8
+# the points of Hair Clump's ramp parm the HDA drives: 8 points whose segments are all Monotone Cubic, as Bezier ones
+# (`ramp_curve.in_slots`)
+CLUMP_PROFILE_SLOTS = 3 * (CLUMP_PROFILE_KEYS - 1) + 1
+CLUMP_PROFILE_DEFAULT: tuple[tuple[float, float, str], ...] = (
+    (0.0, 1.0, "bspline"), (0.14254385232925415, 0.48605579137802124, "bspline"),
+    (0.5679824352264404, 0.11952191591262817, "bspline"), (1.0, 0.0, "bspline"))
 EFFECT_SEED_MAX = 2 ** 31 - 1
 # The node's Advanced parms that v0.2b read and the base effects now hold (scene units / cycles over the strand, as
 # the parms were). `migrate(raw, legacy=...)` takes a scene's own values; these are the HDA's defaults.
@@ -436,6 +591,13 @@ CLUMP_LEVEL_MIN_SPACINGS = 4.0
 # (Q11), held as its polar radius at SECTION_RAYS equal angles (S4's VEX used 128). SECTION_AUTO = today's section
 # (the card for a mesh lock, the drawn lock's box fill): the built-in setting, so a migrated scene is unchanged.
 SECTION_RAYS = 128
+# the made mesh's ring of a reshaped or measured lock (2026-12-17, the user: "Giam luoi"): at most SECTION_RING_MAX of
+# those rays (a measured lock's many outlines together asked for 89-126: 5,858 faces on hair_base_06). Its corners then
+# lean out by SECTION_RING_LEAN of what would hold every point left out, less where the ring would grow longer than the
+# lock's others (effects_net._ring_lean): 0.65 leaves as much hair outside the mesh as all 128 rays do (Helen 11.9 %,
+# Goat 9.4 %; 0.5: 12.1 / 9.6; no lean: 12.7 / 10.1)
+SECTION_RING_MAX = 24
+SECTION_RING_LEAN = 0.65
 SECTION_PRESETS: tuple[str, ...] = ("ellipse", "box", "diamond", "star")
 SECTION_AUTO = "auto"
 SECTION_REF = "section:"               # a key's shape "section:<id>" = a drawn outline in `groom_data.sections`
@@ -451,6 +613,7 @@ UNDO_EFFECT: dict[str, str] = {
     "add": "MONO Grooming: Add effect",
     "remove": "MONO Grooming: Delete effect",
     "move": "MONO Grooming: Move effect",
+    "copy": "MONO Grooming: Copy effect",
     "toggle": "MONO Grooming: Effect on / off",
     "rename": "MONO Grooming: Rename effect",
     "set": "MONO Grooming: Effect settings",
@@ -459,30 +622,172 @@ UNDO_EFFECT: dict[str, str] = {
     "outline": "MONO Grooming: Drawn section",
 }
 
-# ---- v0.4 W1a (docs/plans/grooming_v0_4.md, block "W1a model contract") ----
+# ---- Measured (v0.3.x, from v0.4 W1a; docs/plans/grooming_v0_4.md, blocks "W1a model contract" and W1) ----
 # Measured conversion (plan 5.1): a mesh lock's card measured once into the lock (`model.Measured`). Its outline is
-# the polar radius at MEASURED_ANGLES equal angles about the spine, in the half width x half depth box (1 = the box's
-# edge on the width / depth axis), angle 0 along the width axis, counter-clockwise towards tangent x axis.
+# the polar radius at MEASURED_ANGLES equal angles about its section centre (`centre`, schema 11; the spine before), in
+# the half width x half depth box (1 = the box's edge on the width / depth axis), angle 0 along the width axis, counter-clockwise towards tangent x axis.
 SECTION_MEASURED = "measured"          # a shape key's shape: the lock's own measured outline at that place
 MEASURED_ANGLES = 32
 MEASURED_R_MIN = 0.05                  # an outline radius is kept within these (a sector with no sample interpolated)
 MEASURED_R_MAX = 4.0
-UNDO_MEASURE = "MONO Grooming: Measure locks"
+# v0.4 W1 round 2: the stations a measured lock's section keys keep (effects_net.measured_tables): a station whose
+# outline is within this of the line between the kept stations either side (largest radius off, 1 = the half box) is
+# left out, so a lock whose card keeps its shape carries a few keys, not one a station
+MEASURED_KEY_TOL = 0.01
+# v0.4 W1 round 3: a measured outline and centre are smoothed along the lock's stations (Gaussian, this sigma in
+# stations; the outline as R^2, an area). Helen's cards give ~80 samples a station at measure_samples 4000: alone the
+# outline moved ~20 % station to station and Section's area map zigzagged the strands (stack kink 109 deg); sigma 3
+# cleared that and section_outside (round 2's diagnostic, t136 qc_sm3)
+MEASURED_SMOOTH_STATIONS = 3.0
+# v0.4 W1 (2026-12-08, the user's pick for pointed mesh-lock tips, v0.3 note 19): the record runs on past the spine's
+# tip end to the mesh's own point (`logic.measured_tip`): Helen's spines stop 0.4-1.6 cm short of it, where the card is
+# still wide, so the hair stopped on a flat line. The point = this percentile of the samples' reach past the end;
+# no extension when fewer samples than MIN lie past the end or the reach is under SHARE of a station's spacing
+MEASURED_TIP_PCT = 99.0
+MEASURED_TIP_MIN_SAMPLES = 8
+MEASURED_TIP_MIN_SHARE = 0.25
+MEASURED_TIP_MAX_SHARE = 0.2           # a run-on is at most this share of the spine's length (a curled cap's far side
+                                       # lies past its end too; only samples nearest the last station count)
+MEASURED_TIP_STATIONS_MIN = 3
+MEASURED_TIP_SCALE = (0.5, 4.0)       # the last station's recorded width over its samples' extent, kept within
+                                       # this (hair_base_03: 2.2)
+# t202 (edge fill, 2026-12-13): Clump keeps the lock's outline. hairclump pulls each strand to its clump's centre, and a
+# clump at the lock's edge has its centre inside it (Helen hair_base_17: hair 0.91 of its mesh before Clump, 0.81 after).
+# After the clump levels, per stretch of the lock (CLUMP_EDGE_BANDS of u) and per direction about the section box's centre
+# (CLUMP_EDGE_SECTORS, box units) the clumped offsets are scaled along their own direction by the hair's farthest reach
+# before Clump over after it, at most CLUMP_EDGE_MAX (per axis, a lens filled out to its box's corners).
+# Clump's scale never takes the hair past the lock's section box (the made mesh's: lock_width / the mesh's extents), so a
+# tip that was wider than its mesh before Clump stays as Clump left it.
+CLUMP_EDGE_BANDS = 16
+CLUMP_EDGE_MAX = 1.5
+CLUMP_EDGE_SECTORS = 8                 # directions about the section box's centre (t202)
+CLUMP_EDGE_ROOT_FADE = 0.1             # the restore eases in over this share of a strand after its root fan
+# The outer strand of each root_spread strip (and the outer ring of each Section sector) sits on the lock's edge, the
+# others keep their even places: a strip of m strands at (r + 0.5) / m left its outer strand 1 / m of the half width
+# inside (hair_base_17, m 12: 0.917). Eased in by the strip's size, smoothstep(EDGE_RANK_M[0], EDGE_RANK_M[1], m): a
+# fringe lock of 8-15 strands (m 3-4) with every outer strand on the edge read 1.45 x its mesh width by mass. (3, 8) left
+# hair_bang_01 / 11 (22-24 strands) at edge reach 0.87; (2, 6): Helen's lowest 0.905, widest tenth 1.16 (t202).
+EDGE_RANK_M = (2.0, 6.0)
+ROOT_ORDER = True                      # t202: root_spread hands the strips' places out in the roots' order across the whole lock
+TIP_GATHER = 0.85                      # t202: strand_smooth eases a strand's offset from the spine to this share of itself...
+TIP_GATHER_FROM = 0.94                 # ... from this u to the tip (Helen / Goat fresh tip_end_wide with root order)
+# t202: Section's outer ring on a measured / drawn lock with the strip ranks (SECTION_BLUE_NOISE off), as a share of
+# the shape's radius (1.0 put a star's hair outside its made mesh)
+EDGE_RHO = 0.97
+# t202: both edge pushes (Section's ring scale, fx_clump_edge) ease out over this stretch of u towards the tip: the lock
+# narrows there, and Helen measured hair_back_04 read 0.305 outside its mesh at 0.8-0.9 (limit 0.30)
+EDGE_TIP_FADE = (0.7, 0.85)
+# t202 blue noise (the user's ask 2026-12-13): Section lays a measured / drawn lock's strands on a sunflower (Vogel)
+# spiral, as even as blue noise (hair_base_17: nearest-gap CV 0.62-0.66 -> 0.16-0.19), its outer slots at
+# BLUE_EDGE_RHO of the shape, the same all along the lock. Off: the strip ranks with EDGE_RHO and the tip fade. A spiral
+# eased inwards to 0.92 by the tip left hair_back_05's outer cells bare (bare over even 0.12, limit 0.05)
+SECTION_BLUE_NOISE = True
+BLUE_EDGE_RHO = 1.0
+BLUE_ROOT_RHO = 0.92                   # ... from this share of it by the root (Goat measured width_bulge)
+BLUE_ROOT_FADE = (0.1, 0.2)            # ... to all of it over this stretch of u
+MEASURED_TIP_UNCLUMP = 0.1             # a measured lock's strands leave Hair Clump over its last share (they
+                                       # meet at the card's point; clumped they ended 0.2-1.9 cm round it)
+MEASURED_TIP_WIDTH_MIN = 0.02          # the point's width and depth, a share of the last spine station's
+# t164 (the user via 077, 2026-12-09: "the original mesh is already pointed, but Measure does not see it"): over the
+# last MEASURED_SLICE_SHARE of the record (by arc, from the tip) each station's section is the card's own cut by the
+# station's plane (`logic.measured_sliced`), not the samples nearest it: a station took every sample within half a
+# spacing (~1.5 cm on Helen's 77 cm locks), so where the card narrows to its point the last spine station read the
+# wide part, 1.5-2.2 x the card (hair_back_11 3.10 cm where its card is 1.45), and the run-on pinched the rest into a
+# point. The first MEASURED_SLICE_BLEND of that span blends from the samples' outline into the cuts. The stations
+# stay where they are: added ones (denser where the width changes fast) or ones moved onto the cut's middle bent the
+# strands (the HDA reads a spine by point index, the outline by arc; tail corners p95 39 -> 62-125 deg on Helen).
+MEASURED_SLICE_SHARE = 0.4
+MEASURED_SLICE_BLEND = 0.1
+# t165 (the user, 2026-12-09: "để 2 cách, mặc định đọc theo loop"): Measure has two methods. Loop (default) reads a card
+# that is a clean quad strip or tube by its own edge loops across it (`logic.card_rings`, `logic.loop_record`): each
+# section is a loop's (width, depth, twist, outline, centre), the tip the card's own vertex past the last loop, and the
+# stations are spaced evenly along the arc (the HDA reads a spine by point index, the outline by arc). Sample is the
+# method before (bands, measure_samples, sliced tip); a card that is not a clean loop strip falls back to it by itself
+# and the record says why (`Measured.note`). The pick is the artist's (panel prefs `measure_method`, File > Measure by).
+MEASURE_LOOP = "loop"
+MEASURE_SAMPLE = "sample"
+MEASURE_METHODS = (MEASURE_LOOP, MEASURE_SAMPLE)
+MEASURE_DEFAULT = MEASURE_LOOP
+MEASURE_LABELS = {MEASURE_LOOP: "Edge loops", MEASURE_SAMPLE: "Samples"}
+MEASURED_LOOP_MIN = 4                  # fewer loops across the card than this: not a loop strip
+MEASURED_LOOP_COVER = 0.5              # the loops' strip must hold at least this share of the card's faces
+MEASURED_LOOP_ACROSS_COS = 0.5         # a loop is across the lock when its plane's normal is within 60 deg of the lock
+MEASURED_LOOP_ACROSS_SHARE = 0.9       # ... for at least this share of the loops (the end ones may lean)
+MEASURED_LOOP_SMOOTH = 1.0             # a loop record's outline and centre smoothed along the stations (sigma, stations)
+# A loop's direction along the lock is read to a neighbour at least this share of a station step away: the loops at a
+# root cap lie 0.01-0.04 cm apart (hair_back_17's section was read 64 deg off the lock). Longer reads a bent card's
+# loops flatter (0.125: two of Helen's 60 cards 6 % farther from their mesh)
+MEASURED_CHAIN_REACH = 0.0625
+# The width axis turns at most so fast that a section's edge runs this much sideways per unit of length (tan ~27 deg,
+# at the section's spread about its centre). Lower spreads a real turn farther: 0.3 took hair_back_04 / 20's section
+# 12-14 % farther from the card (p95), 0.5 leaves it within 3 %
+MEASURED_AXIS_SHEAR = 0.5
+# A blunt card end (short past its last loop): the tip's half-width falls at most this much per unit of length
+# (tan ~27 deg). hair_back_11 (5 cm wide, 0.9 cm past its last loop) narrowed to a point there and its strands
+# kinked: 426 strands over 60 deg with Sample, 1,295 with a point. Read only by a Loop record without rails (round 1's
+# path): round 2's 0.84 there turned the Goat's hair_neck_20 0 -> 433 (t165 round 3)
+MEASURED_LOOP_TIP_SLOPE = 0.5
+# t165 round 2 (the user's drawing of hair_back_08): over this last share of a loop record a section is the card's
+# own cut by the station's plane, when that cut is no wider than MEASURED_LOOP_CUT_WIDER x the loops' section there
+MEASURED_LOOP_CUT_SHARE = 0.4
+MEASURED_LOOP_CUT_WIDER = 1.15
+# ... and only where the loops lean this far (deg) from square to the lock, or past the last loop: on cards whose
+# loops stand square (the Goat's, 29 loops) a cut through the faceted card was noisier than the loops (hair_top_04
+# 2 -> 1,790 strands over 60 deg)
+MEASURED_LOOP_CUT_LEAN = 15.0
+# t165 round 3 (the user, 2026-12-09: "Làm vào HDA"): a Loop record of a clean strip also keeps the card's RAILS, its
+# lengthwise edges followed loop to loop and on through the tip cap to the card's end edge (`logic.card_rails`); a
+# strand then runs between its two neighbouring rails to where they end (`logic.rail_record`, the HDA's rail path).
+# Each rail is kept at MEASURED_RAIL_SAMPLES places (the loops evenly, the cap past the last loop by MEASURED_RAIL_CAP
+# of them, by its own arc), at most MEASURED_RAILS_MAX rails (every other one past that)
+MEASURED_RAIL_SAMPLES = 32
+MEASURED_RAIL_CAP = 8
+MEASURED_RAILS_MAX = 64
+MEASURED_RAIL_TURN = 60.0               # deg: a rail's run past the last loop stops where it turns this much
+MEASURED_RAIL_STRAND_TURN = 45.0        # deg: a card whose rail strands would turn more keeps the spine's path
+MEASURED_RAIL_TRACK = 2                 # spine segments a rail's next place may look back (`logic.rail_record`)
+# t245 (the user, 2026-12-17: the made mesh's tail against the card's): a card whose rails end MEASURED_TIP_SLANT station
+# steps apart or more ends on a slant, and its lock follows the rails over its last stations (`logic.tip_rings`): from the
+# last one where the shortest rail has MEASURED_TIP_KEEP of what the longest has left, never before MEASURED_TIP_FROM
+MEASURED_TIP_SLANT = 1.0
+MEASURED_TIP_END = 0.4                  # ... and that end at least this share of the lock's widest across (Goat: a pointed
+                                        # lock's 0.02-0.33, a slanted end's 0.44 and up; a pointed one keeps its sections)
+MEASURED_TIP_KEEP = 0.5
+MEASURED_TIP_RINGS = 8                 # the fewest of those rings
+MEASURED_TIP_FROM = 0.5
+MEASURED_TIP_FOLD = 0.35                # ... and never after a bend where a side of the square sections runs on by less than this
+                                        # share of the spine's step: under 0 they go through each other (Goat hair_neck_21
+                                        # -0.44; Helen's slanted locks 0.3 and up)
+MEASURED_TIP_PLACES = 64               # places round each of those rings
+MEASURED_TIP_EASE = 0.06               # ... spread evenly towards the end edge within this share of a ring
+UNDO_MEASURE ="MONO Grooming: Measure locks"
 UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"
+
+# ---- v0.4 W1a (docs/plans/grooming_v0_4.md, block "W1a model contract"; schema 18) ----
 # A lock's motion in a shot (plan 5.6, P11 (a)): follow the rig mesh (default) or a Houdini hair sim of its guide
 MOTION_RIG_MESH = "rig_mesh"
 MOTION_HOUDINI_SIM = "houdini_sim"
-MOTIONS: tuple[str, ...] = (MOTION_RIG_MESH, MOTION_HOUDINI_SIM)
+# Modelled mesh (the user's ask, 2026-12-14; `modelled.py`): the lock follows its ORIGINAL animated card piece in input 2
+# (v0.2b's piece deform) with W5's root zone on the scalp, while the other locks follow their tubes. Stored by name, so
+# the menu's order is free; an older build refuses the value (model._motion, NewerRecord)
+MOTION_MODELLED_MESH = "modelled_mesh"
+MOTIONS: tuple[str, ...] = (MOTION_RIG_MESH, MOTION_MODELLED_MESH, MOTION_HOUDINI_SIM)
 # The hair rig's frozen record (plan 5.3, P2 (a): the last publish's `_grooming/rig_map.json` is the truth, the scene
 # keeps a copy). Joints per lock: one per RIG_JOINT_SPACING_CM of its length, RIG_JOINTS_MIN..MAX, frozen at the first
-# publish. Rig mesh resolution (P9 (a)): RIG_SIDES x RIG_RINGS, frozen per lock. Side (P8 (a)): the root's x against
-# the scalp's centre plane, a centre band RIG_SIDE_BAND_CM wide in all (+-half of it reads centre)
+# publish. Rig mesh resolution (P9 (a)): RIG_SIDES x RIG_RINGS, frozen per lock. Side (P8, the user's pick 2026-12-14:
+# "Tip 6 cm"): the TIP's x against the scalp's centre plane, a centre band RIG_SIDE_BAND_CM wide in all (+-half of it
+# reads centre). The root could not tell: Helen's fringe and crown locks all start at one parting point and fan out
 RIG_JOINT_SPACING_CM = 8.0
 RIG_JOINTS_MIN = 4
 RIG_JOINTS_MAX = 12
 RIG_RINGS = 24
 RIG_SIDES = 8
-RIG_SIDE_BAND_CM = 1.0
+RIG_SIDE_BAND_CM = 6.0
 RIG_SIDES_NAMES: tuple[str, ...] = ("l", "r", "x")
 RIG_BONE_PREFIX = "hair_"
 RIG_ROOT_BONE = "c_hair_root.x"
+
+# t169f: a Mesh display edit leaves the Root area split to catch up (grooming_adapter.split_pending): the hidden parm,
+# and how long the panel waits quiet before it catches up by itself
+SPLIT_PENDING_PARM = "split_pending"
+SPLIT_CATCH_UP_MS = 1000

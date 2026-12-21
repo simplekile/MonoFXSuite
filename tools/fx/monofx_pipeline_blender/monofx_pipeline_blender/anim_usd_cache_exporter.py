@@ -16,7 +16,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from . import config
+from . import config, publish_root_case
 from .anim_usd_cache_camera_writer import (
     camera_usd_output_path,
     export_camera_anim_usd_cache,
@@ -964,6 +964,23 @@ def _rig_source_name(obj: Optional[bpy.types.Object]) -> str:
     return str(getattr(reference, "name", "") or "")
 
 
+def _root_case_error(hierarchy: dict[str, _HierarchyNode]) -> str:
+    """A rig whose geometry root is spelled another way than its asset's UV publish (``""`` when none is)."""
+    for node in hierarchy.values():
+        if node.parent_name in hierarchy:
+            continue
+        override = getattr(_object_by_name(node.obj_name), "override_library", None)
+        library = getattr(getattr(override, "reference", None), "library", None)
+        asset = publish_root_case.asset_dir(bpy.path.abspath(library.filepath)) if library else None
+        if asset is None:
+            continue
+        name = node.prim_path.rsplit("/", 1)[-1]
+        why = publish_root_case.conflict([name], [publish_root_case.uv_publish_root(asset)])
+        if why:
+            return f"{asset.name}: {why} Publish the rig with the UV publish's name, or type it in Root Prim."
+    return ""
+
+
 def _assign_paths_top_down(
     mesh_objects: Sequence[bpy.types.Object],
     *,
@@ -1221,6 +1238,21 @@ def _write_publish_meta(
         json.dump(meta, handle, indent=2)
         handle.write("\n")
     logger.info("Wrote publish meta: %s", meta_path)
+    _tell_monos_published(version_dir)
+
+
+def _tell_monos_published(version_dir) -> None:
+    """Monos records who published this version (the person signed in to Monos on this PC), so its
+    Home and Tracker can say who. Only when Monos' Blender bridge is loaded; never fails the publish."""
+    try:
+        import sys
+
+        bridge = sys.modules.get("monos_blender_bridge")
+        report = getattr(bridge, "report_published", None)
+        if callable(report):
+            report(str(version_dir), "monofx")
+    except Exception:
+        logger.debug("Couldn't tell Monos who published %s", version_dir, exc_info=True)
 
 
 class UsdAnimCacheExporter:
@@ -1684,6 +1716,9 @@ class UsdAnimCacheExportSession:
             self._mesh_objects,
             root_override=self.root_prim_override,
         )
+        case_error = _root_case_error(self._hierarchy)
+        if case_error:
+            return case_error
         steps_per_frame = len(self._mesh_objects)
         if steps_per_frame:
             self._total_steps = max(

@@ -137,10 +137,13 @@ def build(out_path=DEFAULT_OUT):
                                  change_node_type=True, create_backup=False)
     d = hda.type().definition()
     d.setParmTemplateGroup(_parm_templates())
-    # the node icon is embedded (no icon folder to ship); outside the HDA it is opdef:/mono::Sop/brow::0.1?IconImage
+    # the node icon is embedded (no icon folder to ship); outside the HDA it is opdef:/mono::Sop/brow::0.1?IconImage.png
+    # the section's name ends in .png: Houdini reads an icon section by its extension, and one without (IconImage)
+    # is read as a .pic, so a PNG there drew no icon (hou.qt.Icon: 'does not exist'; SideFX's IconImage are PIC)
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "mono_brow.png"), "rb") as fh:
-        d.addSection("IconImage", fh.read())
-    d.setIcon("opdef:.?IconImage")
+        d.addSection("IconImage.png", fh.read())
+    # spelled out (opdef:/<namespace>::Sop/<name>::<version>?...): hou.qt.Icon and the shelf cannot resolve 'opdef:.'
+    d.setIcon("opdef:/mono::Sop/brow::0.1?IconImage.png")
     d.setComment("MONO Brow v0.1, built by tools/fx/brow/build_hda.py")
     d.addSection("PythonModule", "from apps.houdini.brow_adapter import *\n")
     d.setExtraFileOption("PythonModule/IsPython", True)

@@ -19,7 +19,8 @@ import contextlib
 import math
 from typing import Any, Callable
 
-from tools.fx.grooming import config, logic, model, workspace
+from tools.fx.grooming import config, limits, logic, model, strand_width, workspace
+from tools.fx.grooming import numfield
 from tools.fx.grooming.bones import BonesMixin
 from tools.fx.grooming.layers import SEL_LAYER, LayersMixin
 from tools.fx.grooming.effects_panel import EFFECT_KINDS_SEL, EffectsMixin
@@ -27,6 +28,14 @@ from tools.fx.grooming import spine
 from tools.fx.grooming import points_keys as pk
 from tools.fx.grooming.spine import SpineMixin
 from tools.fx.grooming.cells import CellsMixin
+from tools.fx.grooming.menus import MenusMixin
+from tools.fx.grooming.shade import ShadeMixin
+from tools.fx.grooming.shells_panel import ShellsMixin
+from tools.fx.grooming.motion import MOTION_CHOICES, MOTION_KEY, MotionMixin
+from tools.fx.grooming.side import SIDE_CHOICES, SIDE_KEY, SideMixin
+from tools.fx.grooming.strand import StrandMixin
+from tools.fx.grooming.node_pick import NodePickMixin
+from tools.fx.grooming.shot_page import ShotPageMixin
 
 # How often the panel reads the viewport selection and the node's data (ms)
 SELECTION_POLL_MS = 400
@@ -34,42 +43,49 @@ SELECTION_POLL_MS = 400
 # Slider range of each setting (the value itself is not clamped: a typed value outside stays)
 SETTING_RANGES: dict[str, tuple[float, float]] = {
     "density": (0.0, 400.0),
+    "strand_thickness": (0.0, 0.5),
     "width_mult": (0.0, 3.0),
     "depth_mult": (0.0, 3.0),
     "twist_add": (-6.2832, 6.2832),
-    "clump": (0.0, 1.0),
-    "length_mult": (0.0, 2.0),
-    "frizz": (0.0, 1.0),
     "root_skin": (0.0, 10.0),
     "join_limit": (0.0, 1.0),
     "depth_min": (0.0, 1.0),
-    "influence": (0.0, 3.0),
-    "max_reach_cm": (1.0, 100.0),
-    "influence_mode": (0.0, 1.0),
+    "root_spread_cm": (0.0, 20.0),
+    "overlap_strength": (0.0, config.OVERLAP_STRENGTH_MAX),
+    "overlap_edge": (0.0, 1.0),
+    "overlap_stack": (0.0, 1.0),
 }
 # Names as Houdini uses them: Hair Generate's "Thickness" (and the `width` attribute) is one strand's, so
 # the lock's measured cross-section is "Lock width" / "Lock depth" (W2B), never plain Width / Thickness.
 SETTING_LABELS: dict[str, str] = {
     "density": "Density",
+    "strand_thickness": "Thickness",
     "width_mult": "Lock width ×",
     "depth_mult": "Lock depth ×",
     "twist_add": "Twist +",
-    "clump": "Clump",
-    "length_mult": "Length ×",
-    "frizz": "Frizz",
     "root_skin": "Root to skin",
     "join_limit": "Latest join",
     "depth_min": "Lock depth min",
-    "influence": "Influence",
-    "max_reach_cm": "Max reach",
-    "influence_mode": "Influence mode",
+    "root_spread_cm": "Root spread",
+    "overlap_strength": "Strength",
+    "overlap_edge": "Edge",
+    "overlap_stack": "Stack",
 }
-# Settings that are a menu, not a slider (the user, 2026-12-06: Influence mode as Compete / Overlap): (stored
-# value, word) per item. A stored value between items reads as the nearest one, a tie as the later one: Influence
-# mode 0.5 and up is Overlap, as the split reads it (adapter: `influence_mode >= 0.5`), so scenes saved with the
-# 0-1 slider read the same.
-SETTING_CHOICES: dict[str, tuple[tuple[float, str], ...]] = {
-    "influence_mode": ((0.0, "Compete"), (1.0, "Overlap")),
+# Settings that are a menu, not a slider: (stored value, word) per item. A stored value between items reads as the
+# nearest one, a tie as the later one.
+SETTING_CHOICES: dict[str, tuple[tuple[float, str], ...]] = {}
+SETTING_CHOICES[MOTION_KEY] = MOTION_CHOICES   # v0.4 W6: the lock's Motion menu (not a setting: `motion.py`)
+SETTING_CHOICES[SIDE_KEY] = SIDE_CHOICES       # v0.4 P8: the lock's Side menu (not a setting: `side.py`)
+# The overlap sliders' presets (mockup B, the user's pick 2026-12-09): the row above Strength / Edge / Stack
+OVERLAP_KEYS = ("overlap_strength", "overlap_edge", "overlap_stack")
+OVERLAP_PRESET_LABELS: dict[str, str] = {"add": "Add", "blend": "Blend", "split": "Split", "win": "Win"}
+OVERLAP_PRESET_TIPS: dict[str, str] = {
+    "add": "Stack 1: where this lock overlaps another lock that adds too, both grow at full density",
+    "blend": "Stack 0, Edge 0, Strength 1: the overlap is shared, more of it to the lock whose root is nearer",
+    "split": "Stack 0, Edge 1, Strength 1: the overlap is cut by distance, each part to the nearer lock; the other "
+             "locks' roots stay out of this lock's root area",
+    "win": "Stack 0, Edge 0, Strength 4: this lock claims most of the overlap (about 80 / 20 next to a lock of "
+           "Strength 1; it is relative); the other locks' roots stay out of its root area",
 }
 
 
@@ -83,26 +99,37 @@ def setting_text(key: str, value: float) -> str:
     """A setting's stored value as the panel says it: a menu's word (Compete / Overlap), else the number."""
     if key in SETTING_CHOICES:
         return SETTING_CHOICES[key][choice_index(key, value)][1]
-    return _fmt(float(value) * SETTING_SCALE.get(key, 1.0)) + ("°" if key == "twist_add" else "")
+    if key == "strand_thickness" and value < 0:
+        return "the node's"
+    return numfield.text(float(value) * SETTING_SCALE.get(key, 1.0)) + ("°" if key == "twist_add" else "")
 
 
-# Settings only All locks shows, under Advanced (the user's pick, 2026-12-06: Max reach is a safety net for skin no
-# mesh covers, shrinking one lock is Influence's job). A value a lock or group saved before is still read by the
-# split, only no longer shown or edited on its row.
-ADVANCED_SETTINGS: tuple[str, ...] = ("max_reach_cm",)
-SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm", "max_reach_cm": "cm"}
+# v0.4 root areas (docs/plans/grooming_territory.md; the user, 2026-12-08): Exclusive is a setting like Density;
+# Root spread (`root_spread_cm`, default 0) sits under Advanced, folded
+ADVANCED_SETTINGS: tuple[str, ...] = ()     # v14 (2026-12-10): the Advanced tab is gone, Root spread is under More
+# v14 (the user's pick of v11 "A", drawn as v14, 2026-12-10): the Settings tab in sections, in this order. Shape rows
+# first, then More (folded: settings most grooms never change), then OVERLAP (Preset + Strength / Edge / Stack)
+SETTING_SECTIONS: dict[str, tuple[str, ...]] = {
+    "shape": ("density", "strand_thickness", "width_mult", "depth_mult", "twist_add"),
+    "more": ("root_skin", "join_limit", "depth_min", "root_spread_cm"),
+    "overlap": ("overlap_strength", "overlap_edge", "overlap_stack"),
+}
+SECTION_CAPTIONS: dict[str, str] = {"overlap": "where this lock meets its neighbours", "look": "the lock's own cross-section and tilt",
+                                     "shot": "how the lock moves with the animation"}
+OWN_ONLY_SETTINGS: tuple[str, ...] = ()
+SETTING_UNITS: dict[str, str] = {"density": "/cm²", "strand_thickness": "mm", "twist_add": "°", "root_skin": "cm", "root_spread_cm": "cm"}
 # Stored value x scale = the value the panel shows (twist is stored in radians, shown in degrees like the
 # measured twist)
 SETTING_SCALE: dict[str, float] = {"twist_add": 180.0 / math.pi}
 SETTING_TIPS: dict[str, str] = {
-    "density": "Strands per cm² of skin (Hair Generate › Density); stacked locks share it",
+    "density": "Strands per cm² of skin (Hair Generate › Density); where locks overlap, their densities add "
+               "unless the overlap row (Strength / Edge / Stack) shares it",
+    "strand_thickness": "How thick each strand is, in mm (Hair Generate › Thickness), times the Thickness ramp under it. "
+                        "Set nowhere: the node's Strand width. Drawn in the viewport, published and cached in shots",
     "width_mult": "Multiplies the lock's measured width (its hair mesh piece). Not the strand thickness",
     "depth_mult": "Multiplies the lock's measured depth (across the ribbon, square to its width). Not Hair Generate's strand "
                   "Thickness",
     "twist_add": "Degrees added to the lock's measured twist along its length",
-    "clump": "Hair Clump › Blend: 0 no clumping, 1 strands fully gathered into clumps",
-    "length_mult": "Multiplies the strands' length",
-    "frizz": "Frizz amount (as Guide Process › Frizz): random waves along each strand",
     "root_skin": "Where the lock's root floats off the skin (a mesh lying on another lock), this length of it is "
                  "bent down so its strands grow from the skin, as guides do. Locks whose root touches the skin "
                  "are never changed. 0: off",
@@ -111,34 +138,42 @@ SETTING_TIPS: dict[str, str] = {
                   "gets no short strands joining it halfway. 1: off (strands join where their root is)",
     "depth_min": "The lock is at least this share of its width deep, after Lock depth ×: a flat ribbon gets "
                  "depth, an oval across (full in the middle, none at the edges). 0: off",
-    "influence": "How far the lock's skin reaches past where the plain split puts its edge (skin goes to the lock "
-                 "it is nearest to in sizes of its root area: Width × Depth at the root, turned by the tilt). 1: "
-                 "the plain split. Below 1 the lock gives up skin from its edge inwards to its neighbours: the "
-                 "outer (1 - Influence) of its depth (0.5: the outer half, 0: all but its own root area). Up to 1 the lock takes only "
-                 "skin its own hair lies over; above 1 also skin under a neighbour's hair, within (Influence - 1) x "
-                 "10 cm of its own (1.5: 5 cm, 2: 10 cm). Max reach still applies. Update regions to apply",
-    "max_reach_cm": "The farthest skin any lock can grow from, in cm in a straight line from its root, whatever "
-                    "Influence says: skin farther than every lock's reach grows no hair. A safety net for skin no hair "
-                    "mesh lies over; to shrink one lock, lower its Influence. It never cuts a lock's own root area. "
-                    "Update regions to apply",
-    "influence_mode": "Compete: the lock takes its skin from its neighbours. Overlap: it also grows on skin "
-                      "other locks own, wherever its mesh lies over the skin (within Max reach), and shares the "
-                      "density there by Influence (1 and 1: half each; 1 and 0.5: 2/3 and 1/3), for a layer lying "
-                      "over another (a fringe over the base). Update regions to apply",
+    "root_spread_cm": "How far past its root area (Width x Depth at the root) the lock may grow, in cm along the "
+                      "skin, to fill bald gaps between locks. 0: the root area only",
+    "overlap_strength": "How strongly this lock claims skin it overlaps with others (0-4): the share goes by Strength "
+                        "/ distance from each root",
+    "overlap_edge": "0: the overlap blends from one lock to the other; 1: it is cut by distance, each part to the "
+                    "stronger claim",
+    "overlap_stack": "1: on another lock that stacks too, both grow at full density (they add); 0: the overlap is "
+                     "shared. Between a 1 and a 0 the overlap is shared",
 }
 
 DISPLAY_LABELS: dict[str, str] = {
     "mesh": "Mesh", "guide": "Guides", "hair_preview": "Hair preview", "hair": "Hair",
 }
-COLOR_BY_LABELS: dict[str, str] = {"lock": "Lock", "group": "Group"}
+# "root_area" is Color by Root area (the user's name, 2026-12-08); the key stays for saved scenes
+COLOR_BY_LABELS: dict[str, str] = {"lock": "Lock", "root_area": "Root area", "group": "Group",   # mockup D's order
+                                    "whorl": "Whorl"}
+
+
+def root_area_view() -> bool:
+    """Can the node draw Color by Root area (`config.COLOR_BY` "root_area", index 2, the HDA's menu item)? Until it
+    can, the panel says "update the suite"."""
+    return bool(getattr(config, "ROOT_AREA_VIEW", False)) and "root_area" in config.COLOR_BY
 # Match states as the panel words them ("unsure" is the data's word)
 MATCH_LABELS: dict[str, str] = {"unsure": "check match", "new": "new", "ok": "ok"}
 
 # Every undo step of the tool says whose it is, the same as the HDA's buttons (adapter.UNDO_PREFIX)
 UNDO_PREFIX = f"{config.HDA_LABEL}: "
+# t160 (077's speed round): settings a drag shows light (carried strands, no cook) and settings only the split reads
+# (a tick shows nothing; the release writes and splits once)
+CARRY_KEYS = ("width_mult", "depth_mult")
+SPLIT_ONLY_KEYS = ("root_spread_cm", "overlap_strength", "overlap_edge", "overlap_stack")
 
 # The defaults level is the tree's root group: every group sits inside it
 ALL_LOCKS = "All locks"
+NODE_STRAND_NAME = "the node's Strand width"      # where a Thickness no level sets comes from
+STRAND_MM_DEFAULT = 0.1                           # that parm's default, for an adapter that cannot read it
 SOURCE_NAMES: dict[str, str] = {"defaults": ALL_LOCKS, "builtin": "tool default", "mixed": "mixed"}
 
 # Keys of the panel, listed while nothing is selected
@@ -146,10 +181,12 @@ SHORTCUTS: tuple[tuple[str, str], ...] = (
     ("Click a lock", "Edit it: it shows its real strands, the others x-ray"),
     ("F", "Frame the locks being edited in the viewport (nothing selected: the whole groom)"),
     ("X", "X-ray off / on: see the selection inside the real groom"),
-    ("I", "In the panel only: isolate the selection (again: show all); over the viewport I is Houdini's"),
+    ("I", "Isolate the selection (again: show all), in the panel and over the viewport while Edit points is on"),
     ("Esc", "Leave isolate, else deselect: the whole groom as strands"),
     ("Alt+click an eye", "Show only that lock or group (again: the eyes as they were)"),
-    ("Right-click a row", "Display, Flip root, Exclude from hair, Rename bones, Confirm match, group color"),
+    ("Double-click a lock's name", "Rename it: Enter or a click elsewhere keeps the name, Esc leaves the old one"),
+    ("F2", "Rename the current lock, group or layer"),
+    ("Right-click a row", "Rename, Display, Flip root, Exclude from hair, Rename bones, Confirm match, group color"),
     ("Drag rows", "Reorder, or move locks into another group"),
     ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"),
     ("Shift / Ctrl click", "Select several locks"),
@@ -189,12 +226,22 @@ def _fmt(value: float) -> str:
     return f"{value:.3g}" if abs(value) < 1000 else f"{value:,.0f}"
 
 
-def _floating_row(cm2: float) -> list[tuple[str, str]]:
+def _floating_row(cm2: float, pending: bool = False) -> list[tuple[str, str]]:
     """The skin left thin on purpose under floating mesh: its roots start the lock, as a hand groom's do
-    (no hair crossing the gap). Said in the panel so the artist does not read it as a fault."""
+    (no hair crossing the gap). Said in the panel so the artist does not read it as a fault. `pending`: the
+    regions are catching up with the last edit, so the number is the one from before it (t169f)."""
     if cm2 < 0.05:
         return []
+    if pending:
+        return [("Thin under floating mesh", f"{_fmt(cm2)} cm² {PENDING_WORD}")]
     return [("Thin under floating mesh", f"{_fmt(cm2)} cm² (roots start the lock instead)")]
+
+
+# t169f: a Mesh display edit leaves the Root area split to catch up (a second or so, or as soon as something reads
+# it); meanwhile the numbers the split gives (strands, Thin under floating mesh) are the ones from before the edit
+PENDING_WORD = "(updating)"
+PENDING_HELP = "Regions are catching up with the last edit: this count is from before it and updates in a moment"
+SPLIT_FAILED_TEXT = "Regions could not catch up with the last edit ({err}); edit again or Update regions"
 
 
 def _cm(value: float) -> str:
@@ -208,7 +255,8 @@ def _names(names: list[str], most: int = 3) -> str:
     return shown + (f" +{len(names) - most}" if len(names) > most else "")
 
 
-class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMixin):
+class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMixin,
+                      MotionMixin, SideMixin, StrandMixin, NodePickMixin, ShotPageMixin):
     """The panel's actions on one node. *view* gets what to show (see the module docstring)."""
 
     def __init__(self, adapter: Any, view: Any, node: Any = None) -> None:
@@ -227,13 +275,15 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         self.xray = True        # selected: the others see-through bands (False: every lock as strands)
         self._solo_before: dict | None = None   # eyes before an Alt+click, put back by the next one
         self._publish_armed: tuple | None = None      # what the publish warning named; a 2nd click goes on
+        self._measure_armed: tuple | None = None      # the locks Measure again warned about; a 2nd click goes on
         self.unit_cm = DEFAULT_UNIT_CM
         self._drag_origin: str | None = None   # groom_data before a slider drag (preview_value)
         self._infos_for: str | None = None    # _infos_key of the data lock_infos was read for
         self._drag_preview = True             # dragged locks grow light (adapter.set_drag_preview)
         self._drag_origin_new = False
         self._drag_warned = False
-        self._drag_factor: float | None = None   # the strand fraction a drag shows (logic.drag_factor)
+        self._drag_factor: float | None = None
+        self._carrying = False                  # t160: a Width / Depth drag is drawn light (adapter.drag_carry)   # the strand fraction a drag shows (logic.drag_factor)
         self._radial_said = False   # the panel asked once to pick the radial menu by hand
         if node is not None:
             self.set_node(node)
@@ -245,6 +295,8 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         self.paint_off()
         self.tool_reset()   # Edit points / Draw lock belonged to the old node
         self.focus_off()
+        if self.node is not None:
+            self.tool_scalp_drop()
         o = getattr(self, "overlays", None)
         if self.node is not None and o and (o["scalp"] or o["source"] != "off") and not self._siblings():
             self.overlays = {"scalp": False, "source": "off"}   # the old node's overlays go with it (unless shown elsewhere)
@@ -280,9 +332,9 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             self.view.set_overlays(dict(self.overlays))
         if node is not None and (self.overlays["scalp"] or self.overlays["source"] != "off"):
             self._draw_overlays()
-        if hasattr(self.view, "set_deform_state"):
-            self.view.set_deform_state(*self.deform_state())
+        self.show_deform()
         self.refresh_publish_version()
+        self.show_primary()
         self.bones_reset()   # v0.4 W3: the Bones toggle says what is drawn for this node
         self.load_notes()
         self.spine_notes()
@@ -290,6 +342,14 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         level = getattr(self.view, "xray_level", None)
         if level is not None:
             self.set_xray(level())
+        others = getattr(self.view, "others_mode", None)
+        if others is not None:
+            self.set_others_mode(others())
+        exr = getattr(self.view, "edit_xray_on", None)
+        if exr is not None:
+            self.set_edit_xray(exr())
+        self.attach_shade()   # t166 Quick shade
+        self.remember_selection()   # Follows selection: what is selected now does not take the panel back
 
     def set_xray(self, level: str) -> bool:
         """X-ray strength of the locks out of focus (the artist's own choice, kept by the panel)."""
@@ -300,6 +360,21 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         if self.state_owns_view():   # one writer while Edit points is on: the level is set again when it ends
             return False
         return self._run("X-ray", lambda: call(self.node, alpha) or True) is not None
+
+    def set_others_mode(self, mode: str) -> bool:
+        """How the locks out of focus are drawn (config.OTHERS_MODES; the artist's choice, kept by the panel). A view
+        setting: no undo step, and Edit points does not write it, so it applies while the tool runs too."""
+        call = getattr(self.adapter, "set_others_mode", None)
+        if call is None or self.node is None or mode not in config.OTHERS_MODES:
+            return False
+        return self._run("Other locks", lambda: call(self.node, mode) or True) is not None
+
+    def set_edit_xray(self, on: bool) -> bool:
+        """The edited locks in X-ray while Edit points runs (the points state draws them)."""
+        call = getattr(self.adapter, "set_edit_xray", None)
+        if call is None or self.node is None:
+            return False
+        return self._run("X-ray", lambda: call(self.node, bool(on)) or True) is not None
 
     def data(self) -> model.GroomData:
         return self.adapter.read_data(self.node)
@@ -387,8 +462,8 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
                                    "overview": [], "attribs": "", "shortcuts": SHORTCUTS})
         if hasattr(self.view, "set_paint_state"):
             self.view.set_paint_state(False, self.brush_state())
-        self.view.set_message(f"{path} no longer exists (deleted, or a new scene): run the Grooming shelf tool"
-                              " to open the panel on a MONO Grooming node", error=True)
+        self.view.set_message(f"{path} no longer exists (deleted, or a new scene): pick a MONO Grooming node from the"
+                              " node menu, or select one with Follow selection on", error=True)
 
     def refresh(self, data: model.GroomData | None = None) -> None:
         """Show the node again: tree, properties, warnings. Measured values are read from the cook."""
@@ -396,10 +471,12 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             return
         data = data or self.data()
         self._last_json = data.to_json()
+        self._strand_mm_shown = self.node_strand_mm()
         self._data = data
         self.isolated = self._prune_isolate(data)
         self.effects_view_state()   # v0.3: solo, Color by influence (view state on the node)
-        key = self._infos_key(data)
+        self.split_pending = self._split_behind()
+        key = self._infos_key(data) + ("|pending" if self.split_pending else "")
         if key != self._infos_for:      # an eye, a display or the order measures nothing new
             try:
                 self._infos = {info.id: info for info in self.adapter.lock_infos(self.node)}
@@ -414,6 +491,7 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         self.show_tools(data)
         self.spine_after_refresh(data)
         self.show_effects(data)   # v0.3: the Effects tab
+        self.show_shells(data)    # D2: hair shells
         if getattr(self, "overlays", {}).get("source") == "carried":
             self._draw_overlays()     # the carried mesh follows each edit
         self.bones_redraw()           # v0.4 W3: the drawn chains follow the guides
@@ -424,6 +502,8 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         if hasattr(self.view, "set_review"):
             self.view.set_review(*self.review_counts(data))
         self.view.set_isolate(self.isolate_text(data))
+        if hasattr(self.view, "set_hair_mesh"):     # t151: no hair mesh wired, Detect off and one line why
+            self.view.set_hair_mesh(self.hair_wired(), config.NO_HAIR_MESH_TEXT)
         if hasattr(self.adapter, "set_focus"):
             # an eye or a group's eye may have hidden or shown the selection: focus and strands only on
             # drawn locks (the adapter writes only when they change)
@@ -431,6 +511,25 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         if self._publish_armed is not None and self._publish_armed != self._publish_risks(data):
             self._publish_armed = None  # what was hidden changed: the warning no longer says what is true
             self.view.set_publish_warning("")
+
+    def _say_split_error(self) -> None:
+        """t169f: a catch-up of the split that failed goes on the result line once (the adapter's `split_error`)."""
+        fn = getattr(self.adapter, "split_error", None)
+        try:
+            err = fn(self.node) if fn is not None and self.node is not None else ""
+        except Exception:
+            err = ""
+        if err and err != getattr(self, "_split_error_said", ""):
+            self.view.set_message(SPLIT_FAILED_TEXT.format(err=err), error=True)
+        self._split_error_said = err
+
+    def _split_behind(self) -> bool:
+        """t169f: the regions are catching up with a Mesh display edit (the adapter's `split_behind`)."""
+        fn = getattr(self.adapter, "split_behind", None)
+        try:
+            return bool(fn(self.node)) if fn is not None and self.node is not None else False
+        except Exception:
+            return False
 
     @staticmethod
     def _infos_key(data: model.GroomData) -> str:
@@ -443,11 +542,19 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         d.groups.sort(key=lambda g: g.id)
         return d.to_json()
 
-    def _drop_gone_selection(self, data: model.GroomData) -> None:
+    def _drop_gone_locks(self, data: model.GroomData) -> None:
+        """Lock ids that no longer exist leave the selection; none left = SEL_NONE. An undo can remove a lock
+        between two refreshes, and the poll's other readers (`poll_spine`) run before the refresh."""
         kind, ids = self.selection
         if kind == SEL_LOCKS:
             kept = tuple(i for i in ids if data.lock(i) is not None)
-            self.selection = (SEL_LOCKS, kept) if kept else (SEL_NONE, ())
+            if kept != tuple(ids):
+                self.selection = (SEL_LOCKS, kept) if kept else (SEL_NONE, ())
+
+    def _drop_gone_selection(self, data: model.GroomData) -> None:
+        kind, ids = self.selection
+        if kind == SEL_LOCKS:
+            self._drop_gone_locks(data)
         elif kind == SEL_GROUP and not any(lk.group == ids[0] for lk in data.locks) and data.group(ids[0]) is None:
             self.selection = (SEL_NONE, ())
         elif kind == SEL_ORPHAN:
@@ -466,7 +573,15 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         if self.color_by == "group":
             g = data.group(lock.group)
             return tuple(g.color) if g else (0.6, 0.6, 0.6)  # type: ignore[return-value]
+        if self.color_by == "whorl":
+            w = data.whorl_of(lock.id)
+            return logic.whorl_color(w.id if w is not None else None)
         return lock_color(lock.id)
+
+    def _strands_of(self, lock_id: int) -> int | None:
+        """The strands a lock grows as last measured (`lock_infos`), None before a measure."""
+        info = self._infos.get(lock_id)
+        return int(info.strands) if info is not None else None
 
     def tree_rows(self, data: model.GroomData) -> list[dict]:
         """All locks (the defaults: the view shows the groups inside it), then group › lock rows, then
@@ -474,9 +589,11 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         so no lock is out of sight."""
         rows: list[dict] = [{"kind": SEL_DEFAULTS, "id": "", "name": ALL_LOCKS, "badges":
                              ["edited"] if data.defaults else [],
-                             "count": len(data.locks),   # the lock count on the row (the user's ask, 2026-12-07)
+                             # the lock count on the row (the user's ask, 2026-12-07); Deleted locks not in it
+                             "count": sum(lk.group != config.DELETED_GROUP for lk in data.locks),
                              "meta": "Settings every lock takes, unless its group or the lock sets its own"}]
         isolated = set(self.isolated) if self.isolated else None
+        deleted_row = None
         for gid in self._group_order(data):
             g = data.group(gid)
             group_visible = g.visible if g else True
@@ -489,11 +606,19 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
                 "isolated_out": isolated is not None and lk.id not in isolated,
                 "isolated_in": isolated is not None and lk.id in isolated,
                 "root_flip": lk.root_flip, "excluded": lk.excluded,
+                # whorls tagged by hand (2026-12-10): the row names its whorl, the menu adds / removes
+                "whorl": (lambda w: {"id": w.id, "name": w.name} if w is not None else None)(data.whorl_of(lk.id)),
+                # A5 look B: the strands it grows (lock_infos, the last cook), None before the first measure
+                "strands": self._strands_of(lk.id),
                 # "new" only while a missing lock's settings could go to it; "unsure" always asks
                 "badges": (["edited"] if lk.overrides else []) + ([lk.match] if lk.match == "unsure" or
                                                                    (lk.match == "new" and data.orphans) else []),
             } for lk in locks]
             badges = ["edited"] if g and g.overrides else []
+            if any(c["strands"] is not None for c in children):
+                group_strands = sum(c["strands"] or 0 for c in children if not c["excluded"])
+            else:
+                group_strands = None
             if any("unsure" in c["badges"] for c in children):
                 badges.append("unsure")
             if any("new" in c["badges"] for c in children):
@@ -505,9 +630,13 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
                 "isolated_out": isolated is not None and not any(lk.id in isolated for lk in locks),
                 "isolated_in": isolated is not None and any(lk.id in isolated for lk in locks),
                 "badges": badges, "meta": f"{len(locks)} lock{'s' if len(locks) != 1 else ''}",
-                "count": len(locks),
+                "count": len(locks), "strands": group_strands,
                 "children": children,
             })
+            if gid == config.DELETED_GROUP:   # t147: after Missing locks, at the tree's top level, as Missing locks
+                deleted_row = rows.pop()
+                deleted_row.update(deleted=True, badges=[], display=None, strands=None,
+                                   meta=f"{len(locks)} of deleted groups, no hair; Move to group brings one back")
         if data.orphans:
             rows.append({
                 "kind": ORPHANS_ROW, "id": ORPHANS_ROW, "name": "Missing locks", "badges": [],
@@ -516,14 +645,26 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
                               "badges": ["edited"] if o.overrides else [], "meta": o.group}
                              for o in data.orphans],
             })
+        if deleted_row is not None and deleted_row["children"]:
+            rows.append(deleted_row)
+        counted = [r["strands"] for r in rows if r.get("kind") == SEL_GROUP and not r.get("deleted")
+                   and r.get("strands") is not None]
+        rows[0]["strands"] = sum(counted) if counted else None
+        if getattr(self, "split_pending", False):     # t169f: the counts are from before the last edit
+            for r in rows:
+                if r.get("strands") is not None:
+                    r["pending"] = True
         rows = self.attach_cells(data, self.attach_spine(data, self.attach_layers(data, rows)))   # A5: Skin / Guide
         return self.attach_bones(data, rows)   # v0.4 W3: Show of the review strip
 
     @staticmethod
     def _group_order(data: model.GroomData) -> list[str]:
         """Groups as the tree shows them: the data's order, then groups only the locks name."""
-        group_ids = [g.id for g in data.groups]
-        return group_ids + sorted({lk.group for lk in data.locks} - set(group_ids))
+        group_ids = [g.id for g in data.groups if g.id != config.DELETED_GROUP]
+        order = group_ids + sorted({lk.group for lk in data.locks} - set(group_ids) - {config.DELETED_GROUP})
+        has_deleted = data.group(config.DELETED_GROUP) is not None or \
+            any(lk.group == config.DELETED_GROUP for lk in data.locks)
+        return order + [config.DELETED_GROUP] if has_deleted else order   # t147: Deleted locks always last
 
     def _own_level(self, data: model.GroomData) -> tuple[str, list[dict[str, float]]]:
         """(source name of the selection's own level, the override dicts an edit writes into)."""
@@ -536,7 +677,22 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             return "lock", [lk.overrides for lk in (data.lock(i) for i in ids) if lk is not None]
         return "", []
 
+    def node_strand_mm(self) -> float:
+        """The node's Strand width in mm: what Thickness shows while no level sets it."""
+        read = getattr(self.adapter, "strand_width_mm", None)
+        try:
+            return float(read(self.node)) if read is not None and self.node is not None else STRAND_MM_DEFAULT
+        except Exception:
+            return STRAND_MM_DEFAULT
+
     def _value_and_source(self, data: model.GroomData, key: str) -> tuple[float, str, bool]:
+        """`_stored_value`, with the node's Strand width in the place of a Thickness no level sets."""
+        value, source, mixed = self._stored_value(data, key)
+        if key == "strand_thickness" and value < 0:
+            value = self.node_strand_mm()
+        return value, source, mixed
+
+    def _stored_value(self, data: model.GroomData, key: str) -> tuple[float, str, bool]:
         """(value, where it comes from, whether the selected locks differ). Several locks whose values
         differ show "mixed" (the value given is the first lock's, for the slider); sources that differ
         give the source "mixed"."""
@@ -553,6 +709,8 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
                 return data.defaults[key], "defaults", False
             return model.BUILTIN_DEFAULTS[key], "builtin", False
         values = [(data.resolve(i)[key], data.source_of(i, key)) for i in ids if data.lock(i) is not None]
+        if not values:       # no lock of the selection exists (callers drop them first; never raise in a poll)
+            return model.BUILTIN_DEFAULTS[key], "builtin", False
         value, source = values[0]
         same = (lambda a, b: choice_index(key, a) == choice_index(key, b)) if key in SETTING_CHOICES             else (lambda a, b: a == b)      # a menu: 0.7 and 1 are both Overlap, not "mixed"
         mixed = any(not same(v, value) for v, _s in values[1:])
@@ -564,6 +722,7 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         """What the properties column shows for the selection: a title, a slider per setting (value,
         where it comes from, whether Reset applies) and the measured values."""
         data = data or self.data()
+        self._drop_gone_locks(data)   # a poll must never raise on ids an undo removed
         kind, ids = self.selection
         if kind == SEL_LAYER:
             return self.layer_properties(data)
@@ -582,7 +741,8 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
                         "targets": [], "orphan_ids": [o.id for o in picked]}
             o = picked[0]
             kept = ", ".join(f"{SETTING_LABELS[k]} {setting_text(k, v)}" for k, v in model.numeric(o.overrides).items()
-                             if k in SETTING_LABELS) + (", Section" if model.SECTION_SETTING in o.overrides else "")
+                             if k in SETTING_LABELS) + (", Section" if model.SECTION_SETTING in o.overrides else "") + (
+                                 f", {strand_width.RAMP_LABEL}" if model.STRAND_RAMP_SETTING in o.overrides else "")
             kept = kept.lstrip(", ") or "none"
             return {"kind": kind, "title": o.name or f"lock {o.id}",
                     "subtitle": f"Missing lock from {o.group or 'no group'}: no longer in the hair mesh",
@@ -591,16 +751,30 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         own, levels = self._own_level(data)
         settings, advanced = [], []
         for key in model.SETTING_KEYS:
-            if key in ADVANCED_SETTINGS and kind != SEL_DEFAULTS:
-                continue
             value, source, mixed = self._value_and_source(data, key)
+            if key in OWN_ONLY_SETTINGS and not any(key in lv for lv in levels) and source != "mixed":
+                continue        # t152: shown only where this level sets its own (a drawn lock does)
+            section = next((n for n, ks in SETTING_SECTIONS.items() if key in ks), "more")
+            n_set = sum(key in lv for lv in levels)
+            # states v02 (4): set on every picked lock = "own"; on some of them = "some" (a dashed bar, "set on 1 of 3")
+            mark = ("own" if levels and n_set == len(levels) else "some" if n_set else
+                    "group" if kind == SEL_LOCKS and source == "group" else "")
             (advanced if key in ADVANCED_SETTINGS else settings).append({
+                "section": section, "mark": mark, "set_on": (n_set, len(levels)) if mark == "some" else None,
                 "key": key, "label": SETTING_LABELS[key], "unit": SETTING_UNITS.get(key, ""),
-                "value": value, "source": source, "source_name": self._source_name(data, source),
+                "value": value, "source": source, "source_name": (
+                    NODE_STRAND_NAME if key == "strand_thickness" and source == "builtin" else self._source_name(data, source)),
                 "below": self._below(data, key), "mixed": mixed, "range": SETTING_RANGES[key],
                 "resettable": any(key in lv for lv in levels), "scale": SETTING_SCALE.get(key, 1.0),
-                "tip": SETTING_TIPS.get(key, ""), "choices": SETTING_CHOICES.get(key),
+                "tip": SETTING_TIPS.get(key, ""), "choices": SETTING_CHOICES.get(key), "limit": limits.setting_limit(key),
             })
+        order = [k for ks in SETTING_SECTIONS.values() for k in ks]
+        settings.sort(key=lambda x: order.index(x["key"]) if x["key"] in order else len(order))
+        by_key = {x["key"]: x for x in settings}
+        if all(k in by_key for k in OVERLAP_KEYS):
+            by_key["overlap_strength"]["preset"] = (
+                "mixed" if any(by_key[k]["mixed"] for k in OVERLAP_KEYS)
+                else logic.overlap_preset(*(float(by_key[k]["value"]) for k in OVERLAP_KEYS)))
         if kind == SEL_DEFAULTS:
             title, subtitle = ALL_LOCKS, f"{len(data.locks)} locks, a group or a lock can set its own value"
             details = [("Locks", f"{len(data.locks)}"), ("Below", "a group or a lock can set its own value")]
@@ -621,6 +795,8 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             subtitle = ("Lock, " if len(locks) == 1 else "Locks, ") + in_group
             details = [("Kind", "Lock" if len(locks) == 1 else f"{len(locks)} locks"),
                        ("Group" if len(groups) == 1 else "Groups", in_group)]
+            if len(locks) == 1 and locks[0].is_measured:      # t165: how its card was read
+                details.append(("Measured by", model.measured_by(locks[0].measured)))
             if len(locks) == 1 and (locks[0].match == "unsure" or (locks[0].match == "new" and data.orphans)):
                 subtitle += f", {MATCH_LABELS.get(locks[0].match, locks[0].match)}"
                 details.append(("Match", MATCH_LABELS.get(locks[0].match, locks[0].match)))
@@ -631,11 +807,41 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             details.append(("Viewport", state["note"]))
         measured, attribs = self._with_geometry(self._measured(kind, infos),
                                                 None if kind == SEL_DEFAULTS else self.lock_ids_of(data, self.selection))
+        outside = self._outside_oval_row(data, ids[0]) if kind == SEL_LOCKS and len(ids) == 1 else []
+        ramp = self.strand_ramp_spec(data)
         props = self.spine_props(data, {"kind": kind, "title": title, "subtitle": subtitle, "details": details,
                                         "own": own, "state": state, "settings": settings, "advanced": advanced,
-                                        "measured": measured, "attribs": attribs})
-        props = self.effects_lock_props(data, props)   # v0.3: the Section row, Effects on this lock
-        return self.bones_props(data, props)            # v0.4 W3: Bones 6, frozen at v003
+                                        "strand_ramp": ramp, "legend": self._legend(kind, [*settings, ramp]),
+                                        "measured": measured + outside, "attribs": attribs})
+        # v0.3: the Section row, Effects on this lock; t166 (schema 13): the Viewport color row
+        props = self.shade_props(data, self.effects_lock_props(data, props))
+        props = self.bones_props(data, props)           # v0.4 W3: Bones 6, frozen at v003
+        props = self.motion_props(data, props)          # v0.4 W6: the lock's Motion (Rig mesh / Houdini sim)
+        return self.side_props(data, props)             # v0.4 P8: the lock's Side (Auto / Left / Right / Centre)
+
+    def _outside_oval_row(self, data: model.GroomData, lock_id: int) -> list[tuple[str, str]]:
+        """t152 (the user's pick C): the share of the lock's skin outside its root oval, about its roots outside it
+        (`adapter.outside_oval`), kept per lock while the groom and its split stay as read (t157: `adapter.outside_stamp`, the
+        data text without it): it reads the frozen split, which only a write moves."""
+        read = getattr(self.adapter, "outside_oval", None)
+        if read is None or self.node is None:
+            return []
+        stamp = getattr(self.adapter, "outside_stamp", None)
+        try:
+            key = stamp(self.node) if stamp is not None else data.to_json()
+        except Exception:
+            return []
+        kept, memo = self.__dict__.get("_outside_memo", (None, {}))
+        if kept != key:
+            memo = {}
+            self._outside_memo = (key, memo)
+        if lock_id not in memo:
+            try:
+                memo[lock_id] = read(self.node, [lock_id], data).get(lock_id)
+            except Exception:
+                memo[lock_id] = None
+        share = memo[lock_id]
+        return [] if share is None else [("Outside root area", f"{share * 100:.0f} % of its skin")]
 
     def _with_geometry(self, measured: list[tuple[str, str]], lock_ids) -> tuple[list[tuple[str, str]], str]:
         """The measured cells plus what the hair geometry holds (adapter.geo_stats): the real strand
@@ -676,6 +882,26 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         else:
             return None
         return {"groups": groups, "locks": locks, "total": total}
+
+    @staticmethod
+    def _legend(kind: str, settings: list[dict]) -> list[tuple[str, str]]:
+        """v13 / v14: the marks above the Settings rows, as (mark, words): a solid bar set on this level, a hollow bar
+        set on its group (a lock only), then where the rest come from."""
+        here = {SEL_LOCKS: "this lock", SEL_GROUP: "this group", SEL_DEFAULTS: "All locks"}.get(kind)
+        if here is None:
+            return []
+        out = [("own", f"set on {here}")]
+        if any(s["mark"] == "some" for s in settings):   # several locks: set on some of them
+            out = [("own", "set on all of them"), ("some", "on some of them")]
+        if kind == SEL_LOCKS:
+            out.append(("group", "set on its group"))
+        rest = {s["source"] for s in settings if not s["mark"]}
+        if kind == SEL_DEFAULTS:
+            return out + [("", "the rest come from the tool default")]
+        names = [n for k, n in (("defaults", ALL_LOCKS), ("builtin", "the tool default")) if k in rest]
+        if names:
+            out[-1] = (out[-1][0], out[-1][1] + "; the rest come from " + " or ".join(names))
+        return out
 
     def _source_name(self, data: model.GroomData, source: str) -> str:
         """Where an inherited value comes from, as the tree names it: the group's name, All locks, or
@@ -744,20 +970,21 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         if not infos:
             return [("Measured", "not cooked yet")]
         u = self.unit_cm
+        pend = bool(getattr(self, "split_pending", False))
         if len(infos) == 1 and kind == SEL_LOCKS:
             i = infos[0]
             return [("Lock width", _cm(i.width * u)), ("Lock depth", _cm(i.thick * u)),
                     ("Length", _cm(i.length * u)), ("Twist", f"{math.degrees(i.twist):.0f}°"),
-                    ("Strands", f"{i.strands:,}"), ("Skin area", f"{_fmt(i.region_area_cm2)} cm²")] + _floating_row(
-                        i.floating_cm2)
+                    ("Strands", f"{i.strands:,}" + (f" {PENDING_WORD}" if pend else "")),
+                    ("Skin area", f"{_fmt(i.region_area_cm2)} cm²")] + _floating_row(i.floating_cm2, pend)
         n = len(infos)
         return [("Lock width, mean", _cm(sum(i.width for i in infos) / n * u)),
                 ("Lock depth, mean", _cm(sum(i.thick for i in infos) / n * u)),
                 ("Length, mean", _cm(sum(i.length for i in infos) / n * u)),
                 ("Locks", f"{n}"),
-                ("Strands", f"{sum(i.strands for i in infos):,}"),
+                ("Strands", f"{sum(i.strands for i in infos):,}" + (f" {PENDING_WORD}" if pend else "")),
                 ("Skin area", f"{_fmt(sum(i.region_area_cm2 for i in infos))} cm²")] + _floating_row(
-                    sum(i.floating_cm2 for i in infos))
+                    sum(i.floating_cm2 for i in infos), pend)
 
     # ------------------------------------------------------------------
     # Writing: one read, one change, one write (one undo step)
@@ -811,6 +1038,8 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
                 self._drag_warned = True
                 self.view.set_message("Deform is on: the value applies when you let go. Turn Deform off to see it live")
             return False
+        if key in SPLIT_ONLY_KEYS:
+            return True                         # t160: nothing shows until the split, which the release makes once
         try:
             data = self.data()
             if self._drag_origin is None:
@@ -821,6 +1050,8 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
                 return False
             for lv in levels:
                 lv[key] = float(value)
+            if key in CARRY_KEYS and self._carry_tick(data, key):
+                return True
             # While dragging, the locks being changed regrow at their real strand count with fewer points a
             # strand (a tick on one Helen lock ~0.14 s); a selection of more than DRAG_STRAND_BUDGET strands
             # (a group) at a fraction of them, which the panel says. The release restores the data from
@@ -846,26 +1077,66 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             return False
         return True
 
+    def _carry_tick(self, data: model.GroomData, key: str) -> bool:
+        """t160 (077's speed round item 1): a Width / Depth drag draws the selected locks light (a few dozen strands
+        and the outline scaled across, `adapter.drag_carry`): nothing written, nothing cooked until the release.
+        False when the adapter cannot (no viewer): the live write runs as before."""
+        carry = getattr(self.adapter, "drag_carry", None)
+        if carry is None or self._drag_origin is None:
+            return False
+        origin = model.GroomData.from_json(self._drag_origin)
+        scale = {}
+        for i in self.lock_ids_of(data, self.selection):
+            a, b = origin.resolve(i), data.resolve(i)
+            w0, d0 = float(a.get("width_mult", 1.0)), float(a.get("depth_mult", 1.0))
+            scale[i] = (float(b.get("width_mult", 1.0)) / w0 if w0 > 0 else 1.0,
+                        float(b.get("depth_mult", 1.0)) / d0 if d0 > 0 else 1.0)
+        if not scale:
+            return False
+        try:
+            ok = bool(carry(self.node, scale))
+        except Exception:
+            ok = False
+        self._carrying = self._carrying or ok
+        return ok
+
     def _drag_strands(self, data: model.GroomData, ids: list[int], key: str, value: float) -> float:
         """Strands the dragged locks have at this tick's value (a density drag changes their count)."""
         total = 0.0
+        origin = None       # t199 OL13: the drag's origin parsed once a tick, not once a lock (20 locks 19.6 -> 1.4 ms)
         for i in ids:
             info = self._infos.get(i)
             if info is None:
                 continue
             n = float(info.strands)
             if key == "density":
-                base = (model.GroomData.from_json(self._drag_origin).resolve(i) if self._drag_origin
-                        else data.resolve(i)).get("density", 0.0)
+                if origin is None:
+                    origin = model.GroomData.from_json(self._drag_origin) if self._drag_origin else data
+                base = origin.resolve(i).get("density", 0.0)
                 n = n * value / base if base > 0 else n
             total += n
         return total
 
-    def _end_drag(self) -> None:
-        """Put back the data from before a drag (no undo step), so the release's write is the only step."""
+    def _end_carry(self) -> None:
+        """The Width / Depth drag's own drawing goes (`adapter.drag_carry`)."""
+        if not self._carrying:
+            return
+        self._carrying = False
+        carry = getattr(self.adapter, "drag_carry", None)
+        if carry is not None and self.node is not None:
+            try:
+                carry(self.node, None)
+            except Exception:
+                pass
+
+    def _end_drag(self, carry: bool = True) -> None:
+        """Put back the data from before a drag (no undo step), so the release's write is the only step. `carry` False:
+        the drag's drawing stays until the caller ends it after its write (the old hair showed in between)."""
         origin, self._drag_origin = self._drag_origin, None
         self._drag_warned = False
         self._drag_factor = None
+        if carry:
+            self._end_carry()
         light = getattr(self.adapter, "set_drag_preview", None)
         if origin is not None and light is not None and self.node is not None:
             light(self.node, None)          # the release grows them in full
@@ -877,8 +1148,19 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         """Write *value* for *key* at the selection's own level (defaults, the group or every selected lock)."""
         if key not in model.BUILTIN_DEFAULTS:
             raise KeyError(key)
-        self._end_drag()
+        self._end_drag(carry=False)
+        try:
+            return self._set_value(key, value)
+        finally:
+            self._end_carry()
+
+    def _set_value(self, key: str, value: float) -> bool:
         holder: dict = {}
+        asked, value = float(value), limits.clamp_setting(key, float(value))
+        clamp_note = ""
+        if value != asked:
+            s = limits.setting_scale(key)
+            clamp_note = limits.said(limits.setting_limit(key), SETTING_LABELS[key], asked * s, value * s)
 
         def change(data: model.GroomData):
             _own, levels = self._own_level(data)
@@ -891,10 +1173,42 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         data_name = self._label_target()
         ok = self._edit(f"{UNDO_PREFIX}{SETTING_LABELS[key]} on {data_name}", change)
         if ok:
-            below = self._below(self.data(), key)
+            below = self._below(self._data or self.data(), key)   # t199 OL15: _edit's refresh just read it (no copy)
             keep = (below["groups"] + below["locks"]) if below else []
             note = (f"; {_names(keep)} keep their own (Reset there to follow)" if keep else "")
-            self.view.set_message(f"{SETTING_LABELS[key]} = {setting_text(key, value)} on {holder['name']}{note}")
+            held = limits.held_message(sum(bool(getattr(i, "held", False)) for i in self._infos.values()))
+            said = f"{SETTING_LABELS[key]} = {setting_text(key, value)} on {holder['name']}{note}{held}"
+            if clamp_note or held:
+                self._warn(f"{clamp_note}; {said}" if clamp_note else said)
+            else:
+                self.view.set_message(said)
+        elif clamp_note:
+            self._warn(clamp_note)
+        return ok
+
+    def set_overlap_preset(self, name: str) -> bool:
+        """The overlap row's preset (`config.OVERLAP_PRESETS`) at the selection's own level, one undo step: Add sets
+        Stack 1 only; Blend / Split / Win set Strength, Edge and Stack."""
+        if name not in config.OVERLAP_PRESETS:
+            raise KeyError(name)
+        self._end_drag()
+        vals = dict(zip(OVERLAP_KEYS, config.OVERLAP_PRESETS[name]))
+        if name == "add":
+            vals = {"overlap_stack": 1.0}
+        holder: dict = {}
+
+        def change(data: model.GroomData):
+            _own, levels = self._own_level(data)
+            if not levels:
+                return False
+            for lv in levels:
+                lv.update(vals)
+            holder["name"] = self._selection_name(data)
+
+        label = OVERLAP_PRESET_LABELS[name]
+        ok = self._edit(f"{UNDO_PREFIX}Overlap {label} on {self._label_target()}", change)
+        if ok:
+            self.view.set_message(f"Overlap = {label} on {holder['name']}")
         return ok
 
     def reset_value(self, key: str) -> bool:
@@ -915,13 +1229,15 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
     def reset_settings(self) -> bool:
         """W1 (note 25): a row menu's Reset settings: every override of every picked row goes (the values come from
         the level below again), one undo step."""
+        names = (*SETTING_LABELS, model.STRAND_RAMP_SETTING)
+
         def change(data: model.GroomData):
             _own, levels = self._own_level(data)
-            hit = [lv for lv in levels if any(k in lv for k in SETTING_LABELS)]
+            hit = [lv for lv in levels if any(k in lv for k in names)]
             if not hit:
                 return False
             for lv in hit:
-                for k in [k for k in lv if k in SETTING_LABELS]:
+                for k in [k for k in lv if k in names]:
                     del lv[k]
 
         target = self._label_target()
@@ -1075,10 +1391,17 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         orphan = next((o for o in data.orphans if o.id == orphan_id), None)
         return self.give_targets(data, orphan) if orphan is not None else []
 
-    def reassign_orphan(self, orphan_id: int, lock_id: int) -> bool:
+    keep_name: bool = False   # t147: Give settings › Keep the name (the panel sets it from its prefs)
+
+    def set_keep_name(self, on: bool) -> None:
+        self.keep_name = bool(on)
+
+    def reassign_orphan(self, orphan_id: int, lock_id: int, keep_name: bool | None = None) -> bool:
         """An orphan's settings and the density layers it owned go to *lock_id* (usually a lock detect
         marked new), and the orphan leaves the list. The lock keeps its id and its name (the hair-mesh piece's name, which the next
-        Detect matches by), so the geometry stays matched; its match is ok."""
+        Detect matches by), so the geometry stays matched; its match is ok. *keep_name* (None: the panel's Keep the
+        name tick) gives the lock the missing lock's name; a lock of the mesh still matches its piece by `mesh_name`."""
+        keep = self.keep_name if keep_name is None else bool(keep_name)
         holder: dict = {}
 
         def change(data: model.GroomData):
@@ -1098,15 +1421,26 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
                     and lk.overrides[model.SECTION_SETTING] != orphan.overrides[model.SECTION_SETTING]:
                 replaced.append("Section")
             kept = [said(k, own[k]) for k in sorted(own) if k not in theirs]
+            mine, its = (o.overrides.get(model.STRAND_RAMP_SETTING) for o in (lk, orphan))
+            if mine is not None and its is None:
+                kept.append(strand_width.RAMP_LABEL)
+            elif mine is not None and not strand_width.same(mine, its):
+                replaced.append(strand_width.RAMP_LABEL)
+            old_name = lk.name or f"lock {lk.id}"
             # its settings and the density layers it owned (v0.2a: a layer owned by a lock follows it)
-            layers = data.reassign_orphan(orphan_id, lock_id) or []
-            holder["text"] = f"{orphan.name or orphan.id} reassigned to lock {lk.id}"
+            layers = data.reassign_orphan(orphan_id, lock_id, keep_name=keep) or []
+            if keep and lk.name == orphan.name and orphan.name and orphan.name != old_name:
+                holder["text"] = f"{old_name} is now {lk.name}, with its settings"
+            else:
+                holder["text"] = f"{orphan.name or orphan.id} reassigned to lock {lk.id}"
+                if keep and orphan.name and lk.name != orphan.name:
+                    holder["text"] += f" (kept {old_name}: another lock is named {orphan.name})"
             if layers:
                 holder["text"] += f" with its {len(layers)} density layer{'s' if len(layers) != 1 else ''}"
             if replaced:
-                holder["text"] += f"; replaced {lk.name}'s own " + ", ".join(replaced)
+                holder["text"] += f"; replaced {old_name}'s own " + ", ".join(replaced)
             if kept:
-                holder["text"] += f"; kept {lk.name}'s own " + ", ".join(kept)
+                holder["text"] += f"; kept {old_name}'s own " + ", ".join(kept)
 
         ok = self._edit(f"{UNDO_PREFIX}reassign orphan {orphan_id}", change)
         if ok:
@@ -1180,7 +1514,20 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             if busy is not None:
                 busy(None)
 
+    def hair_wired(self) -> bool:
+        """A rest hair mesh is wired in (t151: optional; an adapter without the question has one)."""
+        read = getattr(self.adapter, "hair_wired", None)
+        if read is None or self.node is None:
+            return True
+        try:
+            return bool(read(self.node))
+        except Exception:
+            return True
+
     def detect(self) -> logic.DetectReport | None:
+        if self.node is not None and not self.hair_wired():   # t151: nothing to detect from; nothing written
+            self.view.set_message(config.NO_HAIR_MESH_TEXT, error=True)
+            return None
         first = not self.data().locks
         report = self._run("Detect locks", lambda: self.adapter.detect(self.node))
         if report is None:
@@ -1196,7 +1543,15 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             text += "; " + logic.floating_text(report.floating)
         if self.data().regions_stale:
             text += "; regions out of date: Update regions"
-        warnings = self._preflight().get("warnings", [])
+        # t199 OL20: _run cleared the loading line; the checks after it take 0.2-0.4 s, under the line too
+        busy = getattr(self.view, "set_busy", None)
+        if busy is not None:
+            busy("Detect locks")
+        try:
+            warnings = self._preflight().get("warnings", [])
+        finally:
+            if busy is not None:
+                busy(None)
         if warnings:
             text += ". Check: " + "; ".join(warnings)
         self.view.set_message(text, error=bool(warnings))
@@ -1229,6 +1584,10 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
                 return True
         mode = mode or self.display_mode
         color_by = color_by or self.color_by
+        if color_by == "root_area" and not root_area_view():
+            self.view.set_message("Color by Root area needs a newer MONO Grooming node: update the suite", error=True)
+            self.view.set_display_state(self.display_mode, self.color_by)
+            return False
         if mode not in config.DISPLAY_MODES or color_by not in config.COLOR_BY:
             raise ValueError((mode, color_by))
         done = self._run("Display", lambda: self.adapter.set_display(
@@ -1238,6 +1597,9 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         recolor = color_by != self.color_by
         self.display_mode, self.color_by = mode, color_by
         self.view.set_display_state(mode, color_by)
+        if recolor and color_by == "root_area":
+            self.view.set_message("Color by Root area: each lock's skin in its colour, its root area outlined, "
+                                  "bare skin grey, skin several locks grow on white; view only")
         if recolor:
             self.view.show_tree(self.tree_rows(self.data()))
             self.view.set_selection(self.selection)
@@ -1253,6 +1615,20 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         except Exception:
             return False, False
 
+    def show_deform(self) -> None:
+        """Rest | Anim as the node has it."""
+        if hasattr(self.view, "set_deform_state"):
+            self._deform_shown = (self.node, self.deform_state())
+            self.view.set_deform_state(*self._deform_shown[1])
+
+    def poll_deform(self) -> None:
+        """The Shot page, an undo or the node's own parm turned Shot deform, or an input was wired: the switch follows."""
+        now = self.deform_state()
+        if self.__dict__.get("_deform_shown") == (self.node, now):
+            return
+        self.show_deform()
+        self._say_in_viewport("anim", self.anim_words() if now == (True, True) else "")
+
     def set_shot_deform(self, on: bool) -> bool:
         """Follow the animation or stay at rest. Off while grooming: an edit then costs no deform."""
         call = getattr(self.adapter, "set_shot_deform", None)
@@ -1260,7 +1636,7 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             return False
         if self._run("Shot deform", lambda: call(self.node, bool(on)) or True) is None:
             return False
-        self.view.set_deform_state(*self.deform_state())
+        self.show_deform()
         problem = self._deform_problem() if on else ""
         if problem:   # the anim cannot drive this groom: say so, the hair stays at rest
             why = "" if "not finite" in problem else \
@@ -1268,7 +1644,8 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             self.view.set_message(problem + ": the hair stays at rest" + why, error=True)
             return True
         text = self.anim_words() if on else "Rest: the hair stays at rest, edits are fast"
-        self.view.set_message(text)
+        shot = self._shot_line() if on else ""
+        self.view.set_message(text + ("  " + shot if shot else ""))   # v0.4 W5: locks at rest on a rig mesh shot
         self._say_in_viewport("anim", text if on else "")   # W1 (note 52): the viewport says it too, while Anim is on
         return True
 
@@ -1300,6 +1677,8 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         if self.node is None:
             return False
         self.overlays = {**getattr(self, "overlays", {"scalp": False, "source": "off"}), name: value}
+        if name == "scalp":
+            self.tool_scalp_choice(value)   # while a shell tool shows the scalp, the artist's pick comes back after
         if hasattr(self.view, "set_overlays"):
             self.view.set_overlays(dict(self.overlays))
         for ui, c in self._siblings():   # the drawables are one set a node: every panel on it says the same
@@ -1332,6 +1711,48 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
                 return dict(o)
         return None
 
+    def poll_overlays(self) -> bool:
+        """t164: Display's scalp / source mesh drawn again when a viewer state change disabled them (Esc out of Edit
+        points, entering it, Houdini's own tools: `adapter.overlays_lost`), so the drawing always follows the
+        setting. Not while Paint is on: it draws its own scalp, and its exit draws them again (`_restore_display`).
+        True when they were drawn again.
+
+        t172c: at most `OVERLAY_RETRIES` redraws in a row for one tool and setting. If the new drawables are disabled
+        again by the next tick, the poll stops trying until they stay drawn once, or the tool, the setting or a viewer's
+        state (`adapter.viewer_states`) changes.
+        Without this limit, a viewer that keeps disabling them got the scalp / source mesh copied and drawn again every
+        `SELECTION_POLL_MS`, with the mouse still."""
+        o = getattr(self, "overlays", None)
+        lost = getattr(self.adapter, "overlays_lost", None)
+        draw = getattr(self.adapter, "set_overlays", None)
+        if (not o or lost is None or draw is None or self.node is None
+                or not (o.get("scalp") or o.get("source", "off") != "off")
+                or getattr(self, "paint_layer_id", None) is not None):
+            return False
+        states = getattr(self.adapter, "viewer_states", None)
+        try:
+            viewers = states() if states is not None else ()
+        except Exception:
+            viewers = ()
+        key = (getattr(self, "tool", None), o.get("scalp"), o.get("source"), viewers)
+        tries = self.__dict__.get("_overlay_tries")
+        if tries is None or tries[0] != key:
+            tries = self.__dict__["_overlay_tries"] = [key, 0]
+        try:
+            if not lost(self.node):
+                tries[1] = 0
+                return False
+            if tries[1] >= self.OVERLAY_RETRIES:
+                return False
+            tries[1] += 1
+            draw(self.node, o["scalp"], o["source"])
+        except Exception:
+            return False
+        self.overlay_redraws = getattr(self, "overlay_redraws", 0) + 1
+        return True
+
+    OVERLAY_RETRIES = 2
+
     def _draw_overlays(self) -> bool:
         call = getattr(self.adapter, "set_overlays", None)
         if call is None or self.node is None:
@@ -1360,6 +1781,18 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
                 "Anim: the hair follows the animated hair mesh and each edit deforms it again; every lock is"
                 " drawn as strands, the others only dimmed")
 
+    def _shot_line(self) -> str:
+        """v0.4 W5, an animated rig mesh on input 3: the shot's one line ("" when every lock follows its tube and the
+        scalp is good, or with an older adapter). Not an error: the locks that do not match stay at rest."""
+        read = getattr(self.adapter, "shot_status", None)
+        if read is None or self.node is None:
+            return ""
+        try:
+            st = read(self.node) or {}
+        except Exception:
+            return ""
+        return ("Rig mesh: " + str(st.get("line") or "")) if st.get("rig") and st.get("line") else ""
+
     def _deform_problem(self) -> str:
         """Why the deform does not run ("" when it does, or with an older adapter)."""
         read = getattr(self.adapter, "deform_problem", None)
@@ -1375,13 +1808,17 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         scene is called and what is already published (`publish_context`); else empty = adapter default."""
         version, note = "", "Empty: the adapter picks the scene's version"
         ctx = getattr(self.adapter, "publish_context", None)
+        last = ""
         if ctx is not None and self.node is not None:
             try:
                 scene_name, existing = ctx(self.node)
+                last = logic.newest_version(list(existing))
                 version, note = logic.publish_version(scene_name, list(existing))
             except Exception as e:  # logic not written yet, or no project around the scene
                 note = f"No default version: {e}" if str(e) else note
         self.view.set_publish_version(version, note)
+        if hasattr(self.view, "set_last_published"):   # v14: "Last published v003"
+            self.view.set_last_published(last)
         return version
 
     def _unseen(self, data: model.GroomData) -> tuple:
@@ -1402,11 +1839,19 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         # v0.3 (plan section 8): solo is a view state; the publish writes the whole stack, so a soloed view is said
         names = {e.id: e.name for e in getattr(data, "effects", None) or []}
         soloed = tuple(names.get(i, str(i)) for i in tuple(getattr(self, "solo_ids", ()) or ()) if i in names)
-        return hidden, isolated, to_check, new, bool(data.regions_stale), soloed
+        # groups and locks of the last publish that are renamed or gone: lookdev binds materials on their prims
+        changes = getattr(self.adapter, "publish_changes", None)
+        prims = ""
+        if changes is not None and self.node is not None:
+            try:
+                prims = str(changes(self.node) or "")
+            except Exception:       # no project around the scene: Publish itself says so
+                prims = ""
+        return hidden, isolated, to_check, new, bool(data.regions_stale), soloed, prims
 
     def publish_warning(self, data: model.GroomData) -> str:
         """What the panel says next to Publish before it goes on, or "" when nothing is at risk."""
-        hidden, isolated, to_check, new, stale, soloed = self._publish_risks(data)
+        hidden, isolated, to_check, new, stale, soloed, prims = self._publish_risks(data)
         parts = []
         if to_check:
             parts.append(f"{len(to_check)} lock{'s' if len(to_check) != 1 else ''} to check ({_names(list(to_check))})")
@@ -1421,6 +1866,8 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         if soloed:
             parts.append(f"{len(soloed)} effect{'s' if len(soloed) != 1 else ''} soloed ({_names(list(soloed))}): "
                          "the whole stack is published")
+        if prims:
+            parts.append(prims)
         if not parts:
             return ""
         return "; ".join(parts) + ": Publish writes every lock as it is now. Click again to publish"
@@ -1431,30 +1878,45 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         locks hidden publishes."""
         if self.node is None:
             return None
+        refusal = getattr(self.adapter, "publish_refusal", lambda _n: "")(self.node)
+        if refusal:     # a shot's node: said before the review strip can change anything
+            self.view.set_message(f"Not published: {refusal}", error=True)
+            return None
         data = self.data()
-        undetected = int(self._preflight().get("undetected", 0))
-        if undetected:
-            # they grow nothing and would be missing from the publish without a word (review t48 P1-1)
-            self.view.set_message(f"Not published: {undetected} piece{'s' if undetected != 1 else ''} of the hair"
-                                  " mesh {} not detected. Detect locks first".format("are" if undetected != 1 else "is"),
-                                  error=True)
-            return None
-        unseen = self._publish_risks(data)
-        warning = self.publish_warning(data)
-        if warning and self._publish_armed != unseen:
-            self._publish_armed = unseen
-            self.view.set_publish_warning(warning)
-            return None
-        if not self.bones_gate(version):   # v0.4 W3: the chains change, the review strip first
-            return None
-        self._publish_armed = None
-        self.view.set_publish_warning("")
-        version = (version or "").strip() or None
+        # t199 OL20: the loading line is armed at the click: the checks before the export take 0.3-0.6 s
+        busy = getattr(self.view, "set_busy", None)
+        if busy is not None:
+            busy("Publish")
+        go = False
+        try:
+            undetected = int(self._preflight().get("undetected", 0))
+            if undetected:
+                # they grow nothing and would be missing from the publish without a word (review t48 P1-1)
+                self.view.set_message(f"Not published: {undetected} piece{'s' if undetected != 1 else ''} of the hair"
+                                      " mesh {} not detected. Detect locks first".format("are" if undetected != 1 else "is"),
+                                      error=True)
+                return None
+            unseen = self._publish_risks(data)
+            warning = self.publish_warning(data)
+            if warning and self._publish_armed != unseen:
+                self._publish_armed = unseen
+                self.view.set_publish_warning(warning)
+                return None
+            if not self.bones_gate(version):   # v0.4 W3: the chains change, the review strip first
+                return None
+            self._publish_armed = None
+            self.view.set_publish_warning("")
+            version = (version or "").strip() or None
+            go = True
+        finally:
+            if busy is not None and not go:
+                busy(None)      # stopped before the export: no loading line
         result = self._run("Publish", lambda: self.adapter.publish(self.node, version))
         if result is None:
             return None
         if result.ok:
-            self.view.set_message(f"Published {result.version}: {result.path}", error=False)
+            note = f" ({result.note})" if getattr(result, "note", "") else ""
+            self.view.set_message(f"Published {result.version}: {result.path}{note}", error=False)
             self.refresh_publish_version()
         else:
             self.view.set_message(f"Not published: {result.message}", error=True)
@@ -1622,6 +2084,72 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         return self._lock_flag("set_root_flip", ids, flip,
                                "Root flipped" if flip else "Root at the end nearer the scalp")
 
+    # ------------------------------------------------------------------
+    # Measured locks (v0.3.x, from v0.4 W1, plan 5.1): only the artist's click measures (the user's pick
+    # 2026-12-08); the lock row menu's "Measure from the mesh" / "Measure again from the mesh"
+    # ------------------------------------------------------------------
+    def measure_offer(self) -> str:
+        """The offer line ("N locks still follow the modelled mesh: Measure locks"), "" when none does."""
+        call = getattr(self.adapter, "measure_offer", None)
+        if call is None or self.node is None:
+            return ""
+        return self._run("Measure locks", lambda: call(self.node)) or ""
+
+    def measure_method(self) -> str:
+        """t165: how Measure reads a card, the artist's pick (File > Measure locks by, saved per user): "loop" (the
+        default, edge loops; a card that is not a loop strip falls back to samples by itself) or "sample"."""
+        pick = getattr(self.view, "measure_method", None)
+        method = pick() if callable(pick) else config.MEASURE_DEFAULT
+        return method if method in config.MEASURE_METHODS else config.MEASURE_DEFAULT
+
+    def _measure_call(self, call, *args):
+        """The adapter's measure call with the picked method (an adapter without the argument: as before t165)."""
+        try:
+            return call(*args, method=self.measure_method())
+        except TypeError as e:
+            if "method" not in str(e):
+                raise
+            return call(*args)
+
+    def measure_locks(self, ids=None) -> bool:
+        """Measure locks: the mesh locks not measured yet (or *ids*) grow from their measured card, one undo step."""
+        call = getattr(self.adapter, "measure_locks", None)
+        if call is None or self.node is None:
+            return False
+        got = self._run("Measure locks", lambda: self._measure_call(
+            call, self.node, None if ids is None else [int(i) for i in ids]))
+        if got is None:
+            return False
+        self.refresh()
+        n, missing = len(got["measured"]), len(got["missing"])
+        by = got.get("by") or ""
+        self.view.set_message(f"Measured {n} lock{'s' if n != 1 else ''}" + (f": {by}" if by else "")
+                              + (f"; {missing} not on the hair mesh" if missing else ""))
+        return n > 0
+
+    def measure_again(self, ids, drop_edits: bool = False) -> bool:
+        """Measure again from the mesh. A lock with Section edits needs a second call with *drop_edits* (the
+        warn line first, the publish-risk pattern)."""
+        call = getattr(self.adapter, "measure_again", None)
+        ids = [int(i) for i in (ids or [])]
+        if call is None or self.node is None or not ids:
+            return False
+        key = tuple(sorted(ids))
+        drop_edits = drop_edits or self._measure_armed == key     # the second click on the same locks goes on
+        self._measure_armed = None
+        got = self._run("Measure again", lambda: self._measure_call(call, self.node, ids, drop_edits))
+        if got is None:
+            return False
+        if got["needs_confirm"]:
+            self._measure_armed = key
+            self.view.set_message(got["warn"], error=True)
+            return False
+        self.refresh()
+        n = len(got["measured"])
+        by = got.get("by") or ""
+        self.view.set_message(f"Measured {n} lock{'s' if n != 1 else ''} again from the mesh" + (f": {by}" if by else ""))
+        return n > 0
+
     def set_excluded(self, ids, excluded: bool) -> bool:
         """No hair for these locks (an accessory, a floating piece); mesh and guide still show them."""
         return self._lock_flag("set_excluded", ids, excluded,
@@ -1671,6 +2199,8 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             if len(dragged) != 1:
                 return "Drag one group at a time"
             gid = dragged[0][1]
+            if gid == config.DELETED_GROUP:
+                return f"{config.DELETED_GROUP_NAME} stays last"
             if tkind is None:
                 before = None
             elif tkind == SEL_DEFAULTS:
@@ -1680,6 +2210,8 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             elif tkind == SEL_GROUP:
                 if tid == gid:
                     return "A group cannot go onto itself"
+                if tid == config.DELETED_GROUP:
+                    return f"{config.DELETED_GROUP_NAME} stays last"
                 if where == DROP_ON:
                     return "Groups do not nest"
                 at = order.index(tid) + (1 if where == DROP_BELOW else 0)
@@ -1699,6 +2231,10 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             return f"{ALL_LOCKS} holds the groups: drop the locks into a group"
         if tkind in (SEL_ORPHAN, ORPHANS_ROW):
             return "Missing locks are no longer in the hair mesh: drop into a group"
+        if tkind == SEL_GROUP and tid == config.DELETED_GROUP:
+            return f"{config.DELETED_GROUP_NAME} takes locks only from Delete group: drop into a group"
+        if tkind == SEL_LOCKS and data.lock(tid) is not None and data.lock(tid).group == config.DELETED_GROUP:
+            return f"{config.DELETED_GROUP_NAME} takes locks only from Delete group: drop into a group"
         if tkind == SEL_GROUP:
             group, before = tid, None
             if where == DROP_BELOW:  # just under the group's own row: first in it
@@ -1734,6 +2270,10 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             if plan != "Already there":
                 self.view.set_message(f"Not moved: {plan}")
             return False
+        return self._apply_move(plan)
+
+    def _apply_move(self, plan: dict) -> bool:
+        """A drop's plan (or Move to group's), ONE undo step. Locks out of Deleted locks grow hair again (t147)."""
         holder: dict = {}
 
         def change(data: model.GroomData):
@@ -1742,11 +2282,21 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
                 data.move_group(plan["group_id"], plan["before"])
                 holder["text"] = f"Moved group {plan['group_id']}"
                 return None
-            ids, gid = plan["locks"], plan["group"]
+            ids, gid = [i for i in plan["locks"] if data.lock(i) is not None], plan["group"]
+            if not ids:
+                return False
             before = {i: data.resolve(i) for i in ids}
+            ramps = {i: data.resolve_strand_ramp(i) for i in ids}
             changed_group = any(data.lock(i).group != gid for i in ids)
+            back = [i for i in ids if data.lock(i).group == config.DELETED_GROUP and gid != config.DELETED_GROUP]
+            if not changed_group and plan.get("before") is None and plan.get("menu"):
+                g = data.group(gid)
+                holder["text"] = f"Already in {(g.name if g else gid) or gid}"
+                return False
             self._ensure_group(data, gid)
             data.move_locks(ids, gid, plan["before"])
+            for i in back:
+                data.lock(i).excluded = False
             g = data.group(gid)
             where_to = (g.name if g else gid) or gid
             text = f"Moved {self._count(SEL_LOCKS, ids)} to {where_to}" if changed_group else \
@@ -1761,13 +2311,17 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
                         was = setting_text(key, next(iter(olds))) if len(olds) == 1 else "mixed"
                         now = setting_text(key, next(iter(new))) if len(new) == 1 else "mixed"
                         diffs.append(f"{SETTING_LABELS[key]} {was} → {now}")
+                if any(not strand_width.same(ramps[i], data.resolve_strand_ramp(i)) for i in ids):
+                    diffs.append(strand_width.RAMP_LABEL)
                 text += ("; from the new group: " + ", ".join(diffs)) if diffs else "; settings unchanged"
+                if back:
+                    text += f"; {self._count(SEL_LOCKS, back)} back in the hair"
                 text += "; regions out of date"
             holder["text"] = text
 
         what = "group" if "group_id" in plan else self._count(SEL_LOCKS, plan["locks"])
         ok = self._edit(f"{UNDO_PREFIX}move {what}", change)
-        if ok:
+        if ok or holder.get("text"):
             self.view.set_message(holder["text"])
         return ok
 
@@ -1881,19 +2435,46 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
     def select_group(self, gid: str) -> None:
         self.select(SEL_GROUP, (gid,))
 
+    def _show_node_error(self) -> None:
+        """states v03 (5): the panel's body says it, with the one way on; the result line keeps the code's message."""
+        if hasattr(self.view, "set_node_error"):
+            name = (self.node_path() or "The node").rsplit("/", 1)[-1]
+            self.view.set_node_error(f"{name} can no longer be read",
+                                     "Locks and settings stay as they were published. Fix the node's inputs, then "
+                                     "read it again.")
+
+    def show_node_again(self) -> bool:
+        """The error card's button: read the node again; the body comes back once it reads."""
+        try:
+            data = self.data()
+        except Exception as e:
+            self.view.set_message(f"{self.node_path() or 'The node'} can no longer be read: {e}", error=True)
+            return False
+        self._node_lost = False
+        if hasattr(self.view, "set_node_error"):
+            self.view.set_node_error("")
+        self.refresh(data)
+        return True
+
     def poll(self) -> None:
         """Timer tick: the node's data changed outside (undo, the HDA's parms) → show it again; the
         viewport selection changed → select those locks here."""
-        if self.node is None:
-            return
         alive = getattr(self.view, "is_alive", None)
         if alive is not None and not alive():   # a poll queued (hdefereval) before the panel was closed
+            return
+        if self.poll_shot():            # v0.4 F5 / F6: the Shot page is shown, or a run of it cooks
+            return
+        if self.poll_follow():          # t212: Follows selection switched the panel to another node
+            return
+        if self.node is None:
             return
         if not self.node_alive():
             self.node_gone()
             return
         self.poll_paint()
         self.poll_spine()
+        self.sync_tool_scalp()          # Draw lock / the Cap tool ended in the viewport: the scalp as it was
+        self.poll_overlays()
         if self._drag_origin is not None:
             # a slider is being dragged: its ticks change groom_data, and showing it again would rebuild
             # the settings under the mouse and end the drag
@@ -1904,9 +2485,18 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             if not self._node_lost:
                 self._node_lost = True
                 self.view.set_message(f"{self.node_path() or 'The node'} can no longer be read: {e}", error=True)
+                self._show_node_error()
             return
+        if self._node_lost and hasattr(self.view, "set_node_error"):
+            self.view.set_node_error("")
         self._node_lost = False
-        if data.to_json() != self._last_json or self._read_isolate() != self.isolated:
+        self._say_split_error()
+        self.poll_deform()
+        if self.shot_of_node() != self.__dict__.get("_primary_shown"):     # the Shot page built this node, or an undo
+            self.show_primary()
+        if (data.to_json() != self._last_json or self._read_isolate() != self.isolated
+                or self.node_strand_mm() != self.__dict__.get("_strand_mm_shown")     # the node's own parm
+                or self._split_behind() != getattr(self, "split_pending", False)):   # t169f: caught up
             self.refresh(data)
         elif data.locks and not self._infos:  # opened before the first cook: measure once it has cooked
             try:
@@ -1975,12 +2565,20 @@ def live_panels() -> list:
 def bind(ui: Any, controller: GroomController) -> None:
     """Wire the Qt panel's events to the controller."""
     ui.on("select", controller.select)
+    for _ev in ("shell_pick", "shell_eye", "shell_layer_step", "shell_rename", "shell_duplicate", "shell_mirror",
+                "shell_delete", "shell_select_locks", "shell_add_cap", "shell_edit"):   # D2: hair shells
+        ui.on(_ev, getattr(controller, _ev))
     ui.on("pick_cell", controller.pick_cell)            # A5 (note 63): a lock row's Skin / Guide cell
+    ui.on("clear_cell", controller.clear_cell)          # a click on a lock row's name
     ui.on("select_in_stack", controller.select_in_stack)
     ui.on("open_effect", controller.open_effect)
     ui.on("set_value", controller.set_value)
+    ui.on("set_motion", controller.set_motion)
+    ui.on("set_side", controller.set_side)
     ui.on("preview_value", controller.preview_value)
     ui.on("reset_value", controller.reset_value)
+    ui.on("set_strand_ramp", controller.set_strand_ramp)        # the Thickness ramp, and its Reset
+    ui.on("reset_strand_ramp", controller.reset_strand_ramp)
     ui.on("reset_settings", controller.reset_settings)   # W1 (note 25): the row menu's Reset settings
     ui.on("set_visible", controller.set_visible)
     ui.on("set_row_display", controller.set_row_display)
@@ -2007,23 +2605,47 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("confirm_all", controller.confirm_all)
     ui.on("solo_visible", controller.solo_visible)
     ui.on("set_xray", controller.set_xray)
+    ui.on("set_others_mode", controller.set_others_mode)
+    ui.on("set_edit_xray", controller.set_edit_xray)
+    for name in ("set_shade", "set_shade_overlay", "shade_look", "set_shade_look", "reset_shade_look",   # t166, t177
+                 "set_shade_value", "reset_shade_value", "reset_selection_look",
+                 "set_viewport_color", "reset_viewport_color", "set_shade_ramp", "reset_shade_ramp"):
+        ui.on(name, getattr(controller, name))
     ui.on("set_root_flip", controller.set_root_flip)
     ui.on("set_shot_deform", controller.set_shot_deform)
     ui.on("set_overlay", controller.set_overlay)
     ui.on("toggle_bones", controller.toggle_bones)          # v0.4 W3: the hair rig's chains
     ui.on("bones_show", controller.bones_show)
     ui.on("bones_back", controller.bones_back)
+    ui.on("bones_adopt", controller.bones_adopt)
     ui.on("rename_bones", controller.rename_bones)
     ui.on("rename_bones_again", controller.rename_bones_again)
     ui.on("help", controller.show_help)              # W1 (note 59): Help > the node's help, F1     # W1 (note 56): Display > Scalp, Source mesh
     ui.on("set_excluded", controller.set_excluded)
+    ui.on("set_overlap_preset", controller.set_overlap_preset)
+    ui.on("show_node_again", controller.show_node_again)
     ui.on("can_drop", controller.plan_drop)
     ui.on("drop", controller.drop)
+    # t147, the Goat's menus (layout A): lock row, group row, Give settings › Keep the name
+    for name in ("duplicate_locks", "copy_settings", "paste_settings", "settings_source", "move_to_group",
+                 "new_group_for", "rename_group", "rename_lock", "set_group_excluded", "delete_group", "group_menu_state",
+                 "set_keep_name", "whorl_list", "edit_whorls"):
+        ui.on(name, getattr(controller, name))
     ui.on("poll", controller.poll)
     ui.on("refresh", controller.refresh)
+    # t212: the node menu and Follows selection (view state)
+    ui.on("node_menu", controller.node_menu)
+    ui.on("pick_node", controller.pick_node)
+    ui.on("show_in_network", controller.show_in_network)
+    # v0.4 F5 / F6: the Shot page
+    for name in ("shot_page", "shot_refresh", "shot_reread", "shot_select", "shot_pick", "shot_open", "shot_check", "shot_run",
+                 "open_in_shot"):
+        ui.on(name, getattr(controller, name))
+    ui.on("shot_build", lambda: controller.shot_run(only_build=True))
+    ui.on("shot_frames", controller.shot_set_frames)
+    ui.on("set_follow", controller.set_follow)
     # density layers (v0.2a)
     ui.on("add_density_layer", controller.add_density_layer)
-    ui.on("add_influence_layer", controller.add_influence_layer)
     ui.on("add_mask_layer", controller.add_mask_layer)
     ui.on("delete_layer", controller.delete_layer)
     ui.on("move_layer", controller.move_layer)
@@ -2054,16 +2676,23 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("step_handles", controller.step_handles)
     ui.on("handles_auto", controller.handles_auto)
     ui.on("reset_shape", controller.reset_shape)
+    ui.on("measure_locks", controller.measure_locks)      # v0.3.x Measured: the lock menu, a lock or the selection
+    ui.on("measure_again", controller.measure_again)
     ui.on("set_drawn_value", controller.set_drawn_value)
     ui.on("delete_drawn", controller.delete_drawn)
+    ui.on("set_curve_kind", controller.set_curve_kind)      # t250
+    ui.on("card_draw", controller.card_draw)
+    ui.on("card_measure", controller.card_measure)
     ui.on("drawn_selected", controller.drawn_selected)
     # the effects stack (v0.3): the Effects tab, an effect's properties, Section shape
     for name in ("effects_add", "effects_duplicate", "effects_remove", "effects_move", "effects_step", "effects_set",
-                 "effects_set_param", "effects_toggle", "effects_set_scope", "effects_set_ramp", "rename_effect",
+                 "effects_set_param", "effects_toggle", "effects_set_ramp", "rename_effect", "effects_copy_to",
+                 "effects_move_to", "effects_make_own", "effects_on_top", "effect_menu", "effect_drop",
+                 "go_row", "section_back",
                  "effects_solo", "effects_solo_off", "set_influence", "effects_mask_add", "effects_mask_set", "effects_mask_remove",
                  "effects_mask_move", "section_pick", "section_set_key", "section_preset", "section_add_key",
                  "section_remove_key", "section_override", "section_reset", "section_set_points",
-                 "section_pick_point", "section_open"):
+                 "section_pick_point", "section_open", "section_whole"):
         ui.on(name, getattr(controller, name))
 
 
@@ -2114,6 +2743,8 @@ def create_panel(adapter: Any = None, node: Any = None, docked: bool = False):
     bind(ui, controller)
     ui.on("poll", _when_idle(controller.poll))
     ui.on("dock", lambda: _dock(ui))
+    follow = getattr(ui, "follow_selection", None)    # t212: the panel's pref, read once; the toggle fires set_follow
+    controller.set_follow(bool(follow()) if follow is not None else False)
     if node is not None:
         controller.set_node(node)
     else:

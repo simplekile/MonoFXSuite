@@ -32,6 +32,7 @@ class MonoFXPipelinePreferences(AddonPreferences):
         name="Model Tab",
         items=[
             ("PREP", "Geo Prep", "Hierarchy, naming, cleanup, materials"),
+            ("SHAPE", "Shape", "Loop Open: open / close eyes and mouths, save shape keys"),
             ("BAKE", "USD Bake", "Bake materials to USD-friendly textures"),
             ("USD", "Geo USD", "Geo USD publish"),
         ],

@@ -1,5 +1,5 @@
 """
-Asset hierarchy: collection Geo_<Asset> -> object tree Geo -> *_Grp.
+Asset hierarchy: collection Geo_<Asset> -> object tree geo -> *_Grp.
 """
 
 from __future__ import annotations
@@ -257,7 +257,7 @@ def resolve_asset_for_publish(
                 False,
                 None,
                 [],
-                "Selection must be under collection Geo_<Asset> / Geo hierarchy.",
+                "Selection must be under collection Geo_<Asset> / geo hierarchy.",
             )
         if select_hierarchy:
             return True, hierarchy, list(iter_hierarchy_objects(hierarchy)), ""
@@ -269,7 +269,7 @@ def resolve_asset_for_publish(
             False,
             None,
             [],
-            "No selection and no Geo_<Asset> collection with Geo found in scene.",
+            "No selection and no Geo_<Asset> collection with geo found in scene.",
         )
     if len(hierarchies) > 1:
         names = ", ".join(h.asset_collection.name for h in hierarchies[:5])

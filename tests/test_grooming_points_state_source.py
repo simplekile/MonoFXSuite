@@ -84,14 +84,19 @@ def test_the_two_hotkeys_are_plus_and_ctrl_a():
     # the loop over Section's keys
     # W1 (P5): one more loop, L = Draw lock and B = Paint
     assert pk.TOOL_KEYS == {"draw": "L", "paint": "B"}
-    assert SRC.count("addDefaultBinding(") == 5 and "[pk.MORE_HOTKEY]" in SRC and "[pk.ALL_HOTKEY]" in SRC
-    assert (pk.SECTION_HOTKEY, pk.FALLOFF_LESS_HOTKEY, pk.FALLOFF_MORE_HOTKEY) == ("U", "[", "]")
-    assert "pk.SECTION_HOTKEY" in SRC and "pk.FALLOFF_LESS_HOTKEY" in SRC and "pk.FALLOFF_MORE_HOTKEY" in SRC
-    assert "addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])" in SRC and set(pk.LOCK_OPS) == {
-        "duplicate", "copy", "paste_lock", "paste_shape", "remove"}
-    assert pk.MORE_HOTKEY == "Shift+=" and pk.handle_step(pk.MORE_HOTKEY) == 1
-    assert pk.ALL_HOTKEY == "Ctrl+A" and pk.key_action(pk.ALL_HOTKEY, pk.STEP_SELECT) == "all"
-    assert "hotkey=more if item == 'handles_more' else every if item == 'pick_all'" in SRC
+    # t147: one more, F = Frame the picked locks (the hotkey of view_frame, as Paint binds F)
+    # t164 (menu A): one loop binds every own key of `pk.MENU_HOTKEYS` (I and "-" join them)
+    assert SRC.count("addDefaultBinding(") == 1 and "addDefaultBinding(HOTKEY_CONTEXT, cmd, [value])" in SRC
+    assert pk.FRAME_HOTKEY == "F" and (pk.SECTION_HOTKEY, pk.FALLOFF_LESS_HOTKEY, pk.FALLOFF_MORE_HOTKEY) == (
+        "U", "[", "]")
+    assert set(pk.LOCK_OPS) == {"duplicate", "copy", "paste_lock", "paste_shape", "remove"}
+    own = {i: k for i, (kind, k) in pk.MENU_HOTKEYS.items() if kind == "own"}
+    assert own["handles_more"] == pk.MORE_HOTKEY == "Shift+=" and pk.handle_step(pk.MORE_HOTKEY) == 1
+    assert own["pick_all"] == pk.ALL_HOTKEY == "Ctrl+A" and pk.key_action(pk.ALL_HOTKEY, pk.STEP_SELECT) == "all"
+    assert own["mode_section"] == "U" and own["view_frame"] == "F" and own["tool_draw"] == "L"
+    assert own["op_remove"] == "Del" and own["handles_less"] == "-" and own["view_isolate"] == "I"
+    # never a letter Houdini or the filter handles: T / R / E / Y / Q show Houdini's own symbol, never a binding
+    assert not {k.lower() for k in own.values()} & set(pk.HOUDINI_TOOL_KEYS)
 
 
 def test_one_writer_of_the_view_and_no_geometry_selection():
@@ -181,3 +186,38 @@ def test_the_toolbar_is_bound_from_points_keys_and_calls_the_panel():
     assert "pk.toolbar_change(" in changed and "gw.toolbar(*call)" in changed
     shown = _method("PointsTool", "_show_toolbar")
     assert "_setCurrentStateParm" in shown and "pk.toolbar_visible(" in shown and "pk.toolbar_enabled(" in shown
+
+
+def test_the_tools_line_is_the_states_prompt_sent_when_it_changes():
+    """t172 (the user: Houdini's status line flickers while Edit points is on): the tool's line is the viewer state's
+    prompt (`setPromptMessage`, which Houdini keeps while the state runs), sent only when its text changes and cleared
+    when the state closes; `show()` never writes the status message, which Houdini's own prompt took turns with."""
+    show = _method("PointsTool", "show")
+    assert "setStatusMessage" not in show and "self._prompt(pk.status_text(" in show
+    prompt = _method("PointsTool", "_prompt")
+    assert "if text == self.prompt:" in prompt and "setPromptMessage(text, hou.promptMessageType.Prompt)" in prompt
+    assert prompt.index("if text == self.prompt:") < prompt.index("setPromptMessage")
+    assert "clearPromptMessage()" in _method("PointsTool", "_close")
+    assert "self.prompt = None" in _method("PointsTool", "__init__")
+
+
+def test_an_idle_draw_does_not_empty_the_rings_again_every_time():
+    """t172c (CPU high with Edit points idle): outside Section the rings and grips were set to a new empty geometry on
+    every draw. They are emptied once (`ring_key` "empty") and drawn again when Section's key changes."""
+    draw = _method("PointsTool", "onDraw")
+    assert "elif self.ring_key != 'empty':" in draw
+    assert draw.index("elif self.ring_key != 'empty':") < draw.index("self.d_rings.setGeometry(hou.Geometry())")
+    assert "self.ring_key = 'empty'" in draw
+
+
+def test_an_echo_of_the_toolbars_own_write_shows_nothing_again():
+    """t172c (measured in GUI Houdini, Edit points idle): `show()` wrote the hidden Tip taper field, Houdini sent it
+    back as `onParmChangeEvent`, and the state showed again for it: ~225 events and 19 shows a second. An echo
+    (`points_keys.field_echo`) queues no show, and `_show_toolbar` writes a parm only when its text changed."""
+    ev = _method("PointsTool", "onParmChangeEvent")
+    assert "echo = pk.field_echo(name, value, pk.STATE)" in ev
+    assert "elif not echo:" in ev and ev.count("self.queue_show()") == 3
+    bar = _method("PointsTool", "_show_toolbar")
+    assert "if self.bar_put.get(name) == text:" in bar and "self.bar_put[name] = text" in bar
+    assert bar.index("if self.bar_put.get(name) == text:") < bar.index("put(name, text)")
+    assert "self.bar_put: dict = {}" in _method("PointsTool", "__init__")

@@ -422,7 +422,7 @@ def s8_paint_esc():
     cc.set_overlay("scalp", True)
     yield 500
     d = data()
-    dens = [m for m in d.masks if m.kind in ("density", "influence")]
+    dens = [m for m in d.masks if m.kind == "density"]
     if not dens:
         did = cc.add_density_layer()
         dens = [data().mask(did)]

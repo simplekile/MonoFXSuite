@@ -11,6 +11,7 @@ Switch (Point Deform by input 3 when it is connected) -> output. Spec: docs/plan
 Only `hou`; no Houdini GUI needed. Indie licence -> .hdalc.
 """
 import glob
+import json
 import os
 import sys
 
@@ -22,7 +23,8 @@ HDA_TYPE = "mono::lash::0.1"
 HDA_LABEL = "MONO Lash"
 INPUT_LABELS = ("Skin (rest)", "Lid Curves (optional: upper + lower per eye, or a closed loop)",
                 "Animated Skin (optional)")
-PRESET_NAMES = ("YN", "LD", "Su", "ShaJia", "ALS")
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "presets.json"), encoding="utf-8") as _fh:
+    PRESETS = json.load(_fh)                      # menu: token = key, label = "label" (named by look, 2026-12-09)
 
 
 def _ramp(name, label, help_):
@@ -41,7 +43,7 @@ def _f(name, label, default, lo=None, hi=None, help_="", **kw):
 def _parm_templates():
     G = hou.ParmTemplateGroup()
     f = hou.FolderParmTemplate("lashes", "Lashes", folder_type=hou.folderType.Tabs)
-    f.addParmTemplate(hou.MenuParmTemplate("preset", "Preset", PRESET_NAMES, tuple(f"{p} (AOV)" for p in PRESET_NAMES),
+    f.addParmTemplate(hou.MenuParmTemplate("preset", "Preset", tuple(PRESETS), tuple(P["label"] for P in PRESETS.values()),
                                            script_callback="hou.phm().cb_apply_preset(kwargs)",
                                            script_callback_language=hou.scriptLanguage.Python,
                                            help="Picking a preset sets both lids' ramps and values (one undo step)."))
@@ -148,10 +150,13 @@ def build(out_path=DEFAULT_OUT):
                                  change_node_type=True, create_backup=False)
     d = hda.type().definition()
     d.setParmTemplateGroup(_parm_templates())
-    # the node icon is embedded (no icon folder to ship); outside the HDA it is opdef:/mono::Sop/lash::0.1?IconImage
+    # the node icon is embedded (no icon folder to ship); outside the HDA it is opdef:/mono::Sop/lash::0.1?IconImage.png
+    # the section's name ends in .png: Houdini reads an icon section by its extension, and one without (IconImage)
+    # is read as a .pic, so a PNG there drew no icon (hou.qt.Icon: 'does not exist'; SideFX's IconImage are PIC)
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "mono_lash.png"), "rb") as fh:
-        d.addSection("IconImage", fh.read())
-    d.setIcon("opdef:.?IconImage")
+        d.addSection("IconImage.png", fh.read())
+    # spelled out (opdef:/<namespace>::Sop/<name>::<version>?...): hou.qt.Icon and the shelf cannot resolve 'opdef:.'
+    d.setIcon("opdef:/mono::Sop/lash::0.1?IconImage.png")
     d.setComment("MONO Lash v0.1, built by tools/fx/lash/build_hda.py")
     d.addSection("PythonModule", "from apps.houdini.lash_adapter import *\n")
     d.setExtraFileOption("PythonModule/IsPython", True)

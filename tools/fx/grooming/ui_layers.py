@@ -31,7 +31,8 @@ from PySide6.QtWidgets import (
 )
 
 from tools.fx.auto_material.ui import ACCENT, LUCIDE, TEXT_LABEL, TEXT_META, TEXT_PRIMARY, _lucide_icon
-from tools.fx.grooming import logic
+from tools.fx.grooming import config, limits, logic
+from tools.fx.grooming import numfield
 from tools.fx.grooming.layers import GB_RANGE, MODE_LABELS, MODE_SHORT, SEL_LAYER, VIEW_LABELS
 
 LUCIDE.update({
@@ -75,15 +76,16 @@ def layer_parts(row: dict) -> list[tuple[str, str]]:
     if row.get("painting"):
         parts.append(("painting", TEXT_PRIMARY))   # the word in the text colour: ACCENT on SELECTED is 3.95:1
     kind = row["layer"]
+    if kind != "base" and not row.get("on", True):          # v14: an off row says so instead of its numbers
+        return parts + [("off", TEXT_LABEL)]
+    if kind != "base" and not row.get("parent_on", True):
+        return parts + [("its layer is off", TEXT_LABEL)]
     if kind == "base":
         pass   # no words (W1, note 13: "per lock" said nothing to the user); the row's tooltip has the sentence
     elif kind == "density":
         # the value alone (the column is narrow: "40.4 /c…" was cut); the unit is in the cell's tooltip
         text = _fmt_d(row['density']) + (f", {round(row['opacity'] * 100)}%" if row["opacity"] < 1 else "")
         parts.append((text, TEXT_PRIMARY))
-    elif kind == "influence":
-        # note 49: says what it is, not a density (the user: make it read as a different kind)
-        parts.append(("× Influence" + (f", {round(row['opacity'] * 100)}%" if row["opacity"] < 1 else ""), TEXT_LABEL))
     else:
         short = MODE_SHORT.get(row["mode"], "")
         bits = ([short] if short else []) + ([f"{round(row['opacity'] * 100)}%"] if short or row["opacity"] < 1 else [])
@@ -118,11 +120,6 @@ def make_layer_item(ui, row: dict) -> QTreeWidgetItem:
                                     " (double click or F2 renames)")
         item.setToolTip(U.COL_STATUS, f"Density: {row['density']:g} strands / cm² where its mask is white, opacity"
                                       f" {round(row['opacity'] * 100)}%")
-    elif kind == "influence":
-        icon = _lucide_icon("target", z.px(15), TEXT_META if off else TEXT_LABEL)
-        item.setToolTip(U.COL_NAME, "Influence layer: multiplies the Influence of the locks under its owner where its"
-                                    " mask is darker; adds no hair (double click or F2 renames)")
-        item.setToolTip(U.COL_STATUS, f"Influence × its mask, opacity {round(row['opacity'] * 100)}%")
     elif kind == "fill":
         v = max(0.0, min(1.0, float(row["value"])))
         icon = U._swatch((v, v, v), z.px(14), 0.35 if off else 1.0)
@@ -139,9 +136,10 @@ def make_layer_item(ui, row: dict) -> QTreeWidgetItem:
         item.setToolTip(U.COL_EYE, "Automatic is always on")
     else:
         on = row.get("on", True)
-        color = U.FAINT if on and not row.get("parent_on", True) else TEXT_LABEL
-        item.setData(U.COL_EYE, U.ROLE_ICON, U._eye_icon(on, z.px(16), color))
-        item.setData(U.COL_EYE, U.ROLE_EYE, ("eye" if on else "eye-off", color, z.px(16)))
+        faint = on and not row.get("parent_on", True)
+        color = U.FAINT if faint else TEXT_LABEL
+        item.setData(U.COL_EYE, U.ROLE_ICON, U._check_icon(on, z.px(16), faint))   # v14: a checkbox
+        item.setData(U.COL_EYE, U.ROLE_EYE, ("check" if on else "check-off", color, z.px(16)))
         item.setToolTip(U.COL_EYE, ("On: click to turn it off" if on else "Off: click to turn it on")
                         + ("" if row.get("parent_on", True) else " (its density layer is off)"))
     item.setData(U.COL_EYE, U.ROLE_QUIET, False)
@@ -168,41 +166,16 @@ def expand_layers(ui, collapsed: set) -> None:
 # ---------------------------------------------------------------------------
 # Tree tools (the head of the tree) and the row bar above the tree
 # ---------------------------------------------------------------------------
-def build_tree_tools(ui, head: QHBoxLayout) -> None:
-    def tool(icon: str, tip: str, event: str, *args) -> QToolButton:
-        b = ui._icon_button(icon, tip)
-        b.clicked.connect(lambda: ui._fire(event, *args))
-        head.addWidget(b)
-        return b
-
-    ui._layer_tools = {
-        "density": tool("layers", "New density layer: on the selected row (All locks, a group, one lock)",
-                        "add_density_layer"),
-        "influence": tool("target", "New influence layer: on the selected row; its mask multiplies the locks'"
-                                    " Influence (not density)", "add_influence_layer"),
-        "paint": tool("plus", "New paint layer: in the selected density layer's mask (a fill layer: right click)",
-                      "add_mask_layer", "paint"),
-        "up": tool("chevron-up", "Move up: the layer (the upper layer wins)", "move_layer", True),
-        "down": tool("chevron-down", "Move down: the layer", "move_layer", False),
-        "delete": tool("trash", "Delete: the layer (Del); a density layer goes with its mask. Ctrl+Z brings it back",
-                       "delete_layer"),
-    }
-    update_tree_tools(ui, {})
-
-
 def update_tree_tools(ui, props: dict) -> None:
+    """The shelf's Skin buttons: a mask goes on the density layer picked; a density layer on one row at a time."""
     tools = getattr(ui, "_layer_tools", None)
     if not tools:
         return
     layer = props.get("layer") if props.get("kind") == SEL_LAYER else None
     kind = layer["layer"] if layer else None
-    tools["paint"].setEnabled(kind in ("density", "influence", "paint", "fill"))
-    for name in ("up", "down", "delete"):
-        tools[name].setEnabled(kind in ("density", "influence", "paint", "fill"))
-    one = not (props.get("kind") == "locks" and len(props.get("state", {}).get("ids", ())) > 1)
-    tools["density"].setEnabled(one)
-    if "influence" in tools:
-        tools["influence"].setEnabled(one)
+    for name in ("paint", "fill"):
+        tools[name].setEnabled(kind in config.MASK_PARENT_KINDS + ("paint", "fill"))
+    tools["density"].setEnabled(not (props.get("kind") == "locks" and len(props.get("state", {}).get("ids", ())) > 1))
 
 
 class _RowBar(QWidget):
@@ -254,18 +227,33 @@ def build_row_bar(ui) -> QWidget:
     return bar
 
 
-def _field(ui, text: str, width: int, tip: str, commit) -> QLineEdit:
+def _field(ui, text: str, width: int, tip: str, commit, label: str, units: tuple[str, ...],
+           limit: limits.Limit | None = None) -> QLineEdit:
+    U = _ui()
     f = QLineEdit(text)
     f.setFixedWidth(ui.z.px(width))
     f.setAlignment(Qt.AlignmentFlag.AlignRight)
     f.setToolTip(tip)
 
+    shown = [text]
+
     def done() -> None:
-        raw = f.text().strip().replace(",", ".").rstrip("%").replace("/cm²", "").strip()
-        try:
-            commit(float(raw))
-        except ValueError:
-            f.setText(text)
+        typed = f.text().strip()
+        if typed == shown[0]:
+            return
+        value = numfield.parse(typed, units)
+        if value is None:
+            f.setText(shown[0])
+            ui.set_message(numfield.refusal(typed, label, shown[0]), error=True)
+            return
+        value, note = limits.clamped(limit, label, value)
+        new = numfield.text(value) + ("%" if units == ("%",) else "")
+        f.setText(new)
+        if new != shown[0]:
+            shown[0] = new
+            U.commit_noted(ui, note, lambda: commit(value))
+        elif note:
+            ui.set_message(note, warn=True)
     f.editingFinished.connect(done)
     return f
 
@@ -303,8 +291,7 @@ def show_row_bar(ui, props: dict) -> None:
         return
     z = ui.z
     icon = QLabel()
-    name = {"base": "lock", "density": "layers", "fill": "paint-bucket", "paint": "brush",
-            "influence": "target"}[layer["layer"]]
+    name = {"base": "lock", "density": "layers", "fill": "paint-bucket", "paint": "brush"}[layer["layer"]]
     icon.setPixmap(U._lucide_pixmap(name, z.px(15), ACCENT if layer.get("painting") else TEXT_LABEL))
     bar.head_lay.addWidget(icon)
     title = U._label(layer["name"], "name")
@@ -318,11 +305,10 @@ def show_row_bar(ui, props: dict) -> None:
     if layer["layer"] == "base":
         lay.addWidget(U._label("nothing to blend", "small"))
     elif layer["layer"] == "density":
-        lay.addWidget(_field(ui, f"{layer['density']:g}", 64, "D: strands / cm² where the mask is white",
-                             lambda v: ui._fire("set_layer", lid, density=v)))
+        lay.addWidget(_field(ui, numfield.text(layer["density"]), 72, "D: strands / cm² where the mask is white",
+                             lambda v: ui._fire("set_layer", lid, density=v), "Density", numfield.PER_CM2,
+                             limit=limits.LAYER_DENSITY))
         lay.addWidget(U._label("/cm²", "small"))
-    elif layer["layer"] == "influence":
-        lay.addWidget(U._label("× Influence", "small"))
     else:
         combo = U._Combo()
         combo.setMinimumContentsLength(6)
@@ -334,7 +320,8 @@ def show_row_bar(ui, props: dict) -> None:
         lay.addWidget(combo)
     if layer["layer"] != "base":
         lay.addWidget(_field(ui, f"{round(layer['opacity'] * 100)}%", 62, "Opacity, %",
-                             lambda v: ui._fire("set_layer", lid, opacity=max(0.0, min(100.0, v)) / 100.0)))
+                             lambda v: ui._fire("set_layer", lid, opacity=v / 100.0),
+                             "Opacity", ("%",), limit=limits.LAYER_OPACITY))
     bar.fit()
 
 
@@ -345,9 +332,13 @@ class _ValueRow(QWidget):
     """Name, slider, value: a drag writes once on release (one undo step), a typed value on Enter."""
 
     def __init__(self, ui, label: str, value: float, lo: float, hi: float, commit, unit: str = "",
-                 shown_scale: float = 1.0, tip: str = "", label_w: int = 0, clamp: bool = False) -> None:
+                 shown_scale: float = 1.0, tip: str = "", label_w: int = 0, clamp: bool = False,
+                 limit: limits.Limit | None = None) -> None:
         super().__init__()
-        self._clamp = clamp      # a typed value is kept inside lo..hi too, not only the slider (t71 defect 2)
+        # a typed value is kept inside `limit` (shown units); clamp=True: inside lo..hi too (t71 defect 2)
+        if clamp and limit is None:
+            limit = limits.Limit(lo * shown_scale, hi * shown_scale, unit)
+        self._limit = limit
         U = _ui()
         z = ui.z
         self._lo, self._hi, self._scale, self._commit_cb = lo, hi, shown_scale, commit
@@ -363,6 +354,7 @@ class _ValueRow(QWidget):
         if tip:
             name.setToolTip(tip)
         lay.addWidget(name)
+        self._ui, self._label, self._units = ui, label, numfield.units_of(unit)
         self.slider = U._Slider()
         self.slider.setRange(0, U.SLIDER_STEPS)
         self.slider.setValue(self._steps(self._value))
@@ -371,7 +363,7 @@ class _ValueRow(QWidget):
         self.slider.sliderReleased.connect(lambda: self._commit(self._from(self.slider.value())))
         lay.addWidget(self.slider, stretch=1)
         self.field = QLineEdit(self._text(self._value))
-        self.field.setFixedWidth(z.px(64))
+        self.field.setFixedWidth(z.px(72))
         self.field.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.field.setProperty("inherited", False)
         self.field.editingFinished.connect(self._typed)
@@ -380,7 +372,7 @@ class _ValueRow(QWidget):
             lay.addWidget(U._label(unit, "small"))
 
     def _text(self, v: float) -> str:
-        return f"{v * self._scale:.3g}"
+        return numfield.text(v * self._scale)
 
     def _steps(self, v: float) -> int:
         U = _ui()
@@ -388,7 +380,8 @@ class _ValueRow(QWidget):
         return int(round(min(max(t, 0.0), 1.0) * U.SLIDER_STEPS))
 
     def _from(self, steps: int) -> float:
-        return self._lo + (self._hi - self._lo) * steps / _ui().SLIDER_STEPS
+        v = self._lo + (self._hi - self._lo) * steps / _ui().SLIDER_STEPS
+        return numfield.dragged(v * self._scale) / self._scale
 
     def _moved(self, steps: int) -> None:
         self.field.setText(self._text(self._from(steps)))
@@ -396,15 +389,18 @@ class _ValueRow(QWidget):
             self._commit(self._from(steps))
 
     def _typed(self) -> None:
-        try:
-            v = float(self.field.text().strip().replace(",", ".").rstrip("%")) / self._scale
-        except ValueError:
-            self.field.setText(self._text(self._value))
+        typed, shown = self.field.text().strip(), self._text(self._value)
+        if typed == shown:
             return
-        if self._clamp:
-            v = min(max(v, self._lo), self._hi)
-            self.field.setText(self._text(v))
-        self._commit(v)
+        got = numfield.parse(typed, self._units)
+        if got is None:
+            self.field.setText(shown)
+            self._ui.set_message(numfield.refusal(typed, self._label, shown), error=True)
+            return
+        got, note = limits.clamped(self._limit, self._label, got)
+        v = got / self._scale
+        self.field.setText(self._text(v))
+        _ui().commit_noted(self._ui, note, lambda: self._commit(v))
 
     def _commit(self, v: float) -> None:
         v = round(float(v), 4)
@@ -456,8 +452,7 @@ def _head(ui, props: dict, painting: bool) -> None:
     row.setSpacing(z.px(8))
     layer = props["layer"]
     icon = QLabel()
-    name = {"base": "lock", "density": "layers", "fill": "paint-bucket", "paint": "brush",
-            "influence": "target"}[layer["layer"]]
+    name = {"base": "lock", "density": "layers", "fill": "paint-bucket", "paint": "brush"}[layer["layer"]]
     icon.setPixmap(U._lucide_pixmap(name, z.px(18), ACCENT if painting else TEXT_LABEL))
     row.addWidget(icon)
     title = U._label(props["title"], "title")
@@ -608,7 +603,7 @@ def layer_props(ui, props: dict) -> None:
                                 " button, or right-click a row."))
         lay.addStretch(1)
         return
-    if kind in ("density", "influence"):
+    if kind in config.MASK_PARENT_KINDS:
         sec = _section(ui, "Details", "details")
         sec.addWidget(_rows(ui, details))
         sec = _section(ui, "Values", "values")
@@ -616,16 +611,11 @@ def layer_props(ui, props: dict) -> None:
             lo, hi = props.get("range", (0.0, 400.0))
             sec.addWidget(_ValueRow(ui, "Density", layer["density"], lo, hi,
                                     lambda v: ui._fire("set_layer", lid, density=v), unit="/cm²",
+                                    limit=limits.LAYER_DENSITY,
                                     tip="D: strands per cm² where the mask is white (0: no hair there)"))
             sec.addWidget(_buttons_row(ui, [(f"{p:g}", abs(p - layer["density"]) < 1e-9, f"Density {p:g} / cm²",
                                              (lambda _c=False, p=p: ui._fire("set_layer", lid, density=p)))
                                             for p in props.get("picks", [])], label="Quick picks"))
-        else:       # note 49: an Influence layer has its opacity and owner only
-            sec.addWidget(_ValueRow(ui, "Opacity", layer["opacity"], 0.0, 1.0,
-                                    lambda v: ui._fire("set_layer", lid, opacity=v), clamp=True,
-                                    tip="How much its mask lowers Influence: 0 none, 1 all of it"))
-            if props.get("note"):
-                sec.addWidget(_note(ui, props["note"]))
         U = _ui()
         row = QHBoxLayout()
         row.setSpacing(z.px(8))
@@ -686,7 +676,8 @@ def layer_props(ui, props: dict) -> None:
                                     for p in props.get("value_picks", [])], label="Grey"))
     lo, hi = props.get("radius_range", (0.1, 5.0))
     sec.addWidget(_ValueRow(ui, "Radius", float(brush.get("radius_cm", 1.0)), lo, hi,
-                            lambda v: ui._fire("set_brush", radius_cm=v), unit="cm"))
+                            lambda v: ui._fire("set_brush", radius_cm=v), unit="cm",
+                            limit=limits.BRUSH["radius_cm"]))
     sec.addWidget(_ValueRow(ui, "Softness", float(brush.get("soft", 0.5)), 0.0, 1.0,
                             lambda v: ui._fire("set_brush", soft=v), unit="%", shown_scale=100.0,
                             tip="Share of the radius over which a dab fades out", clamp=True))
@@ -861,8 +852,6 @@ def layer_menu(ui, row: dict, menu: QMenu) -> None:
     if kind == "base":
         menu.addAction(_lucide_icon("layers", z.px(15)), "New density layer").triggered.connect(
             lambda: ui._fire("add_density_layer"))
-        menu.addAction(_lucide_icon("target", z.px(15)), "New influence layer").triggered.connect(
-            lambda: ui._fire("add_influence_layer"))
         return
     if kind == "paint":
         menu.addAction(_lucide_icon("brush", z.px(15)), "Paint" if not row.get("painting") else "Paint off").triggered.connect(
@@ -875,11 +864,9 @@ def layer_menu(ui, row: dict, menu: QMenu) -> None:
         lambda: ui._fire("add_mask_layer", "paint"))
     menu.addAction(_lucide_icon("paint-bucket", z.px(15)), "New fill layer").triggered.connect(
         lambda: ui._fire("add_mask_layer", "fill"))
-    if kind in ("density", "influence"):
+    if kind in config.MASK_PARENT_KINDS:
         menu.addAction(_lucide_icon("layers", z.px(15)), "New density layer").triggered.connect(
             lambda: ui._fire("add_density_layer"))
-        menu.addAction(_lucide_icon("target", z.px(15)), "New influence layer").triggered.connect(
-            lambda: ui._fire("add_influence_layer"))
     menu.addSeparator()
     on = row.get("on", True)
     menu.addAction(_lucide_icon("eye-off" if on else "eye", z.px(15)), "Turn off" if on else "Turn on").triggered.connect(
@@ -954,6 +941,5 @@ def close_settings(ui) -> None:
         ui.show_properties(ui._props)
 
 
-__all__ = ["add_layers", "expand_layers", "build_paint_strip", "build_row_bar", "build_tree_tools", "layer_menu", "layer_props",
+__all__ = ["add_layers", "expand_layers", "build_paint_strip", "build_row_bar", "layer_menu", "layer_props",
            "make_layer_item", "set_paint_state", "show_row_bar", "show_settings", "update_tree_tools"]
-

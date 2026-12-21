@@ -18,8 +18,8 @@ The publish is what a crowd is in USD:
 ```
 /_protos            class prim; every pose exported once (mesh, material, UV), no transform
 /_materials         the materials those poses use
-/Geo/<School>       PointInstancer: ids, positions, orientations, scales, protoIndices per frame
-/Geo/<School>/Prototypes/pNNN   internal references to /_protos/pNNN
+/geo/<School>       PointInstancer: ids, positions, orientations, scales, protoIndices per frame
+/geo/<School>/Prototypes/pNNN   internal references to /_protos/pNNN
 ```
 
 sh011 result: 1,485 prims (1,428 meshes), 756 fish at frame 27, 55 MB, frames 0-60 at 30 fps.

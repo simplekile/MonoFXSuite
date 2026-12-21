@@ -212,7 +212,7 @@ def _build_hda():
 
 def test_input_labels_are_four():
     bh = _build_hda()
-    assert bh.INPUT_LABELS[3] == "Animated scalp" and len(bh.INPUT_LABELS) == 4
+    assert bh.INPUT_LABELS[3] == "Animated scalp" and len(bh.INPUT_LABELS) == 5   # v0.4 W6: input 4 "Sim guides"
 
 
 def test_most_skin_group_is_the_group_that_gave_most():
@@ -378,6 +378,8 @@ class _RawNode:
         self.p = _RawParm()
 
     def parm(self, name):
+        if name == config.MEASURED_PARM:      # t169: a node of an HDA without it keeps everything in groom_data
+            return None
         assert name == config.DATA_PARM
         return self.p
 
@@ -630,6 +632,23 @@ def test_the_strand_turn_runs_after_the_smoothing_and_the_clump():
     assert "if (len(tl0) == 0) return;" in src  # no tilt: nothing written
     body = inspect.getsource(build_hda._fx_pass)      # W3: one pass of the stack, its nodes
     assert 'w("strand_tilt", VEX_STRAND_TILT_APPLY, PRIM, [fb, begin])' in body
-    order = config.EFFECT_BASE_ORDER
+    data = model.GroomData(locks=[model.Lock(id=1, name="a", group="g")])
+    for kind in ("clump", "length", "frizz"):
+        data.put_effect(kind, ("all",))
+    order = [e.kind for e in data.effects]
     assert order.index("clump") < order.index("tilt") < order.index("length") < order.index("frizz")
     assert "tilt_at(" in build_hda.VEX_MESH_CARRY and "edit_tilt" in build_hda.VEX_SPINE_EDIT
+
+
+def test_a_drawn_lock_on_an_older_rules_split_is_added_and_dropped_without_taking_anyones_skin():
+    # F5: that split is never split again piece by piece, so the new lock becomes a co-owner of its footprint
+    values = {"owner_dist": [0.1, 0.2], "owner_div": []}
+    own, new = ga.add_owner([1, 2], values, 7)
+    assert own == [1, 2, 7] and new["owner_dist"] == [0.1, 0.2, -1.0]
+    assert new["owner_div"] == [2.0, 2.0, 1.0]                          # the others keep their half, 7 all of it
+    assert ga.add_owner(own, new, 7) == (own, new)                      # once only
+    assert ga.add_owner([1, 2], {"owner_div": [1.0, 1.0]}, 7)[1]["owner_div"] == [1.0, 1.0, 1.0]
+    assert ga.add_owner([1, 2], {"owner_weight": [1.0, 0.5]}, 7)[1]["owner_div"] == [1.5, 3.0, 1.0]
+    assert ga.add_owner([], {"owner_div": []}, 7) == ([7], {"owner_div": []})
+    assert ga.drop_owners(own, new, {7}) == ([1, 2], values)            # deleting it puts the point back
+    assert ga.drop_owners([7], {"owner_dist": [-1.0]}, {7}) == ([], {"owner_dist": []})

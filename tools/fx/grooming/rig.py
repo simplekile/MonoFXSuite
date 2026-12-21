@@ -26,7 +26,7 @@ RIG_MAP_VERSION = 1
 RIG_MAP_NAME = "rig_map.json"
 ROOT_BONE = "c_hair_root.x"
 SIDES = ("l", "r", "x")
-CENTRE_BAND_CM = 1.0        # P8: the centre band's whole width, |x - centre| <= half of it is ".x"
+CENTRE_BAND_CM = config.RIG_SIDE_BAND_CM   # P8: the centre band's whole width, |x - centre| <= half of it is ".x"
 LONG_BONE_FACTOR = 2.0      # P14: warn when a bone is over this many times its first length
 IDENTITY = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))      # rows X, Y, Z
 _EPS = 1e-9
@@ -175,17 +175,24 @@ def _free(base: str, taken: set[str]) -> str:
         i += 1
 
 
-def side_of(root_x: float, centre_x: float, unit_cm: float, band_cm: float = CENTRE_BAND_CM) -> str:
-    """P8: the root against the scalp's centre plane x = `centre_x`."""
-    off = (float(root_x) - float(centre_x)) * float(unit_cm)
+def side_of(x: float, centre_x: float, unit_cm: float, band_cm: float = CENTRE_BAND_CM) -> str:
+    """P8: an x (the lock's tip, `auto_side`) against the scalp's centre plane x = `centre_x`."""
+    off = (float(x) - float(centre_x)) * float(unit_cm)
     if abs(off) <= band_cm * 0.5 + _EPS:
         return "x"
     return "l" if off > 0 else "r"
 
 
+def auto_side(guide: Sequence[Point], centre_x: float, unit_cm: float) -> str:
+    """P8's Auto: the side a lock gets when the artist set none (`Lock.side` None). The one place the rule reads the
+    guide, so a change of the point it measures stays here. The TIP (the user's pick, 2026-12-14): where the lock ends
+    up hanging; its root may lie on a parting at the centre while the lock falls to one side (Helen's fringe)."""
+    return side_of(guide[-1][0], centre_x, unit_cm)
+
+
 def _side(lock: LockGuide, centre_x: float, unit_cm: float) -> str:
     if lock.side is None:
-        return side_of(lock.guide[0][0], centre_x, unit_cm)
+        return auto_side(lock.guide, centre_x, unit_cm)
     if lock.side not in SIDES:
         raise ValueError(f"{lock.name}: side must be one of {', '.join(SIDES)}, not {lock.side!r}")
     return lock.side
@@ -308,14 +315,18 @@ def _place(lock: LockGuide, count: int, before: RigLock | None = None):
 # ---------------------------------------------------------------------------
 # Rename bones
 
+class NothingToRename(ValueError):
+    """Rename bones has nothing to do on a lock: no published bones, or they are named that already."""
+
+
 def rename_bones(record: RigRecord | None, pending: Sequence[RigPending], lock: LockGuide, *,
                  centre_x: float, unit_cm: float) -> list[RigPending]:
     """The "Rename bones" command on one lock: its chain's names derived again from the lock's name and side as they
-    are now, carried out by the next publish. Returns the new pending list (`pending` is left alone). ValueError when
-    the lock has no published bones, or they are named that already."""
+    are now, carried out by the next publish. Returns the new pending list (`pending` is left alone).
+    `NothingToRename` when the lock has no published bones, or they are named that already."""
     entry = None if record is None else record.entry(lock.lock_id)
     if entry is None or entry.gone:
-        raise ValueError(f"{lock.name} has no bones published: they take its name at the next publish")
+        raise NothingToRename(f"{lock.name} has no bones published: they take its name at the next publish")
     others = [p for p in pending if p.lock_id != lock.lock_id]
     _checked(lock)
     side = _side(lock, centre_x, unit_cm)
@@ -323,8 +334,28 @@ def rename_bones(record: RigRecord | None, pending: Sequence[RigPending], lock: 
     if (base, side) == (entry.name, entry.side):
         if len(others) != len(pending):         # named back: the pending rename is dropped
             return others
-        raise ValueError(f"{lock.name}: its bones are already named {entry.name}, side {entry.side}")
+        raise NothingToRename(f"{lock.name}: its bones are already named {entry.name}, side {entry.side}")
     return others + [RigPending(lock.lock_id, base, side)]
+
+
+def rename_plan(record: RigRecord | None, pending: Sequence[RigPending], locks: Sequence[LockGuide], *,
+                centre_x: float, unit_cm: float) -> tuple[list[RigPending], dict[str, list[int]]]:
+    """Rename bones on several locks, one after the other: (the new pending list, the lock ids by what happens).
+    "rename": takes new names at the next publish. "cancel": named back, a waiting rename is dropped. "same": nothing
+    to do (no published bones, already named so, or already waiting to be)."""
+    out: dict[str, list[int]] = {"rename": [], "cancel": [], "same": []}
+    now = list(pending)
+    for lock in locks:
+        old = next((p for p in now if p.lock_id == lock.lock_id), None)
+        try:
+            after = rename_bones(record, now, lock, centre_x=centre_x, unit_cm=unit_cm)
+        except NothingToRename:
+            out["same"].append(lock.lock_id)
+            continue
+        new = next((p for p in after if p.lock_id == lock.lock_id), None)
+        out["cancel" if new is None else "same" if new == old else "rename"].append(lock.lock_id)
+        now = after
+    return now, out
 
 
 def rename_pairs(old: str, new: str, joints: int) -> list[tuple[str, str]]:
@@ -535,6 +566,34 @@ def to_json(record: RigRecord) -> str:
                       sort_keys=True)
 
 
+def chains_view(record: RigRecord) -> list[dict]:
+    """Every chain as W4b's Blender import reads it (`hair_rig_import_logic.gone_bones`): lock id, the bones' base and
+    side, gone, and the names as "controls" / "deform" / "end"."""
+    out = []
+    for e in record.locks:
+        names = e.bones()
+        out.append({"lock_id": e.lock_id, "name": e.name, "side": e.side, "gone": bool(e.gone),
+                    "names": {"controls": names["control"], "deform": names["deform"], "end": names["end"]}})
+    return out
+
+
+def rig_map_text(record: RigRecord, point_table: dict | None = None) -> str:
+    """`_grooming/rig_map.json` as Publish writes it (W4): the record (`to_json`), `chains` for readers without
+    MonoFX (W4b's import reads `gone` there), and the rig mesh's point-order table (`shot.point_table`, keyed by mesh
+    name) when given. `from_json` reads the record back and leaves the other two to their readers."""
+    raw = json.loads(to_json(record))
+    raw["chains"] = chains_view(record)
+    if point_table is not None:
+        raw["point_table"] = point_table
+    return json.dumps(raw, indent=1, allow_nan=False, sort_keys=True)
+
+
+def point_table_of(text: str) -> dict | None:
+    """The point-order table a `rig_map.json` holds (W5's fallback match), None for one written before W4."""
+    table = json.loads(text).get("point_table")
+    return table if isinstance(table, dict) else None
+
+
 def from_json(text: str) -> RigRecord:
     """The record of a `rig_map.json`. It holds the frozen names, so one that does not add up is refused, never
     repaired: ValueError."""
@@ -542,6 +601,8 @@ def from_json(text: str) -> RigRecord:
         raw = json.loads(text)
         if not isinstance(raw, dict):
             raise ValueError("not a record")
+        raw.pop("point_table", None)
+        chains = raw.pop("chains", None)
         schema = int(raw.pop("schema"))
         if schema > RIG_MAP_VERSION:
             raise ValueError(f"made by a newer MonoFX (schema {schema}): update MonoFX")
@@ -557,6 +618,8 @@ def from_json(text: str) -> RigRecord:
                 raise ValueError(f"{entry.lock_name}: {entry.joints} bones do not match its joints")
             if want != entry.bones():
                 raise ValueError(f"{entry.lock_name}: its bone names do not match its base, side and count")
+        if chains is not None and chains != chains_view(record):
+            raise ValueError("its chains do not match its record")
         return record
     except (KeyError, TypeError, ValueError) as e:
         raise ValueError(f"{RIG_MAP_NAME} cannot be read: {e}") from None
@@ -584,7 +647,102 @@ def last_rig_map(publish_dir: str) -> RigRecord | None:
 
 
 # ---------------------------------------------------------------------------
+# W4: whether a publish writes the hair rig
+
+def publish_has_rig(copy: RigRecord | None, excluded: Sequence[bool]) -> bool:
+    """Whether Publish writes the rig's three files: a lock that grows a chain (`excluded`: each lock's flag), or a
+    record to carry on (its chains stay, gone ones too). A groom with neither (no locks, never rigged) publishes
+    exactly the files it did before W4: an empty skeleton would be no rig at all."""
+    return copy is not None or any(not x for x in excluded)
+
+
+# ---------------------------------------------------------------------------
 # P2: the scene's copy against the last publish
+
+def _version_number(version: str) -> int | None:
+    m = _VERSION_RE.match(version or "")
+    return int(m.group(1)) if m else None
+
+
+@dataclass
+class Adoption:
+    """The last publish's record taken into a scene that has no copy of it, or an older one (W8 F1: one undo after
+    Publish, or the scene reopened as last saved, left the copy behind and P2 refused every publish after).
+
+    `record` is the published record itself, never changed: P2 compares the copy with it byte for byte. `auto` when
+    every chain still live in it finds its lock in the scene by lock id with the lock name it was published with:
+    Publish takes it without asking. Else `missing` (no lock with that id) and `renamed` (the id is there under
+    another name, maybe another lock) stop it until the artist says "Use vNNN's bone names": a missing lock's chain
+    is then gone (W3), a renamed one keeps its bones' names as any renamed lock does."""
+    record: RigRecord
+    pending: list[RigPending]
+    missing: list[str] = field(default_factory=list)     # lock names as published
+    renamed: list[tuple[str, str]] = field(default_factory=list)    # (published lock name, the scene's)
+
+    @property
+    def version(self) -> str:
+        return self.record.version
+
+    @property
+    def auto(self) -> bool:
+        return not self.missing and not self.renamed
+
+    def done_text(self) -> str:
+        """The result line once taken."""
+        text = f"took {self.version}'s bone names from its publish"
+        if self.missing:
+            text += (f"; {len(self.missing)} of its chains have no lock here and go at the next publish "
+                     f"({logic.names_text(self.missing)})")
+        if self.renamed:
+            text += f"; {len(self.renamed)} kept by lock id under another name ({self._renamed_text()})"
+        return text
+
+    def _renamed_text(self) -> str:
+        return logic.names_text([f"{old} now {new}" for old, new in self.renamed])
+
+    def ask_text(self) -> str:
+        """Why it was not taken by itself, and the way on."""
+        parts = []
+        if self.missing:
+            parts.append(f"{len(self.missing)} of its chains have no lock here ({logic.names_text(self.missing)})")
+        if self.renamed:
+            parts.append(f"{len(self.renamed)} of its chains have their lock id under another name "
+                         f"({self._renamed_text()})")
+        return (f"{self.version} has a hair rig and this scene has no copy of it: {'; '.join(parts)}. "
+                f"Use {self.version}'s bone names to go on: the others keep theirs, chains without a lock go")
+
+
+def adoption(copy: RigRecord | None, pending: Sequence[RigPending], published: RigRecord | None,
+             locks: Sequence[tuple[int, str]]) -> Adoption | None:
+    """The publish's record for a scene whose copy is missing or older (`locks`: the scene's (id, name), excluded
+    ones too), or None when there is nothing to take: no publish with a record, the copy is it already, or the copy
+    is as new or newer (a copy that differs at the same version, or one ahead of the folder, stays P2's refusal:
+    taking the folder's would undo what the scene says was published). Pending renames the record already holds
+    are dropped; the others stay pending."""
+    if published is None or copy == published:
+        return None
+    if copy is not None:
+        have, newest = _version_number(copy.version), _version_number(published.version)
+        if have is None or newest is None or have >= newest:
+            return None
+    names = {int(i): n for i, n in locks}
+    missing: list[str] = []
+    renamed: list[tuple[str, str]] = []
+    for entry in published.locks:
+        if entry.gone:
+            continue                    # gone already: comes back with its names if its lock does (W3)
+        if entry.lock_id not in names:
+            missing.append(entry.lock_name or f"lock {entry.lock_id}")
+        elif names[entry.lock_id] != entry.lock_name:
+            renamed.append((entry.lock_name or f"lock {entry.lock_id}", names[entry.lock_id]))
+    keep = []
+    for p in pending:
+        e = published.entry(p.lock_id)
+        if e is not None and (e.name, e.side) == (p.name, p.side):
+            continue
+        keep.append(p)
+    return Adoption(record=_copy(published), pending=keep, missing=missing, renamed=renamed)
+
 
 def publish_refusal(copy: RigRecord | None, published: RigRecord | None) -> str:
     """"" when Publish may go on: the scene's copy equals the last publish's record (or neither exists). Else the

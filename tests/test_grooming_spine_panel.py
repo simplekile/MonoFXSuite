@@ -25,7 +25,7 @@ CURVE = [(0.0, 0.0, 0.0), (0.0, 0.05, 0.0), (0.0, 0.1, 0.02), (0.0, 0.14, 0.05)]
 def _data() -> GroomData:
     data = GroomData(asset="char_Helen", groups=[Group(id="fringe", name="Fringe"), Group(id="back", name="Back")],
                      locks=[Lock(id=1, name="fringe_01", group="fringe", spine=[(0.0, 0.0, 0.0)] * 5),
-                            Lock(id=2, name="fringe_02", group="fringe", overrides={"clump": 0.8}),
+                            Lock(id=2, name="fringe_02", group="fringe", overrides={"width_mult": 0.8}),
                             Lock(id=3, name="back_01", group="back"),
                             Lock(id=4, name="back_02", group="back")])
     data.locks.append(Lock(id=5, name="drawn_01", group="back", source=config.SOURCE_DRAWN, curve=list(CURVE),
@@ -127,8 +127,7 @@ def _state_module(steps: bool = False):
         names += ["escape", "set_step"]
     mod = SimpleNamespace(**{n: rec(n) for n in names})
     mod.current_tool = lambda: now["tool"]
-    if steps:
-        mod.current_step = lambda: now["step"]
+    mod.current_step = lambda: now["step"]
     mod.calls, mod.now = calls, now
     return mod
 
@@ -197,7 +196,7 @@ def test_shape_who_and_typed_values() -> None:
     assert S.who_text([]) == S.SELECT_A_LOCK
     assert S.who_text([data.lock(1)]) == "fringe_01, edited"
     assert S.who_text([data.lock(1), data.lock(2)]) == "2 locks, 1 edited"
-    assert S.clean_value("width_cm", "2,5") == 2.5 and S.clean_value("width_cm", "0") is None
+    assert S.clean_value("width_cm", "2.5 cm") == 2.5 and S.clean_value("width_cm", "2,5") is None and S.clean_value("width_cm", "0") is None
     assert S.clean_value("taper", 3) == 1.0 and S.clean_value("thick_cm", "nan") is None
     assert S.clean_value("taper", "x") is None
 
@@ -291,6 +290,26 @@ def test_a_group_counts_as_its_locks_and_hidden_ones_get_no_handles(env) -> None
     assert "back_02 is hidden" in view.messages[-1][0]
     rows = view.tree
     assert _child(rows, 3)["editing"] and not _child(rows, 4)["editing"]
+
+
+def test_a_lock_picked_in_select_reads_editing_only_once_edit_starts(env) -> None:
+    """t179 (the user, 2026-12-12): Edit points on, a lock picked in its Select step is only selected; "editing"
+    comes with the Edit step (Enter, a double-click, a handle dragged) and goes with Esc back to Select."""
+    adapter, view, c = env
+    adapter.points_state = _state_module(steps=True)
+    c.set_tool(S.TOOL_POINTS)
+    assert adapter.points_state.now["step"] == "select"
+    c.select_locks([1])
+    c.poll()
+    rows = c.tree_rows(c.data())
+    assert not _child(rows, 1)["editing"]
+    assert c.enter_key() and adapter.points_state.now["step"] == "edit"
+    c.poll()
+    assert _child(view.tree, 1)["editing"] and not _child(view.tree, 2)["editing"]
+    adapter.points_state.now["step"] = "select"            # Esc in the viewport: back to Select
+    c._on_tool_record(None)
+    c.poll()
+    assert not _child(view.tree, 1)["editing"]
 
 
 def test_handles_follow_the_selection_while_edit_points_is_on(env) -> None:
@@ -469,12 +488,12 @@ def _flat(rows):
 def test_next_lock_goes_to_the_state(env) -> None:
     adapter, view, c = env
     c.set_tool(S.TOOL_DRAW)
-    assert ("set_new_lock", (2.0, 0.6, 0.3)) in adapter.points_state.calls
+    assert ("set_new_lock", (2.0, 0.6, config.DRAWN_TAPER_NEW)) in adapter.points_state.calls
     c.set_new_lock(width_cm="2.5", taper="0.8")
     assert adapter.points_state.calls[-1] == ("set_new_lock", (2.5, 0.6, 0.8))
     assert view.tools[1]["width_cm"] == 2.5
-    c.set_new_lock(thick_cm="-1")
-    assert view.messages[-1][1] and c.new_lock["thick_cm"] == 0.6
+    c.set_new_lock(thick_cm="-1")                        # past the hard range: clamped to its end, and said
+    assert "set to" in view.messages[-1][0] and c.new_lock["thick_cm"] == config.DRAWN_THICK_RANGE_CM[0]
 
 
 def test_redraw_is_the_only_held_mode_and_toggles(env) -> None:
@@ -591,6 +610,39 @@ def test_a_drawn_lock_shows_its_shape_and_the_shot_warning(env) -> None:
     assert d["In shots"][1].startswith("at rest") and d["In shots"][2] == S.WARN_COLOR
     shape = props["drawn_shape"]
     assert shape["ids"] == [5] and shape["values"]["width_cm"]["value"] == 2.0 and props["drawn_ids"] == [5]
+    assert "ramp" not in shape["values"]["taper"]
+
+
+def test_tip_taper_reads_0_pointed_and_says_when_a_ramp_overrides_it(env) -> None:
+    """t149: the tooltip had 0 and 1 the wrong way round (taper = the share LEFT at the tip), and a Width / Depth ramp
+    replaces Tip taper with no word in the panel (every Goat drawn lock had one)."""
+    from tools.fx.grooming import logic, points_keys as pk
+    assert "0 = pointed" in S.TAPER_TIP and "blunt" not in S.TAPER_TIP
+    w, _d = logic.drawn_profile([1.0], 2.0, 0.6, 0.0)
+    assert w[0] == 0.0                                   # 0 really is a point
+    assert "0 pointed" in next(e[3] for e in pk.TOOLBAR if e[0] == "taper")
+    adapter, view, c = env
+    data = adapter.read_data(None)
+    data.lock(5).width_ramp = [[0.0, 1.0], [1.0, 0.2]]
+    adapter.text = data.to_json()
+    c.refresh()
+    c.select_locks([5])
+    taper = view.props["drawn_shape"]["values"]["taper"]
+    assert taper["ramp"] == "Width" and "Width ramp" in S.TAPER_RAMP_TIP.format(which=taper["ramp"])
+
+
+def test_a_new_drawn_lock_ends_in_a_point_and_old_ones_keep_their_taper() -> None:
+    """t149, the user's pick: new drawn locks get taper 0; a stored lock keeps its own (byte-equal scenes), and a
+    lock stored without one still reads 0.3."""
+    from tools.fx.grooming import points_keys as pk
+    assert config.DRAWN_TAPER_NEW == 0.0 and config.DRAWN_TAPER_DEFAULT == 0.3
+    assert pk.ToolRecord().taper == 0.0
+    data = _data()
+    lk = data.add_drawn_lock("back", list(CURVE), 2.0, 0.6)
+    assert lk.taper == 0.0
+    back = GroomData.from_json(data.to_json())
+    assert back.lock(5).taper == 0.3 and back.lock(lk.id).taper == 0.0
+    assert back.to_json() == data.to_json()
 
 
 def test_drawn_values_write_one_step_and_become_the_next_locks(env) -> None:
@@ -757,7 +809,10 @@ def test_panel_rows_words_icon_and_filter(app, prefs) -> None:
     words = [t for t, _c in U._RowDelegate.parts(row5)]
     assert words[-2:] == ["drawn", SP.WARN_ICON]
     groups = [it.data(U.COL_NAME, U.ROLE_ROW) for k, it in ui._rows.items() if k[0] == "group"]
-    assert groups and all(U._RowDelegate.parts(g)[0][0].endswith((" lock", " locks")) for g in groups)
+    # A5 look B: a group's first word is its strands when known, else its lock count (then in the tooltip)
+    assert groups and all(U._RowDelegate.parts(g)[0][0] == (f"{g['strands']:,}" if g.get("strands") is not None
+                                                            else f"{g['count']} lock{'s' if g['count'] != 1 else ''}")
+                          for g in groups)
     assert S.AT_REST_TIP in ui._rows[("locks", 5)].toolTip(U.COL_STATUS)
     assert U.FILTER_WORDS["edited"](row1) and not U.FILTER_WORDS["own"](row1)
     row2 = ui._rows[("locks", 2)].data(U.COL_NAME, U.ROLE_ROW)
@@ -789,12 +844,35 @@ def test_panel_reset_in_properties_drawn_section_and_delete_key(app, prefs) -> N
     c.select_locks([5])
     ui.set_selection(c.selection)
     app.processEvents()
-    assert ui._layer_tools["delete"].isEnabled()
     assert any(b.objectName() == "DeleteLock" for b in ui._props_widget.findChildren(QToolButton))
     ui._tree.setFocus()
     QTest.keyClick(ui._tree, Qt.Key.Key_Delete)
     app.processEvents()
     assert adapter.calls[-1] == ("delete", (5,))
+    ui.close()
+
+
+def test_panel_tip_taper_row_says_ramp_and_its_tooltip(app, prefs) -> None:
+    """t149: Drawn shape's Tip taper row reads "(ramp)" when a ramp sets the profile, and its tooltip says 0 = pointed."""
+    from PySide6.QtWidgets import QLabel
+
+    adapter, ui, c = _qt(app)
+    c.select_locks([5])
+    ui.set_selection(c.selection)
+    app.processEvents()
+    texts = [w.text() for w in ui._props_widget.findChildren(QLabel)]
+    assert "Tip taper" in texts and "Tip taper (ramp)" not in texts
+    data = adapter.read_data(None)
+    data.lock(5).depth_ramp = [[0.0, 1.0], [1.0, 0.0]]
+    adapter.text = data.to_json()
+    c.refresh()
+    c.select_locks([5])
+    ui.set_selection(c.selection)
+    app.processEvents()
+    row = [w for w in ui._props_widget.findChildren(QLabel) if w.text() == "Tip taper (ramp)"]
+    assert row
+    tips = [w.toolTip() for w in row[0].parentWidget().findChildren(QLabel)] + [row[0].parentWidget().toolTip()]
+    assert any("Depth ramp" in t for t in tips), tips
     ui.close()
 
 
@@ -837,7 +915,7 @@ def _helen(adapter) -> None:
                      locks=locks)
     for lid in (2, 4):
         data.lock(lid).spine = [(0.0, 0.0, 0.0)] * 5
-    data.lock(8).overrides = {"clump": 0.6}
+    data.lock(8).overrides = {"width_mult": 0.6}
     moved = [(0.0, 0.0, 0.0), (0.0, 0.07, 0.0), (0.0, 0.1, 0.02), (0.0, 0.14, 0.09)]
     data.locks.append(Lock(id=901, name="drawn_02", group="back", source=config.SOURCE_DRAWN, curve=moved,
                            drawn_curve=list(CURVE), width_cm=2.0, depth_cm=0.8, taper=0.5))
@@ -925,15 +1003,16 @@ def test_compact_rows_follow_the_selection_shown(app, prefs) -> None:
 
 
 def test_settings_hint_shows_every_word_on_a_narrow_column(app, prefs) -> None:
-    """The SETTINGS heading's hint wraps (one line asked for 401 px and pushed the whole pane wider)."""
+    """v13 / v14: the marks' legend above the rows wraps (a hint on one line asked for 401 px and pushed the pane
+    wider)."""
     from PySide6.QtWidgets import QLabel
 
     adapter, ui, c = _qt(app)
     c.select(ctl.SEL_GROUP, ("back",))
     app.processEvents()
-    hint = next(lab for lab in ui._props_widget.findChildren(QLabel) if lab.text().startswith("bold: set here"))
-    assert hint.text() == "bold: set here, grey: inherited"    # W1 (note 21): the rest is its tooltip
-    assert "The last column: levels below" in hint.toolTip()
+    hint = next(lab for lab in ui._props_widget.findChildren(QLabel) if lab.text().startswith("set on this group"))
+    assert hint.text().startswith("set on this group; the rest come from")
+    assert not any(lab.text().startswith("bold: set here") for lab in ui._props_widget.findChildren(QLabel))
     assert hint.wordWrap() and hint.minimumSizeHint().width() < ui.z.px(150)
     ui.close()
 
@@ -1093,6 +1172,25 @@ def test_the_selection_follows_the_picks_parm_only(penv) -> None:
     assert view.tools[1]["who"] == S.SELECT_A_LOCK
 
 
+def test_a_click_on_hair_fills_properties_once(penv) -> None:
+    """The click changes the picks and the state's record: the rows and Properties came twice in one poll (two reads of
+    the node, 2 x ~100 ms on Helen)."""
+    adapter, view, c = penv
+    c.select_locks([1])
+    c.set_tool(S.TOOL_POINTS)
+    c.poll()
+    shown: list = []
+    show = view.show_properties
+    view.show_properties = lambda props: (shown.append(props["title"]), show(props))
+    adapter.picks_text = adapter.pk.Picks([2]).to_json()
+    c._tool_dirty = True                                    # `_on_tool_record`: the state's message, its tool
+    c.poll()
+    assert c.selection == ("locks", (2,)) and view.selection == ("locks", (2,)) and len(shown) == 1
+    adapter.picks_text = adapter.pk.Picks([3]).to_json()    # the picks alone (N, an undo)
+    c.poll()
+    assert c.selection == ("locks", (3,)) and len(shown) == 2
+
+
 def test_the_tilt_field_sets_the_picked_handles_in_one_step(penv) -> None:
     import math
 
@@ -1158,11 +1256,21 @@ def test_properties_show_the_tilt_of_the_handles(penv) -> None:
     assert "Tilt" not in dict(d[:2] for d in view.props["details"])
 
 
+def test_the_next_lock_refuses_a_comma_and_keeps_its_width(penv) -> None:
+    adapter, view, c = penv
+    before = dict(c.new_lock)
+    c.set_new_lock(width_cm="2,5")
+    assert c.new_lock == before
+    assert view.messages[-1][0].startswith('"2,5" is not a number: ') and view.messages[-1][1]
+    c.set_new_lock(width_cm="5/2")
+    assert c.new_lock["width_cm"] == 2.5
+
+
 def test_tilt_texts_and_degrees() -> None:
     import math
 
-    assert S.parse_degrees("12") == 12.0 and S.parse_degrees(" -7,5 deg ") == -7.5 and S.parse_degrees("30°") == 30
-    assert S.parse_degrees("nan") is None and S.parse_degrees("inf") is None and S.parse_degrees("") is None
+    assert S.parse_degrees("12") == 12.0 and S.parse_degrees(" -7.5 deg ") == -7.5 and S.parse_degrees("30°") == 30
+    assert S.parse_degrees("-7,5") is None and S.parse_degrees("nan") is None and S.parse_degrees("inf") is None and S.parse_degrees("") is None
     assert S.deg_text(12.04) == "12°" and S.deg_text(-0.01) == "0°" and S.deg_text(-7.5) == "-7.5°"
     assert S.handle_name(0) == "root" and S.handle_name(2) == "handle 3"
     lk = Lock(id=9, name="x", group="g", tilt=[0.0, math.radians(45)])
@@ -1202,3 +1310,76 @@ def test_the_view_bar_never_lays_a_toggle_over_a_combo(app, prefs, monkeypatch) 
         if wrapped is not None:
             assert (toggles[0][1] > combos[0][1] + combos[0][3] - 1) == wrapped, (scale, width, toggles, combos)
         ui.close()
+
+
+LONG_NAME = "hair_back_left_side_behind_the_ear_long_lock_04"
+STALE = ["hair_back_04: measured from the mesh", "Regions were split by an older rule: Update regions"]
+
+
+@pytest.mark.parametrize("what", ["overview", "lock", "group", "drawn lock"])
+@pytest.mark.parametrize("scale", [1.0, 1.5])
+def test_long_texts_never_widen_properties(app, prefs, real_font, monkeypatch, scale, what) -> None:
+    """The reasons regions are out of date (W8 F4: one line, a sideways scroll bar) and a lock or group renamed without
+    spaces wrap inside the pane."""
+    from PySide6.QtWidgets import QLabel
+
+    from tools.fx.grooming import ui as U
+
+    monkeypatch.setattr(U, "houdini_scale", lambda: scale)
+    adapter = SpineAdapter()
+    _helen(adapter)
+    data = adapter.read_data(adapter.node)
+    data.regions_stale, data.stale_why = True, list(STALE)
+    data.lock(3).name = data.lock(901).name = LONG_NAME
+    data.groups[0].name = LONG_NAME + "_group"   # "bang": the group row selected below
+    adapter.text = data.to_json()
+    ui = U.GroomingUI()
+    c = ctl.GroomController(adapter, ui)
+    ctl.bind(ui, c)
+    c.set_node(adapter.node)
+    if what != "overview":
+        kind, ids = {"group": (ctl.SEL_GROUP, ("bang",))}.get(what) or SELECTIONS[what]
+        c.select(kind, ids)
+        ui.set_selection(c.selection)
+    ui.show()
+    cut = []
+    for width in (400, 760, 1100):
+        ui.resize(int(width * scale), int(820 * scale))
+        for _ in range(4):
+            app.processEvents()
+        need, room = ui._props_widget.minimumSizeHint().width(), ui._scroll.viewport().width()
+        if need > room or ui._scroll.horizontalScrollBar().maximum():
+            cut.append((width, need, room))
+    shown = [w.text().replace("\u200b", "") for w in ui._props_widget.findChildren(QLabel)]
+    ui.close()
+    assert not cut, cut
+    if what == "overview":
+        assert "out of date: " + "; ".join(STALE) in shown   # every reason still in words
+    else:
+        assert any(LONG_NAME in s for s in shown)
+
+
+def test_t250_curve_and_card_actions_from_the_panel(env) -> None:
+    """t250 (the user, 2026-12-21): a drawn lock's Properties show its curve kind; Curve, Draw from its card and Measure
+    from its card each call the adapter once (one undo step) on the right locks, and refuse the wrong kind of lock."""
+    adapter, view, c = env
+    calls = []
+
+    def rec(name, locks_out):
+        def fn(node, ids, *args, **kw):
+            calls.append((name, list(ids), args, kw))
+            return {"locks": list(ids) if locks_out else [], "message": name}
+        return fn
+    adapter.set_curve_kind = rec("set_curve_kind", True)
+    adapter.convert_cards = rec("convert_cards", True)
+    adapter.measure_from_card = rec("measure_from_card", True)
+    c.select_locks([5])
+    shape = c.properties(c.data())["drawn_shape"]
+    assert shape["curve"] == "through" and shape["carded"] is False
+    assert c.set_curve_kind("bezier") and calls[-1][:3] == ("set_curve_kind", [5], ("bezier",))
+    assert c.card_measure() and calls[-1][:2] == ("measure_from_card", [5])
+    assert c.card_draw() is False and view.messages[-1][1]          # a drawn lock is no lock of the mesh
+    c.select_locks([2, 3])
+    assert c.card_draw() and calls[-1][0] == "convert_cards" and calls[-1][1] == [2, 3]
+    assert calls[-1][3].get("kind") in ("through", "smooth", "bezier")
+    assert c.card_measure() is False and view.messages[-1][1]

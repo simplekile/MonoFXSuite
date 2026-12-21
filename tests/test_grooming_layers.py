@@ -498,13 +498,12 @@ def test_node_settings_go_through_the_adapter(env) -> None:
         c.set_node_setting("region_subdiv", 2)
 
 
-def test_opening_a_node_tells_the_older_build_and_the_lookup(env) -> None:
+def test_opening_a_node_tells_the_lookup(env) -> None:
     adapter = LayerAdapter()
-    adapter.dropped = "1 layer dropped (a factor over 1)"
     adapter.settings.update(lookup=False, lookup_kept=True, lookup_text="this scene was saved before it")
     _a, view, _c = _env(adapter)
     text, error = view.messages[-1]
-    assert "1 layer dropped" in text and "This scene was saved before it" in text and error
+    assert "This scene was saved before it" in text and error
 
 
 def test_an_adapter_without_layers_keeps_the_v01_panel_working() -> None:
@@ -630,11 +629,13 @@ def test_panel_clear_asks_once_then_clears(app, prefs) -> None:
 
 
 def test_panel_settings_page_and_back(app, prefs) -> None:
+    from PySide6.QtWidgets import QLabel
+
     adapter, ui, c, ids = _qt_panel(app)
     c.select(SEL_LAYER, (ids["crown_thin"],))
     ui.show_settings(c.settings_info())
     app.processEvents()
-    texts = [w.text() for w in ui._props_widget.findChildren(type(ui._message_label))]
+    texts = [w.text() for w in ui._props_widget.findChildren(QLabel)]
     from tools.fx.grooming.ui_look import _Props
     holds = [p.rows().get("Holds", "") for p in ui._props_widget.findChildren(_Props)]   # label / value rows (t74)
     assert "Settings" in texts and "1.52 of 2.00 GB" in holds

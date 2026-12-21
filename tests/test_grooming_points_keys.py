@@ -31,7 +31,7 @@ def test_interface_names():
     for field in ("tool", "mode", "lock_ids", "width_cm", "thick_cm", "taper"):
         assert hasattr(pk.STATE, field)
     assert "tool" in pk.HOOKS
-    assert pk.STATE.width_cm == config.DRAWN_WIDTH_CM and pk.STATE.taper == config.DRAWN_TAPER_DEFAULT
+    assert pk.STATE.width_cm == config.DRAWN_WIDTH_CM and pk.STATE.taper == config.DRAWN_TAPER_NEW
 
 
 def test_update_calls_hooks_once_per_change(heard):
@@ -164,6 +164,19 @@ def test_field_change(rec):
     assert pk.field_change("nothing", 1, rec) == {}
 
 
+def test_field_echo_tells_houdinis_echo_from_a_refused_value(rec):
+    """t172c: the toolbar's own write of the record's value comes back as a parm change; it must show nothing again
+    (showing again for it looped: CPU high, the status line flickering, Edit points idle)."""
+    assert pk.field_echo("taper", rec.taper, rec) and pk.field_echo("taper", str(rec.taper), rec)
+    assert pk.field_echo("width", rec.width_cm, rec) and pk.field_echo("thickness", rec.thick_cm, rec)
+    assert pk.field_echo("drag_mode", 0, rec)                     # move, as the record has
+    rec.taper = 1.0
+    assert pk.field_change("taper", 5, rec) == {} and not pk.field_echo("taper", 5, rec)   # refused: shown again
+    assert not pk.field_echo("taper", "abc", rec) and not pk.field_echo("taper", float("nan"), rec)
+    assert not pk.field_echo("width", 3.0, rec) and not pk.field_echo("nothing", 1, rec)
+    assert not pk.field_echo("drag_mode", 1, rec)
+
+
 def test_no_hou_no_qt():
     import sys
     assert "hou" not in pk.__dict__
@@ -183,7 +196,9 @@ def test_drag_mode_has_no_held_rotate_scale_key():
     assert pk.drag_mode("rotate", held="", shift=True) == "rotate"
     assert pk.drag_mode("bogus") == "move"
     assert not hasattr(pk, "KEY_HOLD") and "hold_rotate" not in [i for i, _l, _k in pk.menu_items()]
-    assert all(k == "" for _i, _l, k in pk.menu_items(pk.STEP_EDIT) + pk.menu_items(pk.STEP_SELECT))
+    # t164 (menu A): keys only in the hotkey column, never in a label
+    assert not any("(" in t for _i, t, _k in pk.menu_items(pk.STEP_EDIT) + pk.menu_items(pk.STEP_SELECT)
+                   if not t.startswith("Section"))
 
 
 def test_the_key_filter_keeps_only_esc():
@@ -257,7 +272,7 @@ def test_click_in_edit_never_picks_another_lock():
     p = pk.Picks([1, 2], {1: [0, 2]})
     for shift, ctrl in ((False, False), (True, False), (False, True), (True, True)):
         got, msg = pk.click_lock(E, p, 9, shift, ctrl)
-        assert got == p and msg == "Esc picks other locks"
+        assert got == p and msg == pk.OTHER_LOCK_HINT       # a click never switches: a double-click does
     got, msg = pk.click_lock(E, p, None)                  # empty space: the handles go, the locks stay
     assert got == pk.Picks([1, 2]) and msg == ""
     assert pk.click_lock(E, p, None, shift=True)[0] == p
@@ -350,7 +365,8 @@ def test_hover_tooltips():
     info = {"id": 4, "name": "hair_base_15", "edited": True, "count": 5, "length_cm": 24.33}
     tip = pk.lock_tooltip(info)
     assert tip.splitlines()[0] == "hair_base_15" and "edited, 5 handles, 24.3 cm" in tip and "double-click" in tip
-    assert pk.lock_tooltip(info, pk.STEP_EDIT, editing=[1]) == "hair_base_15\nEsc picks other locks"
+    assert pk.lock_tooltip(info, pk.STEP_EDIT, editing=[1]) == ("hair_base_15\nDouble-click edits it; Shift + "
+                                                             "double-click edits it as well")
     assert "Click" not in pk.lock_tooltip(info, pk.STEP_EDIT, editing=[4])
     assert "not edited" in pk.lock_tooltip({"name": "a", "edited": False})
     assert pk.handle_tooltip("hair_base_15", 2, 5) == "hair_base_15, handle 3 of 5"
@@ -414,7 +430,7 @@ def test_hud_values_per_step(rec):
     assert pk.hud_values(rec, locks)["locks"] == "Select a lock"
     pk.update(rec, tool="draw", width_cm=2.5)
     v = pk.hud_values(rec)
-    assert v["width"] == "2.5 cm" and v["taper"] == f"{config.DRAWN_TAPER_DEFAULT:g}"
+    assert v["width"] == "2.5 cm" and v["taper"] == f"{config.DRAWN_TAPER_NEW:g}"
 
 
 def test_status_text_per_step(rec):
@@ -422,7 +438,7 @@ def test_status_text_per_step(rec):
     assert "Pick locks" in pk.status_text(rec, 0)
     assert "Enter" in pk.status_text(rec, 2) and "Esc picks none" in pk.status_text(rec, 2)
     pk.update(rec, step=pk.STEP_EDIT)
-    assert "Esc picks other locks" in pk.status_text(rec, 2) and "T / R / E" in pk.status_text(rec, 2)
+    assert "double-click another lock edits it" in pk.status_text(rec, 2) and "T / R / E" in pk.status_text(rec, 2)
     pk.update(rec, tool="draw")
     assert "Draw lock" in pk.status_text(rec, 0)
     pk.update(rec, tool="select")
@@ -457,10 +473,9 @@ def test_edits_menu_labels_say_handles():
     """t97 nit 1: the template holds pick_all / pick_none once (Select's label); onMenuPreOpen relabels them by step."""
     edit = pk.menu_labels(pk.STEP_EDIT)
     select = pk.menu_labels(pk.STEP_SELECT)
-    assert edit["pick_all"] == "Pick all handles (Ctrl + A)" and edit["pick_none"] == "Pick no handle"
-    assert select["pick_all"] == "Pick all locks (Ctrl + A)" and select["pick_none"] == "Pick no lock (Esc)"
-    every = {i for st in (pk.STEP_SELECT, pk.STEP_EDIT) for i, _l, _k in pk.menu_items(st)}
-    assert set(edit) == set(select) == every
+    assert edit["pick_all"] == "Pick all handles" and edit["pick_no_handle"] == "Pick no handle"
+    assert select["pick_all"] == "Pick all locks" and select["pick_none"] == "Pick no lock"
+    assert "pick_none" not in edit and "pick_no_handle" not in select     # t164: Esc shows on Select's only
     assert all("handle" not in t.lower() or "handle" in i for i, t in select.items() if i.startswith("pick"))
 
 
@@ -550,3 +565,106 @@ def test_narrowed_text_says_what_is_drawn_and_how_to_see_all():
     assert pk.narrowed_text(["a", "b", "c"], 9).startswith("Strands of 3 picked locks only, the other 6 locks")
     rows = {r.get("id"): r for r in pk.hud_template(pk.TOOL_POINTS)["rows"]}
     assert rows["shown"]["label"] == pk.SHOWN_ROW
+
+
+def test_double_click_in_edit_switches_to_another_lock_the_user_2026_12_09():
+    """"While editing one lock, double-clicking another lock should edit that lock straight away": no Esc, no handle
+    picked; Shift adds it to the edited locks with their picked handles kept; on one of several edited locks it edits
+    that one alone (B7' item 12); nothing under the mouse, or Shift on an edited lock, changes nothing."""
+    p = pk.Picks([1, 2], {1: [0, 2]})
+    assert pk.edit_switch(p, 9) == pk.Picks([9], {})
+    assert pk.edit_switch(p, 9, add=True) == pk.Picks([1, 2, 9], {1: [0, 2]})
+    assert pk.edit_switch(p, 1) == pk.Picks([1], {1: [0, 2]})          # solo, as before
+    assert pk.edit_switch(p, 1, add=True) is None
+    assert pk.edit_switch(p, None) is None and pk.edit_switch(pk.Picks([1]), 1) is None
+    one = pk.Picks([4], {4: [3]})
+    assert pk.edit_switch(one, 7) == pk.Picks([7], {})                 # the one edited lock gives way
+    assert p == pk.Picks([1, 2], {1: [0, 2]})                          # never changed in place
+
+
+def test_the_hud_names_the_double_click_switch():
+    rows = {r.get("id"): r for r in pk.hud_template("points", pk.STEP_EDIT)["rows"]}
+    assert rows["solo"]["label"] == "Edit another lock" and rows["solo"]["key"] == "double-click"
+
+
+# t173 f1: Pick through walks only on a click again with nothing changed since, so one gesture writes focus once.
+def _clicked(lock, step=pk.STEP_SELECT, at=(100.0, 50.0)):
+    rec = pk.click_record(at, lock, step)
+    rec["picks"], rec["step"] = pk.Picks([lock] if lock is not None else []), step
+    return rec
+
+
+def test_click_walk_again_at_the_spot_walks_behind():
+    rec = _clicked(32)
+    assert pk.click_walk(rec, (101.0, 52.0), pk.STEP_SELECT, pk.Picks([32])) == 32
+
+
+def test_click_walk_needs_the_spot():
+    rec = _clicked(32)
+    assert pk.click_walk(rec, (104.0, 50.0), pk.STEP_SELECT, pk.Picks([32])) is None
+
+
+def test_click_walk_not_after_the_picks_changed():
+    # b7h: a double-click on B minutes after a click at the same spot; Edit, Esc, undo in between
+    rec = _clicked(32)
+    assert pk.click_walk(rec, (100.0, 50.0), pk.STEP_SELECT, pk.Picks([31])) is None
+    assert pk.click_walk(rec, (100.0, 50.0), pk.STEP_SELECT, pk.Picks([])) is None
+
+
+def test_click_walk_not_in_another_step():
+    rec = _clicked(32)
+    assert pk.click_walk(rec, (100.0, 50.0), pk.STEP_EDIT, pk.Picks([32])) is None
+
+
+def test_click_walk_not_before_the_click_was_written():
+    rec = pk.click_record((100.0, 50.0), 32, pk.STEP_SELECT)      # no picks yet: the click never finished
+    assert pk.click_walk(rec, (100.0, 50.0), pk.STEP_SELECT, pk.Picks([32])) is None
+    assert pk.click_walk(None, (100.0, 50.0), pk.STEP_SELECT, pk.Picks([32])) is None
+
+
+def test_click_record_keeps_its_own_picks():
+    picks = pk.Picks([32])
+    rec = pk.click_record((1, 2), 32, pk.STEP_SELECT, picks)
+    picks.locks.append(5)
+    assert rec["picks"] == pk.Picks([32]) and rec["at"] == (1.0, 2.0)
+
+
+def test_double_click_forgets_the_last_click():
+    """The state drops `last_click` on a double-click (its two clicks are one gesture)."""
+    import pathlib
+    src = pathlib.Path(__file__).resolve().parents[1] / "apps" / "houdini" / "grooming_points_state.py"
+    text = src.read_text(encoding="utf-8")
+    body = text[text.index("def onMouseDoubleClickEvent"):text.index("def _ray")]
+    assert 'LIVE.pop("last_click", None)' in body
+    assert "pk.click_walk(" in text and 'last["picks"], last["step"] = self.picks.copy()' in text
+
+
+
+def test_a_press_refreshes_without_writing_the_view():
+    """t173 f1: after an undo the deferred refresh may not have run by the next press; that press refreshed and wrote
+    focus to the undone picks, and its click wrote focus again 6 ms later. The press now refreshes without the view
+    (`view_due`); the click's pick or the end of the gesture writes it once."""
+    import pathlib
+    src = pathlib.Path(__file__).resolve().parents[1] / "apps" / "houdini" / "grooming_points_state.py"
+    text = src.read_text(encoding="utf-8")
+    assert text.count("self.refresh(view=False)") == 2      # the press, and a step event (b7h, below)
+    refresh = text[text.index("    def refresh(self, view"):text.index("    def pickable")]
+    assert "if view:" in refresh and "self.view_due = True" in refresh
+    write = text[text.index("    def _write_picks"):text.index("    def _write_picks") + 1600]
+    assert write.index("self.view_due = False") < write.index("self._apply_view()")
+    release = text[text.index("    def _release"):text.index("    def _view_if_due")]
+    assert "self._view_if_due()" in release.split("finally:")[-1]
+
+
+def test_a_step_event_reads_a_pending_undo_before_it_writes_the_view():
+    """t173 f1 (b7h, main after #95): an undo's refresh waits for the next input (hdefereval). An Esc acting before it
+    stepped on the old picks, the refresh wrote focus again and the double-click after it a third time (focus 31 then
+    32 0.14 s apart). A step event reads what is pending without the view, and writes the view once."""
+    import pathlib
+    src = pathlib.Path(__file__).resolve().parents[1] / "apps" / "houdini" / "grooming_points_state.py"
+    text = src.read_text(encoding="utf-8")
+    body = text[text.index("    def _step_event(self"):text.index("    def _step_event_now(self")]
+    assert body.index("self.refresh(view=False)") < body.index("self._step_event_now(")
+    assert "self._view_if_due()" in body.split("finally:")[-1]
+    view = text[text.index("    def _apply_view(self"):text.index("    def _key_pick(self")]
+    assert view.index("self.view_due = False") < view.index("pv.view_rule(")

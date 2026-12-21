@@ -113,6 +113,25 @@ def test_fit_data_moves_drawn_locks_and_scales_edits():
     assert np.allclose(data.locks[-1].curve, curve)      # the input is left as it was
 
 
+def test_fit_data_turns_and_scales_a_bezier_locks_arms():
+    gs = pytest.importorskip("apps.houdini.grooming_scalp")
+    from tools.fx.grooming import lock_curve, model
+    data = model.GroomData()
+    data.groups = [model.Group(id=1, name="g")]
+    curve = [[0.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 4.0, 1.0], [0.0, 6.0, 2.0]]
+    lk = data.add_drawn_lock("g", curve, 1.0, 0.5)
+    lk.curve_kind = lock_curve.BEZIER
+    lk.arms = lock_curve.through_arms(curve).reshape(len(curve), 6).tolist()
+    lk.drawn_arms = [list(a) for a in lk.arms]
+    R, t = _rot(30), np.array([1.0, 2.0, 3.0])
+    new, _got = gs.fit_data(data, 1.1, R, t)
+    out = next(x for x in new.locks if x.id == lk.id)
+    before = lock_curve.points(curve, lock_curve.BEZIER, lk.arms)
+    after = lock_curve.points(out.curve, lock_curve.BEZIER, out.arms)
+    assert np.allclose(after, sc.apply(1.1, R, t, before), atol=1e-9)
+    assert np.allclose(out.drawn_arms, out.arms)
+
+
 def test_carried_places_takes_the_fit_unless_the_scalp_was_reshaped():
     P = _sphere(500)
     jitter = np.random.default_rng(5).normal(scale=0.05, size=P.shape)     # matches half a cell off (another level)

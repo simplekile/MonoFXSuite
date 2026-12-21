@@ -8,7 +8,7 @@ with one time sample and no visibility, so every frame's fish show at once (sh01
 
     /_protos            class prim, every pose exported once (mesh, material, UV)
     /_materials         the materials those poses use
-    /Geo/<School>       PointInstancer: ids / positions / orientations / scales / protoIndices per frame
+    /geo/<School>       PointInstancer: ids / positions / orientations / scales / protoIndices per frame
 
 ``crowd_usd_ops.py`` reads the scene and runs Blender's exporter; this module composes the stage, so
 its tests run with pxr alone (hython). ``pxr`` is imported inside the functions that need it.
@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Sequence, Tuple
 
-HIERARCHY_ROOT = "Geo"
+HIERARCHY_ROOT = "geo"
 PROTOS_ROOT = "/_protos"
 MATERIALS_ROOT = "/_materials"
 PUBLISH_SUFFIX = "_publish.usd"

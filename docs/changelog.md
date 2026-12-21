@@ -2,6 +2,122 @@
 
 ## [Unreleased]
 
+### Houdini
+- **MONO Grooming, rename a lock**: double-click a lock's name in the panel, press F2 on its row, or right click > Rename. The hair is not grown again and Ctrl+Z takes it back; Detect and a new hair mesh still find the lock. In the published USD the lock takes the new name, so a material bound on the old one needs binding again (the panel and Publish say so); bones keep their names until Rename bones.
+- **MONO Grooming**: a click on a lock's, a group's or All locks' name in the panel now deselects the picked Skin / Guide cell, so the buttons and menus go by the rows selected. The open stack stays open.
+- **MONO Grooming, locks cut on a slant**: where a card of the hair mesh ends on a slant, the lock's mesh (Mesh display, output 2 and the published mesh) now follows that edge down to the card's own point, instead of ending in steps or a square stub, and the hair fills the same shape. Where such a lock also bends sharply near its end, its mesh no longer folds through itself there. Locks that end in a point are as before. A lock measured before keeps its shape: right click it, Measure again from the mesh.
+- **MONO Grooming, draw from a card**: right click a lock of the hair mesh > Draw from its card turns it into a drawn lock along its card, root on the skin, with as few handles as hold the card's middle. Measure from its card then puts the card's width, depth and twist on each handle. Several locks at once; one undo step each.
+- **MONO Grooming, curves for drawn locks**: Curve on the Draw lock toolbar, in Edit points and in Properties picks Through points (as before), Smooth (a B-spline the handles pull on) or Bezier (two arms a handle). With the Pen, click and drag pulls a Bezier point's arms out; in Edit points drag an arm's tip (Alt: one arm alone). Changing the curve keeps the shape as closely as it can. Scenes saved before open the same. The Pen now shows the lock as it is drawn when no shell is picked, and the Curve box in the toolbar shows the lock's own curve each time Edit points is entered.
+- **MONO Grooming, guides of locks cut on a slant**: the guide of such a lock now runs down its middle to the middle of the end edge, instead of hooking out to the card's point, and the strands flow with it: each one ends at the edge and none runs across the others. The hair fills the card's end from corner to corner. The published rig mesh and bones of these locks end there too. Measure again from the mesh to get it on locks measured before.
+
+
+## [0.1.56] - 2026-12-17
+
+### Houdini
+- **MONO Grooming, measure from the mesh**: right click a lock > Measure from the mesh reads its width, depth, tilt and outline along its card of the hair mesh, down to the card's tip, so the hair fills the modelled shape. Properties has a Measured tab.
+- **MONO Grooming, hair rig**: Publish also writes a rig of the groom: a light rig mesh and its bone chains. The panel's Bones button draws the chains, a strip before Publish says which would change, and published bones keep their names until Rename bones. Side says left, right or middle in the names.
+- **MONO Grooming, motion per lock**: in a shot a lock follows the animated rig mesh, its own modelled card (Modelled mesh), or guides simulated in Houdini (Houdini sim, out by the Sim guides output and back into the Sim guides input).
+- **MONO Grooming, draw locks on a shell**: Tools > Add cap or Add sheet makes a surface over the head, with rings and points to drag, Mirror X and a parting; locks drawn on it lie at that height. Pen (O) draws a lock handle by handle.
+- **MONO Grooming, node picker**: the line at the top of the panel lists the scene's grooming nodes and switches between them. Follow selection, on by default, opens the one you select in Houdini.
+- **MONO Grooming, Properties in tabs**: Settings, Measured, Effects and Shading, with a mark on each value set on this row and a Reset beside it. Text fields take numbers as Houdini's do, and every number has a hard limit.
+- **MONO Grooming, hair look per lock**: hair colour, its ramp from root to tip and the highlight can differ by lock or group (Shading tab). Viewport only, never published.
+- **MONO Grooming, overlap**: where two locks' roots share skin, Add, Blend, Split or Win, with Strength, Edge and Stack, replaces Exclusive.
+- **MONO Grooming, speed**: picking, editing and playing a shot wait less.
+- **MONO Grooming, effects start empty**: a new groom has no effects. Add Clump, Length, Frizz, Curl, Kink or Bend to All locks, a group or a lock: from the + on a row or a right click on its Guide cell (with a search), or the buttons of Display > Effect shelf. A right click on a Skin cell adds a density layer or its masks. A new Clump starts at Blend 0.2, the light clumping every groom had; it was 1, fully gathered.
+- **MONO Grooming, a quieter panel**: the SHELLS section and the effect buttons over the LOCKS tree are hidden by default. Display > Shells and Display > Effect shelf bring them back, remembered for you. A node that has shells still shows them; Tools > Add cap and Add sheet make the first one.
+- **MONO Grooming, masks from a Skin cell**: Add paint mask and Add fill mask in a Skin cell's menu were always greyed; they now add to the row's density layer, and ask which one when there are several. The Effects menu has both too, and its Add effect list, which added nothing, works.
+- **MONO Grooming, one rule for effects**: the same kind on a lock takes the place of the one on its group, and that one of All locks'. It starts with the same numbers. "Add on top instead" runs both; deleting the lower one brings the one above back. Properties, Effects says what reaches a lock, with Make own.
+- **MONO Grooming, move and copy effects**: drag an effect onto another row to move it, Ctrl + drag to copy it; a tag says what the drop will do. Move to and Copy to are in its right-click menu. Each is one undo step.
+- **MONO Grooming, settings**: Clump, Frizz and Length are no longer settings, they are effects. Copy settings therefore no longer carries them: use Copy to. Section shape and Tilt moved to Properties, Shape. Scenes and publishes made before keep their hair: their values become effects when they open. Solo now hides those effects too.
+- **MONO Grooming, strand thickness**: Thickness (mm), beside Density in Properties, sets how thick the strands are on a lock, a group or All locks, and the Thickness ramp under it how that changes from root to tip: Taper to a point, Thick middle (half at the root, full through the middle, as Helen's hand groom) and Even, in the gear's menu with Houdini's own presets, or your own points. The ramp works as Houdini's ramp parameter: an interpolation for every point (Constant, Linear, Catmull-Rom, Monotone Cubic, Bezier, B-Spline, Hermite), Point No. / Position / Value, reverse, complement, Houdini's presets, the same mouse and keys, and the same curve on the strands. The number and the ramp are inherited apart. The viewport, Quick shade, Publish and a shot's cache use them. Set nowhere, the hair is as before: the node's Strand width, thinner to a point at the tip. Scenes that used Strand root and Strand tip open with the same strands.
+- **MONO Grooming, effect ramps**: an effect's ramps (Along strand, and Clump's Profile) work as Thickness's, with Houdini's interpolations, fields, presets and mouse. Clump's Profile holds up to 8 points. Grooms made before keep their strands.
+- **MONO Grooming, drags show the hair**: while you move, rotate or scale a handle, turn or size a section, or drag Width or Depth, the lock's own hair follows the hand in its own colour instead of a few yellow strands; the old hair and the outline are out of the way until you let go. Many or very full locks draw part of their strands while dragged. In Edit, a lock shown as hair no longer has the yellow tint over it, so its colour stays the same from press to release. Esc puts it all back. Mesh and Guides display are as before.
+- **MONO Grooming, picking a lock**: less wait on every pick, most with X-ray's whole groom as strands (X on), and on clearing a pick: the node now keeps the whole groom's strands ready while locks are picked, about 0.4 GB more memory on a groom of 6.5 million points. What is drawn is unchanged.
+- **MONO Grooming, measured locks without a step**: a lock measured from its card no longer has a step across it where it is near round (hair, Mesh display, output 2 and the rig mesh), nor a flared root where the card's first edge loops lie close together. A node measured before keeps its shape: right click the locks, Measure again from the mesh.
+- **MONO Grooming, Display**: a new node draws Hair, every strand, instead of Hair preview. Saved scenes keep the display they had.
+- **MONO Grooming, lighter mesh**: the mesh made for a measured lock (Mesh display, output 2 and the published mesh) has at most 24 sides instead of about 120, about a fifth of the faces, with the same shape. Grooms already made change by themselves; the hair does not change.
+- **MONO Grooming, strand count**: the Strands number in Properties now counts the strands that grow on a lock's root oval. With Root spread 0 it was too low, by a third over Helen's whole groom. The hair is unchanged.
+- **MONO Grooming, open tip**: on a measured lock the last handle's Width and Depth now set the tip itself: 0 is gathered to a point, 1 as wide as the lock before its tip, up to 2. Open, the lock keeps its full length and Clump's small clumps stay apart to the strands' ends; the made mesh and the rig mesh open with it. A lock whose tip was never set is unchanged. A width or depth multiplier that was on a measured lock's last handle is dropped (it follows the handle before it).
+- **MONO Grooming, section ellipse in Edit points**: at a lock's first and last handle the ellipse now shows the real section (an open tip's was drawn about half as wide and off to one side). The width and depth grips sit on the ellipse's own edge and follow it while you drag; on a small section they keep clear of the handle, and zoomed in close they stay inside the viewport. The hair is unchanged.
+- **MONO Grooming, mesh at the root**: each lock's mesh now opens to the width and depth its hair has at the root, instead of narrowing to the card's tapered end, and the root handle's section ellipse and grips show that size. Mesh display, output 2 and the published mesh change at the root; the hair and the rig mesh do not.
+- **MONO Grooming, result line**: a long message beside the action bar's buttons now takes all the free width instead of half of it, so it is cut only when two lines really do not hold it.
+- **MONO Grooming, Publish**: each lock is now at `/groom/<group>/<lock>` in the groom USD, so a lookdev material on a group reaches all its locks, in the asset and in shots. Before writing, Publish says which groups and locks of the last publish were renamed or are gone.
+- **MONO Grooming, Shot page**: a second page of the panel (Groom | Shot) lists every character of a shot. One button brings each one's published groom onto its anim and caches it as a new version in `02_fx/groom/publish`, with progress, time left and Cancel. The list says when a newer groom or anim is out, when hair was changed after its cache, and which caches are current. Grooms published before this version must be published once more to be used in a shot.
+- **MONO Grooming, checks before a shot's cache**: a character waits for a second click when locks stay at rest, the animated scalp is not found, or the anim's hair is away from its head (a wrong anim publish; the line gives the distance). Show them in Groom selects the locks and frames them where the character stands.
+- **MONO Grooming, Publish**: refuses a node that belongs to a shot, so a shot's hair cannot become a new version of the asset. On such a node the panel shows Open in Shot instead, which opens the Shot page on that character.
+- **MonoFX Loader, hair without a material**: the node now says "the lookdev gives no hair a material" when the lookdev binds no prim of the groom it loads.
+- **MonoFX Loader, groom of an asset**: loads MONO Grooming's publish (`<asset>_grooming_publish`); a groom version with files but none to load is now said on the node and in the manager instead of "up to date".
+- **MonoFX Loader, hair rig tubes**: the hair rig's tubes that come in with an anim are hidden (they would render over the hair) and do not count as heavy polygons; the eye in the manager shows them.
+- **MONO Grooming, shells**: a right click on a shell opens its menu again (Edit, Rename, Duplicate, Mirror in X, Select its locks, Delete).
+- **MONO Grooming, user guide**: `tools/fx/grooming/guide/index.md`, with 29 short how-tos and a list of every control made from the panel.
+- **MonoFX Loader**: reads publishes with the geometry at `/geo` as well as `/Geo`; the hair driver is hidden in both. Saved scenes are unchanged.
+- Known: where a hair card ends on a long slant, a measured lock's Mesh display does not follow the slant at its tip yet.
+
+### Blender
+- **Import MONO Hair Rig** (Rig panel): brings in the rig a groom publish wrote, adds animation controls and puts it on the head bone. Importing a newer publish updates the same rig: keys and painted weights stay, and chains that are gone are listed until Remove Gone Chains.
+- **Publish Anim**: the hair rig mesh keeps the ids the shot's groom matches on, with no UV maps needed.
+- **Geometry root `/geo`**: a new asset hierarchy and a crowd publish now write `/geo` in lower case. Assets that already have `Geo` keep it, nothing is renamed.
+- **One spelling per asset**: publishing a model, a rig or an anim stops with a message when its root is `geo` and the asset's UV publish says `Geo` (or the other way round), since the lookdev would not bind.
+- **Prepare hierarchy**: the character preset found no hierarchy after making one (it made `geo` and looked for `Geo`); fixed.
+
+
+## [0.1.55] - 2026-12-11
+
+### Houdini
+- **MONO Grooming, Edit points**: Esc, Enter or a double-click right after an undo (Ctrl+Z after a paste) no longer steps on the picks from before the undo, so the focus no longer jumps to the undone lock and back.
+
+### Fusion
+- **MonoFX DOF**: each press of Auto Units, Auto Range, Auto Max Radius or Set Focus from Picker is one undo step; Ctrl+Z right after one undid the change made before it.
+
+### Shared / tests
+- Grooming GUI checks: a step whose Houdini main thread hangs fails after 150 s with the stack saved, and double-click / Esc checks hold on a loaded machine.
+
+
+## [0.1.54] - 2026-12-11
+
+### Houdini
+- **MONO Grooming, Quick shade**: a **Shade** toggle in the view bar draws every lock as hair strands at their real width in one hair colour, with darker roots, lighter tips and a live highlight, like XGen's viewport. The look (colour presets, sliders, Reset look) is saved with the node; turning Shade on or off is view only and never regrows hair.
+- **MONO Grooming, Viewport color**: a lock or group can have its own viewport colour (Settings), inherited from the group; it only changes how Quick shade draws it and is never published. Older grooms open unchanged.
+- **MONO Grooming, faster edits**: on the dense Helen, twist and section edits take about 0.24 s instead of 0.66 s, width 0.63 s instead of 0.79 s, a drag tick 0.23 s instead of 0.5 s, and an edit with Mesh display on about 0.25 s instead of 0.8 s. The hair is the same.
+- **MONO Grooming, Edit points keys**: **Esc** and **T / R / E** act at once. Esc during a drag no longer lands after the release (stepping Edit back to Select), the first Esc after clicking elsewhere is no longer swallowed, and the HUD names the mode of the key just pressed.
+- **MONO Grooming, picking**: a double-click on a spot clicked before no longer flickers to the lock behind first, and a click right after Undo no longer flashes the undone pick.
+- **MONO Grooming, automatic roots**: a lock sharing its roots follows an Exclusive neighbour's root move or width change (Helen hair_base_13 kept stale roots).
+- **MONO Grooming, Settings**: lists the caches kept beside the hair cache with their size limits; a background update that fails says so on the status and result lines.
+
+### Fusion
+- **MonoFX Motion Blur, particles from Karma**: hovering **Render Shutter** now says what to do for particles: Karma's motion vectors from the blurred render are too short on small particles (0.35-0.43 of the motion instead of 0.5), so render the vectors in a pass of their own through a camera with a 0.01 frame shutter and set Render Shutter to 0.01. Measured on 30000 particles curling round a pig head against Karma's own motion blur: edges 0.0293 with those vectors against 0.0451 with the blurred pass's.
+
+### Shared / tests
+- MONO Grooming: GUI acceptance split into a part driven by Qt events (the artist's mouse untouched) and a part needing real input.
+
+
+## [0.1.53] - 2026-12-10
+
+### Houdini
+- **MonoFX Loader, camera**: the loaded camera is no longer scaled by 100. In the viewport that scale multiplied the camera's clipping by 100 (near 0.05 cut objects 1-3 m away), and in Karma it made depth of field far too strong. The view through the camera is unchanged (sh025: same position, direction and framing); clipping now means what the node says in the viewport as in Karma.
+- **MONO Grooming, hair mesh optional**: the node now needs only the **Scalp (UV)** input. With no **Hair mesh (rest)** wired it grooms locks drawn on the skin: Draw lock, Width and the other settings, Update regions, density layers and Publish work as usual, with no error on the node. **Detect locks** is greyed out and one line under the result line says why (it would otherwise mark every mesh lock missing); the HDA's Detect button says the same on the status bar. A groom with its hair mesh wired is unchanged.
+- **MONO Grooming, new drawn locks**: a lock you draw (or duplicate, or paste) now grows the way the lock beside it does: it takes the **Influence mode**, **Influence** and **Max reach** of the nearest lock of its group (else the nearest lock), instead of All locks' values. On the Goat, whose forehead locks reach 2.5 cm while All locks says 6 cm, a lock drawn on the forehead no longer covers it (3,581 strands reaching 6.2 cm from its root before, 1,226 reaching 2.6 cm now). Locks already in the scene keep their settings.
+- **MONO Grooming, Max reach**: a lock or group that sets its own Max reach now shows it on its settings (All locks still has it under Advanced).
+- **MONO Grooming, Influence**: a selected lock's properties show **Outside root area**, the share of its skin outside its root oval (about the share of its roots). The Influence tooltip says that 0 keeps only the root oval only where the neighbours can take the rest. An Influence layer over locks at Influence 0 says it has no effect on them (a layer only lowers Influence).
+- **MONO Grooming, viewport menu**: right click in Edit points (Select or Edit step) now has **Isolate**, **Hide** and **Frame** (also **F**) for the picked locks, and **Flip root**, **Exclude from hair** / **Include in hair** and **Reset shape**. Each change is one undo step.
+- **MONO Grooming, lock menu**: a lock's right-click menu adds **Duplicate** (also Ctrl+D in the panel), **Copy settings** / **Paste settings** (onto other locks or a group) and **Move to group** (any group, or a new one).
+- **MONO Grooming, group menu**: **Rename** (also F2), **Exclude group from hair** / **Include group in hair** and **Delete group**. Deleting a group deletes its drawn locks and moves its mesh locks into **Deleted locks**, a group at the end of the tree that grows no hair; Move to group brings one back, Ctrl+Z brings it all back.
+- **MONO Grooming, Give settings**: a **Keep the name** tick (first in the Give settings menu, and in a missing lock's properties) gives the lock that takes the settings the missing lock's name too; Detect still finds it by its piece. The tick is remembered.
+- **MONO Grooming, Publish**: no longer warns "The layer imported from SOPs has no save path set"; the published files are the same.
+- **MONO Grooming, panel**: changing a setting no longer rebuilds the panel: the tree stays where you scrolled it, and the slider or field you used stays under the mouse and keeps the keyboard focus. Clicking a group's Skin or Guide cell no longer opens the group.
+- **MONO Grooming, drawn locks**: a new drawn lock (and a duplicated or pasted one) is named after its group, for example **hair_top_05**, instead of drawn_05.
+- **MONO Grooming, drawn locks**: a new drawn lock now ends in a point (its **Tip taper** starts at 0; it was 0.3, which left the tip 30 % as wide as the root). Locks already drawn keep their taper. The **Tip taper** tooltip had 0 and 1 the wrong way round: 0 is pointed, 1 keeps the root's width. When a lock has its own Width or Depth ramp, the Drawn shape row reads **Tip taper (ramp)**, since the ramp sets that profile instead.
+- **MONO Grooming, edit speed**: drawing a lock no longer recomputes every region of the skin (Goat: 5.3 s to 1.85 s), and an edit right after Undo or Redo stays local too (7.2 s to 2.0 s); drawn locks are not rebuilt on every edit. The hair and the published files are the same.
+
+### Blender
+- **Loop Open** (Model > new **Shape** tab): select an eye or mouth edge loop in Edit Mode and press **Build from Selected Loop** (select a few loops side by side to keep the lip's volume: the curve goes on the smallest, the others move with it fully): a curve with controls follows the loop. Drag the controls, or press **Close** / **Open** / **Open Wide** (opens a mouth or eye modelled closed; Opening and Upper share in Adjust Last Operation), and the loop moves with the rings around it fading out within **Radius** (measured along the surface, so the other lip and the nose stay still). **Slide on sphere** keeps the lid on the eyeball while it closes (the pivot is the eyeball if it is selected too, else fitted from the lid). Works on half meshes with a Mirror modifier: a half mouth loop ending on the mirror plane keeps its seam shut. **Save Shape Key** stores the shape as a shape key (value 0) without touching the mesh; **Remove** takes the rig off and keeps the keys. **Update Loops** (refresh icon on a rig) builds the rig again on a new selection and keeps its name, settings, pivot and keys. A model publish refuses while a rig is left on.
+
+### Fusion
+- **MonoFX Motion Blur** (new Fuse, `apps/fusion/Fuses/MonoFX_MotionBlur.fuse`): motion blur in the comp, on the GPU, from an unblurred render with its motion vectors and depth, close to the renderer's own 3D blur. The shutter is set the way the artist knows it: Houdini / Karma (open / close), Blender (position + shutter), Film (angle + position) or Unreal (amount + max % of width), and switching the form keeps the same shutter. Vectors from Karma (`motionvectors`, with the render's shutter), Blender (both vectors, so a curved or spinning motion follows its arc instead of a straight line) or any X/Y pass, with scale, flip and Max Blur. Depth sorts what is in front: a moving object blurs over a still background, and the background it uncovers shows through its streak. Particles crossing in different directions each keep their streak, a spark's edge no longer leaves its sharp outline in the middle of the blur, noisy vectors from a low-sample render no longer tear the edges, and streak edges come out smooth without dots (Tile Blend). A particle or object that flies past the lens (behind the camera by the next frame) blurs along its real path with Blender's vectors, instead of the opposite way, and a particle card grows as it closes in, its whole length, without streaks, even past Max Blur and cut by the frame's edge; with the depth of the frames before and after (a Loader sequence), a card grows as fast as it really does, even while the camera turns, and a card half hidden behind a nearer one keeps its place and its colour where the nearer one uncovers it, and particles seen through a card's soft edge blur behind it as streaks along their own motion. Particles packed close at one depth keep their full streaks (Depth Softness defaults to 0.25 %, was 2 %). Views: Vectors, Tile max, Front-back. Checked on sh025 (frames 0-45) against Karma's own motion blur; about 6 s a frame at 1920 x 1080. It cannot show a streak passing behind a turning object or blur hair, glass and volumes the right way: render those shots with the renderer's motion blur.
+
+### Shared / tests
+- MonoFX Motion Blur: shutter conversion and Fuse tests (`tests/test_fusion_motion_blur_*.py`), an acceptance run in a Fusion of its own against plates rendered with 3D motion blur (`tests/fusion/accept_motion_blur.py`, on a hidden desktop so no Fusion window takes the artist's focus); notes and measurements in `docs/architecture/fusion_motion_blur.md`.
+
 
 ## [0.1.51] - 2026-12-07
 
@@ -45,7 +161,6 @@
 
 ### Setup
 - **Pick what to install**: the Setup has a component page with Houdini, Blender and Fusion, all ticked by default. The Houdini version page shows only when Houdini is ticked, and the Blender box replaces the old "Install the MonoFX Blender add-on" task. Fusion (listed only when Fusion Studio is on the PC) puts the MonoFX Fuses into Fusion Studio's Fuses folder (`%APPDATA%\Blackmagic Design\Fusion\Fuses`); uninstall removes them.
-
 
 ## [0.1.48] - 2026-11-29
 

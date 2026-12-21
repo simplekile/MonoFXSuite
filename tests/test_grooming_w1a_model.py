@@ -1,5 +1,6 @@
-"""v0.4 W1a: the model contract (docs/plans/grooming_v0_4.md, block "W1a model contract"): `Lock.measured`,
-`Lock.motion`, the rig record, schema 10 and its migration, the pure helpers in `logic`."""
+"""v0.4 W1a: the model contract (docs/plans/grooming_v0_4.md, block "W1a model contract"): `Lock.motion`, the rig
+record, schema 18 (on main's 17) and its migration, the pure helpers in `logic`. `Lock.measured` is main's own
+(v0.3.x port, tests/test_grooming_measured_model.py)."""
 from __future__ import annotations
 
 import json
@@ -11,107 +12,85 @@ import pytest
 from tools.fx.grooming import config, effects, logic, model
 
 
-def _schema9() -> dict:
-    return {"schema": 9, "asset": "char_Helen", "id_high": 2,
-            "groups": [{"id": "hair_bang", "name": "hair_bang"}],
-            "locks": [{"id": 1, "name": "hair_bang_01", "group": "hair_bang", "root": [1, 2, 3], "length": 10.0,
-                       "overrides": {"width_mult": 1.2}},
-                      {"id": 2, "name": "drawn_01", "group": "hair_bang", "source": "drawn",
-                       "curve": [[0, 0, 0], [0, 1, 0]], "width_cm": 2.0, "depth_cm": 0.5}]}
+def _schema17() -> dict:
+    """A schema 17 file as main wrote it before the v0.4 port: no `motion`, no `rig`, no `rig_pending`."""
+    raw = json.loads(model.GroomData().to_json())
+    raw.update({"schema": 17, "asset": "char_Helen", "id_high": 2,
+                "groups": [{"id": "hair_bang", "name": "hair_bang"}],
+                "locks": [{"id": 1, "name": "hair_bang_01", "group": "hair_bang", "root": [1, 2, 3], "length": 10.0,
+                           "overrides": {"width_mult": 1.2}},
+                          {"id": 2, "name": "drawn_01", "group": "hair_bang", "source": "drawn",
+                           "curve": [[0, 0, 0], [0, 1, 0]], "width_cm": 2.0, "depth_cm": 0.5}]})
+    for key in ("rig", "rig_pending"):
+        raw.pop(key, None)
+    return raw
 
 
-def _record(k: int = 5, seed: int = 0) -> model.Measured:
-    rng = np.random.default_rng(seed)
-    u = np.linspace(0, 1, k)
-    pts = np.stack([u * 3, u * 10, u * 0.5], 1).astype(np.float32)
-    return model.Measured.make(
-        date="2026-12-07", piece="Geo_HairBang01", samples=4000, unit_cm=1.0, u=u.astype(np.float32),
-        points=pts, tangent=np.tile([0, 1, 0], (k, 1)), axis=np.tile([1, 0, 0], (k, 1)),
-        width=rng.uniform(1, 2, k).astype(np.float32), depth=rng.uniform(0.1, 0.3, k).astype(np.float32),
-        twist=np.zeros(k), outline=rng.uniform(0.5, 1.4, (k, config.MEASURED_ANGLES)),
-        root_gap=(0.25, 0.0), root_gap_v=((0, -0.25, 0), (0, 0, 0)))
+# ---- migration 17 -> 18: only the number moves ----
 
-
-# ---- migration: old data opens unchanged ----
-
-def test_schema9_opens_unmeasured():
-    d = model.GroomData.from_json(json.dumps(_schema9()))
-    assert d.schema == model.SCHEMA == 10
-    assert all(lk.measured is None and not lk.is_measured for lk in d.locks)
+def test_schema17_opens_with_the_empty_defaults():
+    d = model.GroomData.from_json(json.dumps(_schema17()))
+    assert d.schema == model.SCHEMA == 21
     assert all(lk.motion == config.MOTION_RIG_MESH for lk in d.locks)
-    assert d.rig is None
+    assert d.rig is None and d.rig_pending == []
     assert d.lock(1).overrides == {"width_mult": 1.2}
     assert d.lock(2).drawn and d.lock(2).width_cm == 2.0
 
 
-def test_migrate_only_changes_the_number():
-    raw = _schema9()
+def test_migrate_17_only_changes_the_number():
+    raw = _schema17()
     out = model.migrate(json.loads(json.dumps(raw)))
-    assert out["schema"] == 10
-    assert {k: v for k, v in out.items() if k != "schema"} == {k: v for k, v in raw.items() if k != "schema"}
+    assert out["schema"] == 21
+    moved = ("schema", "effects")           # schema 20: the base Clump becomes an effect (test_grooming_empty_stack)
+    assert {k: v for k, v in out.items() if k not in moved} == {k: v for k, v in raw.items() if k not in moved}
+
+
+def test_unset_v04_fields_are_not_written():
+    """A groom with no motion set, no rig record and no pending rename writes what schema 17 wrote, but the number."""
+    raw = _schema17()
+    d = model.GroomData.from_json(json.dumps(raw))
+    out = json.loads(d.to_json())
+    assert "rig" not in out and "rig_pending" not in out
+    assert all("motion" not in lk for lk in out["locks"])
+    again = json.loads(model.GroomData.from_json(json.dumps(dict(raw, schema=18))).to_json())
+    assert out == again
 
 
 def test_newer_schema_refused():
-    raw = _schema9()
+    raw = _schema17()
     raw["schema"] = model.SCHEMA + 1
     with pytest.raises(ValueError):
         model.GroomData.from_json(json.dumps(raw))
 
 
 def test_round_trip_keeps_everything():
-    d = model.GroomData.from_json(json.dumps(_schema9()))
-    d.lock(1).measured = _record()
+    d = model.GroomData.from_json(json.dumps(_schema17()))
     d.lock(1).motion = config.MOTION_HOUDINI_SIM
     d.rig = model.RigRecord(version="v003", slot_high=1, locks=[
         model.RigLock(lock_id=1, slot=0, side="l", name="hair_bang_01", group="hair_bang", joints=4,
                       first_version="v001", renames=[["hair_bang_01", "hair_bang_01", "v001"]])])
+    d.rig_pending = [model.RigPending(1, "hair_fringe_01", "l")]
     e = model.GroomData.from_json(d.to_json())
-    assert e.lock(1).measured == d.lock(1).measured
     assert e.lock(1).motion == config.MOTION_HOUDINI_SIM
-    assert e.rig == d.rig
+    assert e.rig == d.rig and e.rig_pending == d.rig_pending
     assert e.to_json() == d.to_json()
-
-
-# ---- the measured record ----
-
-def test_measured_values_are_float32_exact():
-    m = _record()
-    w32 = np.asarray(m.values("width"), dtype=np.float32)
-    again = model.GroomData.from_json(json.dumps({"schema": 10, "locks": [
-        {"id": 1, "name": "a", "group": "g", "measured": json.loads(json.dumps(m.__dict__))}]}))
-    assert np.array_equal(np.asarray(again.lock(1).measured.values("width"), np.float32), w32)
-    assert len(m.rows("points")) == m.k == 5 and len(m.rows("outline")[0]) == config.MEASURED_ANGLES
-    assert m.rows("root_gap_v") == [(0.0, -0.25, 0.0), (0.0, 0.0, 0.0)]
-
-
-@pytest.mark.parametrize("field,value", [("k", 4), ("width", "1 2 nan 3 4"), ("u", "0 0.5 0.25 0.75 1"),
-                                         ("outline", "1 2"), ("unit_cm", -1), ("k", True), ("points", 3)])
-def test_measured_garbage_reads_unmeasured(field, value):
-    raw = dict(_record().__dict__)
-    raw[field] = value
-    assert model.clean_measured(raw) is None
-
-
-def test_measured_unknown_field_refused():
-    raw = dict(_record().__dict__, thickness_v2="1 2 3")
-    with pytest.raises(model.NewerRecord):
-        model.clean_measured(raw)
-    with pytest.raises(model.NewerRecord):
-        model.GroomData.from_json(json.dumps({"schema": 10, "locks": [{"id": 1, "name": "a", "group": "g",
-                                                                       "measured": raw}]}))
-
-
-def test_drawn_lock_has_no_measured():
-    raw = {"schema": 10, "locks": [{"id": 1, "name": "d", "group": "g", "source": "drawn", "curve": [[0, 0, 0], [0, 1, 0]],
-                                    "measured": dict(_record().__dict__)}]}
-    lk = model.GroomData.from_json(json.dumps(raw)).lock(1)
-    assert lk.measured is None and not lk.is_measured
 
 
 def test_motion_unknown_refused():
     with pytest.raises(model.NewerRecord):
-        model.GroomData.from_json(json.dumps({"schema": 10, "locks": [{"id": 1, "name": "a", "group": "g",
-                                                                       "motion": "cloth"}]}))
+        model.GroomData.from_json(json.dumps(dict(_schema17(), locks=[{"id": 1, "name": "a", "group": "g",
+                                                                       "motion": "cloth"}])))
+
+
+def test_rig_numbers_are_checked():
+    good = {"version": "v001", "slot_high": 0, "unit_cm": 1.0,
+            "locks": [{"lock_id": 1, "slot": 0, "side": "x", "name": "hair_a", "group": "hair_g", "joints": 5}]}
+    with pytest.raises(ValueError):
+        model.clean_rig(dict(good, unit_cm="1"))
+    with pytest.raises(ValueError):
+        model.clean_rig(dict(good, root=[0, float("nan"), 0]))
+    with pytest.raises(ValueError):
+        model.clean_rig(dict(good, locks=[dict(good["locks"][0], first_bone_cm="x")]))
 
 
 # ---- the rig record ----
@@ -163,9 +142,9 @@ def test_joint_count_and_side():
     assert logic.joint_count(0) == config.RIG_JOINTS_MIN
     assert logic.joint_count(40) == 6
     assert logic.joint_count(200) == config.RIG_JOINTS_MAX
-    assert logic.lock_side(0.4, 0.0) == "x" and logic.lock_side(-0.5, 0.0) == "x"
-    assert logic.lock_side(0.6, 0.0) == "l" and logic.lock_side(-0.6, 0.0) == "r"
-    assert logic.lock_side(0.006, 0.0, unit_cm=100.0) == "l"      # a metre scene
+    assert logic.lock_side(2.9, 0.0) == "x" and logic.lock_side(-3.0, 0.0) == "x"     # P8: a 6 cm band
+    assert logic.lock_side(3.1, 0.0) == "l" and logic.lock_side(-3.1, 0.0) == "r"
+    assert logic.lock_side(0.031, 0.0, unit_cm=100.0) == "l"      # a metre scene
 
 
 def test_measured_outline_of_an_ellipse_card():

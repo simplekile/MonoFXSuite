@@ -324,7 +324,7 @@ class MaskPaint(object):
     def _parm_changed(self, node=None, event_type=None, parm_tuple=None, **kwargs):
         if self.writing or parm_tuple is None:
             return
-        if parm_tuple.name() in (config.MASK_PARM, config.DATA_PARM):
+        if parm_tuple.name() in (config.MASK_PARM, config.DATA_PARM, config.MEASURED_PARM):
             self.stale = True
             import hdefereval
             hdefereval.executeDeferred(self.refresh)

@@ -11,6 +11,8 @@ Design gate (t141, the user's pick "A", 2026-12-07; `sandbox/.../tests/t141_w3/m
   - Rename bones (a lock row's menu): its warning sits on the action bar with its own Rename bones button (the
     second click); Esc takes it away.
   - Properties: "Bones 6, frozen at v003" in Details (the controller's).
+  - W8 F1: when the scene must take the last publish's bone names first, the strip's accent button is "Use v001's
+    bone names" in Publish's place, and the line above says which chains have no lock here.
 """
 
 from __future__ import annotations
@@ -149,8 +151,17 @@ def build_strip(ui, outer) -> None:
     publish.setCursor(Qt.CursorShape.PointingHandCursor)
     publish.setToolTip("Publish with these chains: new ones get their names now, frozen ones keep theirs")
     publish.clicked.connect(lambda: ui._fire("publish", ui._version_edit.text()))
+    # W8 F1: the scene has no copy of the published bone names and Publish cannot take them by itself
+    adopt = QPushButton("  Use bone names")
+    adopt.setObjectName("Publish")
+    ui._icon(adopt, "bone", "#ffffff")
+    adopt.setCursor(Qt.CursorShape.PointingHandCursor)
+    adopt.setToolTip("Take the last publish's bone names into this scene (one undo step): the chains it finds keep "
+                     "their names, the others go at the next publish")
+    adopt.clicked.connect(lambda: ui._fire("bones_adopt", ui._version_edit.text()))
+    adopt.setVisible(False)
     buttons.addStretch(1)
-    for b in (show, back, publish):
+    for b in (show, back, publish, adopt):
         buttons.addWidget(b)
     head.addLayout(buttons)
     sl.addLayout(head)
@@ -161,7 +172,7 @@ def build_strip(ui, outer) -> None:
     outer.addWidget(strip)
     ui._bones_strip = strip
     ui._bones_parts = {"title": title, "counts": counts, "lines": lines, "head": head, "show": show,
-                       "back": back, "publish": publish}
+                       "back": back, "publish": publish, "adopt": adopt}
     ui._bones_hid = []
 
 
@@ -218,6 +229,10 @@ def show_review(ui, view: dict | None) -> None:
         parts["lines"].addLayout(row)
     version = ui._version_edit.text().strip()
     parts["publish"].setText(f"  Publish {version}" if version else "  Publish")
+    adopt = view.get("adopt") or ""
+    parts["adopt"].setText(f"  {B.adopt_label(adopt)}" if adopt else "  Use bone names")
+    parts["adopt"].setVisible(bool(adopt))
+    parts["publish"].setVisible(not adopt)      # one accent: the step that comes first
     parts["show"].setVisible(bool(view.get("states")))
     relayout(ui)
     ui._bones_strip.setVisible(True)

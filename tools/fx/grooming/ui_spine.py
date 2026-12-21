@@ -59,6 +59,8 @@ from PySide6.QtWidgets import (
 from tools.fx.auto_material.ui import ACCENT, LINE, LUCIDE, TEXT_ERROR, TEXT_LABEL, TEXT_META, TEXT_PRIMARY, \
     _lucide_icon, _lucide_pixmap
 from tools.fx.grooming import spine as S
+from tools.fx.grooming import limits
+from tools.fx.grooming import numfield
 from tools.fx.grooming import ui_look as K
 
 LUCIDE.update({
@@ -470,9 +472,12 @@ def _section_typed(ui, which: str, field: QLineEdit) -> None:
 
 def _new_lock_typed(ui, key: str, field: QLineEdit) -> None:
     cells, strip = ui._tool_state
-    if strip and strip.get(key) is not None and field.text().strip() == f"{strip[key]:g}":
+    if strip and strip.get(key) is not None and field.text().strip() == numfield.text(strip[key]):
         return
     ui._fire("set_new_lock", **{key: field.text()})
+    _cells, strip = ui._tool_state          # what is stored now, the old value when refused
+    if strip and strip.get(key) is not None:
+        field.setText(numfield.text(strip[key]))
 
 
 def show_tools(ui, cells: list[dict], strip: dict) -> None:
@@ -505,7 +510,7 @@ def show_tools(ui, cells: list[dict], strip: dict) -> None:
         short = {"width_cm": "W", "thick_cm": "T", "taper": "Taper"}
         for key, (field, name) in ui._next_fields.items():
             if not field.hasFocus():
-                field.setText(f"{float(strip.get(key, 0.0)):g}")
+                field.setText(numfield.text(strip.get(key, 0.0)))
             name.setText(short[key] if narrow else S.DRAWN_LABELS[key])
         ui._draw_flow.refit()
 
@@ -570,7 +575,7 @@ def _show_points(ui, strip: dict, narrow: bool) -> None:
         sec = strip.get(which) or {}
         box.setVisible(bool(ids))
         f.setEnabled(bool(sec.get("n")))
-        f.setFixedWidth(z.px(60))
+        f.setFixedWidth(z.px(72 if sec.get("tip_handle") else 60))      # "tip 0.25"
         if not f.hasFocus():
             f.setText(sec.get("text", ""))
         f.setPlaceholderText("mixed" if sec.get("mixed") else "–")
@@ -667,6 +672,8 @@ def U_fixed_icon(name: str, size: int, color: str):
 def status_parts(row: dict) -> list[tuple[str, str]]:
     """The row's shape words, after the others: a warning icon (WARN_ICON) then `drawn`, then `edited`."""
     parts: list[tuple[str, str]] = []
+    if row.get("editing"):   # states v02 (7): the locks whose handles Edit points shows
+        parts.append(("editing", TEXT_PRIMARY))
     if row.get("shape_edited"):
         parts.append(("edited", TEXT_LABEL))
     if row.get("drawn"):
@@ -681,6 +688,8 @@ WARN_ICON = "\x00warn"   # a part that the delegate draws as the triangle icon
 
 def status_help(row: dict) -> list[str]:
     out = []
+    if row.get("editing"):
+        out.append("editing: Edit points shows its handles in the viewport")
     if row.get("shape_edited"):
         out.append("edited: its shape was edited (Reset shape puts the measured spine back)")
     if row.get("drawn"):
@@ -731,14 +740,16 @@ def drawn_section(ui, props: dict) -> None:
     lay.addWidget(U._line())
     for key, v in shape["values"].items():
         lo, hi = v["range"]
-        label = v["label"] + (" (mixed)" if v["mixed"] else "")
+        label = v["label"] + (" (mixed)" if v["mixed"] else "") + (" (ramp)" if v.get("ramp") else "")
         row = L._ValueRow(ui, label, v["value"], lo, hi, lambda value, k=key: ui._fire("set_drawn_value", k, value),
-                          unit=v["unit"], tip=S.TAPER_TIP if key == "taper" else
+                          unit=v["unit"], tip=(S.TAPER_RAMP_TIP.format(which=v["ramp"]) if v.get("ramp") else
+                                               S.TAPER_TIP) if key == "taper" else
                           f"{v['label']} at the root, cm (the footprint follows the width: Update regions)",
-                          clamp=key == "taper")
+                          limit=limits.DRAWN[key])
         if not v["unit"]:   # the field lines up with the ones followed by "cm"
             row.layout().addSpacing(QFontMetrics(z.font("small")).horizontalAdvance("cm") + row.layout().spacing())
         lay.addWidget(row)
+    _curve_row(ui, shape)
     delete = QToolButton()
     delete.setObjectName("DeleteLock")
     delete.setText("  Delete lock")
@@ -759,15 +770,49 @@ def drawn_section(ui, props: dict) -> None:
     lay.addSpacing(z.px(14))
 
 
-def install_tree_tools(ui) -> None:
-    """The tree's trash and Del delete a drawn lock too (they deleted only layers)."""
-    trash = getattr(ui, "_layer_tools", {}).get("delete")
-    if trash is not None:
-        try:
-            trash.clicked.disconnect()
-        except (RuntimeError, TypeError):
-            pass
-        trash.clicked.connect(lambda: delete_selected(ui))
+def _curve_row(ui, shape: dict) -> None:
+    """t250: Curve (Through points / Smooth / Bezier) for the whole lock, and Measure from its card."""
+    from tools.fx.grooming import lock_curve
+    U = _ui()
+    z = ui.z
+    combo = U._Combo()
+    for kind in lock_curve.KINDS:
+        combo.addItem(lock_curve.LABELS[kind], kind)
+    # _Combo asks for 8 characters; with the sheet's padding Houdini cut "Through points" to "Through poir" (t250 GUI)
+    combo.setMinimumContentsLength(max(len(lock_curve.LABELS[k]) for k in lock_curve.KINDS) + 1)
+    now = shape.get("curve")
+    combo.setCurrentIndex(lock_curve.KINDS.index(now) if now in lock_curve.KINDS else -1)
+    if now is None:
+        combo.setPlaceholderText("mixed")
+    combo.setToolTip("; ".join(f"{lock_curve.LABELS[k]}: {lock_curve.HELP[k][0].lower()}{lock_curve.HELP[k][1:]}"
+                               for k in lock_curve.KINDS) +
+                     ". A change keeps the shape as closely as the new curve can; one undo step")
+    combo.activated.connect(lambda i: ui._fire("set_curve_kind", combo.itemData(i)))
+    label = U._label("Curve", "body")
+    row = QHBoxLayout()
+    row.addWidget(label)
+    row.addStretch(1)
+    row.addWidget(combo)
+    holder = QWidget()
+    holder.setLayout(row)
+    row.setContentsMargins(z.px(4), z.px(2), 0, z.px(2))
+    ui._props_lay.addWidget(holder)
+    measure = QToolButton()
+    measure.setText("  Measure from its card")
+    measure.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+    measure.setIcon(_lucide_icon("ruler", z.px(15)))
+    measure.setIconSize(QSize(z.px(15), z.px(15)))
+    measure.setToolTip("The card's width, depth and twist onto each handle (the lock's own card, else the nearest card "
+                       "no lock holds); one undo step")
+    ids = list(shape["ids"])
+    measure.clicked.connect(lambda: ui._fire("card_measure", ids))
+    row = QHBoxLayout()
+    row.addStretch(1)
+    row.addWidget(measure)
+    holder = QWidget()
+    holder.setLayout(row)
+    row.setContentsMargins(0, z.px(4), 0, 0)
+    ui._props_lay.addWidget(holder)
 
 
 def delete_selected(ui) -> None:
@@ -778,22 +823,6 @@ def delete_selected(ui) -> None:
         ui._fire("delete_layer")
     elif props.get("drawn_ids"):
         ui._fire("delete_drawn", list(props["drawn_ids"]))
-
-
-def update_tree_tools(ui, props: dict) -> None:
-    trash = getattr(ui, "_layer_tools", {}).get("delete")
-    if trash is None or props.get("kind") == "layer":
-        return
-    drawn = props.get("drawn_ids") or []
-    missing = (props.get("orphan_ids") or []) if props.get("kind") == "orphan" else []
-    trash.setEnabled(bool(drawn) or bool(missing))
-    if missing:       # t145: missing locks are deleted from the trash too, every selected one
-        trash.setToolTip(f"Delete {len(missing)} missing locks (Del): their settings go; Ctrl+Z brings them back"
-                         if len(missing) > 1 else "Delete missing lock (Del): its settings go; Ctrl+Z brings it back")
-        return
-    trash.setToolTip("Delete drawn lock (Del): its skin goes back to its neighbours; Ctrl+Z brings it back" if drawn
-                     else "Delete: the layer (Del); a density layer goes with its mask; a drawn lock; missing locks."
-                          " Ctrl+Z brings it back")
 
 
 def row_menu(ui, row: dict, menu: QMenu, ids: list[int]) -> None:
@@ -819,6 +848,6 @@ def warn_pixmap(size: int):
 
 
 __all__ = ["build_tool_bar", "build_tool_strip", "show_tools", "relayout", "install_keys", "row_icon",
-           "status_parts", "status_help", "action_buttons", "drawn_section", "install_tree_tools", "delete_selected",
-           "update_tree_tools", "row_menu", "sheet", "WARN_ICON"]
+           "status_parts", "status_help", "action_buttons", "drawn_section", "delete_selected",
+           "row_menu", "sheet", "WARN_ICON"]
 _ = (QFont, TEXT_META)

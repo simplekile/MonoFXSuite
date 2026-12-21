@@ -77,7 +77,7 @@ def _stub_hou() -> types.ModuleType:
     for kind in ("Menu", "Int", "Float", "Toggle", "Button", "String", "Data", "Folder"):
         setattr(hou, f"{kind}ParmTemplate", (lambda k: lambda *a, **kw: _Template(k, *a, **kw))(kind))
     hou.parmTemplateType = types.SimpleNamespace(Folder="Folder")
-    for name in ("folderType", "scriptLanguage", "dataParmType"):
+    for name in ("folderType", "scriptLanguage", "dataParmType", "parmLook", "parmNamingScheme"):
         setattr(hou, name, _Anything())
     return hou
 

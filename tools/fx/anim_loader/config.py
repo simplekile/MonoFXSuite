@@ -88,6 +88,7 @@ P_CURVE_RULES = "mx_curve_rules"
 P_SHOW_RULES = "mx_show_rules"
 P_HIDE_ENABLE = "mx_hide_enable"
 P_HIDE_PATTERN = "mx_hide_pattern"
+HIDE_DRIVER = "?eo/?room_grp/HairDriver_grp"  # the hair driver, /Geo/Groom_grp or /geo/groom_grp
 
 # Source (docs/plans/anim_loader_asset_source.md): a shot's anim, or the asset's own publishes (UV model, groom,
 # lookdev) for grooming / lookdev scenes. Both graft under /<asset>, so prim paths match.
@@ -96,6 +97,9 @@ SOURCE_SHOT, SOURCE_ASSET = "shot", "asset"
 P_MODEL_VERSION, P_MODEL_FILE = "mx_model_version", "mx_model_file"
 P_MODEL_PATH = "mx_model_path"  # Advanced: the resolved model file (Anim Path is for Source Shot)
 P_ASSET_GROUP = "mx_asset_group"  # Source Asset: filters the Asset menu (01_assets/_characters, _props...)
-# Groom sits outside Geo in both sources (the user's pick): /<asset>/Groom/<name>, where lookdev binds hair.
-GROOM_ROOT = "/Groom"
+# Groom sits outside the geometry in both sources (the user's pick), where lookdev binds hair. MONO Grooming's layout
+# is GROOM_ROOT/<group>/<lock> (the user's call, 2026-12-15); every other groom loads at GROOM_ROOT_OLD/<name>, where
+# the lookdevs made before bind it (Helen's). `logic.groom_targets` tells them apart.
+GROOM_ROOT = "/groom"
+GROOM_ROOT_OLD = "/Groom"
 P_GROOM_TOPO = "mx_groom_topo"  # file the branch copies the groom topology from (first frame, or $F without samples)

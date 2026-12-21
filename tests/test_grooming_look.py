@@ -141,7 +141,11 @@ def test_status_column_takes_its_widest_words_for_every_row(app, prefs) -> None:
     cells = tree.itemDelegateForColumn(U.COL_STATUS)
     widest = max(cells.status_width(it.data(U.COL_NAME, U.ROLE_ROW) or {}) for it in ui._rows.values())
     room = tree.viewport().width() - tree.header().sectionSize(U.COL_EYE)
-    assert tree.header().sectionSize(U.COL_STATUS) == max(ui.z.px(24), min(widest, int(room * 0.4)))
+    floor = max(cells.count_width(r) for r in (it.data(U.COL_NAME, U.ROLE_ROW) or {} for it in ui._rows.values())
+                if r.get("kind") in (U.SEL_LOCKS, U.SEL_GROUP, U.SEL_DEFAULTS))
+    # t174 (lead 105): the names first; the column takes its widest words when they fit beside the longest name
+    want = min(widest, max(floor, room - ui._name_need()))
+    assert tree.header().sectionSize(U.COL_STATUS) == max(ui.z.px(24), want)
     auto = ui._rows[(SEL_LAYER, -1)].data(U.COL_NAME, U.ROLE_ROW)
     assert auto["parts"] == []          # W1 (note 13): no words ("per lock" said nothing); the tooltip has them
     ui.close()
@@ -198,10 +202,13 @@ def test_icon_buttons_say_what_they_do_in_tooltip_and_accessible_name(app, prefs
         assert name and tip and tip.startswith(name), (name, tip)
         assert b.text().strip() == "", name                  # only the primary keeps words
         names[name] = b
-    for want in ("Settings", "Dock", "Isolate", "X-ray (X)", "Detect locks", "Update regions",
-                 "New density layer", "New paint layer", "Move up", "Move down", "Delete", "Scalp X-ray", "Fold"):
+    for want in ("Settings", "Dock", "Isolate", "X-ray (X)",
+                 "Scalp X-ray", "Fold"):
         assert want in names, want
-    assert ui._publish_btn.text().strip() == "Publish"
+    # v14: Detect locks / Update regions keep their words beside the icon (icon only when tight)
+    for b, words in ((ui._detect_btn, "Detect locks"), (ui._split_btn, "Update regions")):
+        assert b.text() == words and b.accessibleName() == words and b not in ui._icon_buttons
+    assert ui._publish_btn.text().strip().startswith("Publish")
     side = ui.z.px(28)
     assert all(b.width() == side and b.height() == side for b in names.values() if b.isVisible())
     ui.close()
@@ -413,15 +420,17 @@ def test_buttons_are_filled_and_fields_are_not(app, prefs) -> None:
 
 
 def test_a_disabled_icon_button_looks_disabled(app, prefs) -> None:
-    """Up / Down / Delete with nothing to act on drew like the usable ones in Houdini (the user, t74)."""
+    """A button with nothing to act on drew like the usable ones in Houdini (the user, t74): the shelf's masks need a
+    density layer."""
     from tools.fx.grooming import ui_look as K
 
     adapter, ui, c, ids = _panel(app)
+    ui.set_shelf_shown(True)
     c.select(ctl.SEL_LOCKS, (1,))
     for _ in range(4):
         app.processEvents()
     tools = ui._layer_tools
-    assert not tools["delete"].isEnabled() and tools["density"].isEnabled()
+    assert not tools["paint"].isEnabled() and tools["density"].isEnabled()
 
     whole = ui.grab().toImage()          # a button grabbed alone has no pane behind it
 
@@ -431,7 +440,8 @@ def test_a_disabled_icon_button_looks_disabled(app, prefs) -> None:
         return max(whole.pixelColor(int((o.x() + x) * dpr), int((o.y() + y) * dpr)).lightness()
                    for x in range(b.width()) for y in range(b.height()))
     from PySide6.QtGui import QColor
-    assert brightest(tools["delete"]) <= QColor(K.DISABLED_ICON).lightness() + 8
+    from tools.fx.grooming import ui as U
+    assert brightest(tools["paint"]) <= QColor(U.TEXT_META).lightness() + 2      # its words; its icon is darker still
     assert brightest(tools["density"]) > QColor(K.DISABLED_ICON).lightness() + 40
     ui.close()
 

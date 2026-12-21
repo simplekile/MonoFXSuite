@@ -43,7 +43,8 @@ def _helix(qc, B, radius_cm, turns_per_cm, fade_cm=1.5, phase=0.3):
 
 def test_v02b_limits_are_untouched(qc):
     w2b = ("lock_inside_worst", "lock_fill_w_low", "lock_fill_w_high", "lock_fill_d_low", "lock_fill_d_high")   # W2B: hair inside / filling its mesh
-    assert len(qc.LIMITS) == 28 + len(w2b) and set(w2b) <= set(qc.LIMITS)
+    edge = ("lock_edge_reach_low",)     # t202: the hair's edge against its mesh's
+    assert len(qc.LIMITS) == 28 + len(w2b) + len(edge) and set(w2b + edge) <= set(qc.LIMITS)
     assert qc.LIMITS["kink_p95_deg"]["abs"] == 35.0 and qc.LIMITS["maxseg_p95_cm"]["abs"] == 2.0
     assert not set(qc.EFFECT_LIMITS) & set(qc.LIMITS)
 
@@ -300,8 +301,17 @@ def test_stack_reasons_and_base_groom(qc):
     base = qc.base_groom(data)                     # v0.2b's chain: added off, Section off, Clump level 1
     assert [x.on for x in base.effects if x.kind in ("curl", "section")] == [False, False]
     data.set_effect(e.id, on=False)
-    data.locks[0].overrides["frizz"] = 0.5
-    assert qc.stack_reasons(data) == ["frizz#3 set on some lock"]
+    assert qc.stack_reasons(data) == []            # off: does nothing
+    z = data.add_effect("frizz", scope="locks", locks=[1])
+    z.params["value"] = 0.5
+    assert qc.stack_reasons(data) == [f"frizz#{z.id} set on some lock"]
+    # a Frizz on lock 1 in place of All locks': measured without it, the one above must not come back there
+    top = data.add_effect("frizz", scope="all")
+    top.params["value"] = 0.2
+    before = qc._with_effects_on(data, {top.id})
+    assert [le.id for le in before.lock_stack(1)] == [] and [le.id for le in before.lock_stack(2)] == [top.id]
+    base = qc.base_groom(data)                     # Clump, Length and Frizz stay on, as their settings did
+    assert base.effect(z.id).on and base.effect(top.id).on
 
 
 def test_one_lock_done_wrong_is_not_hidden_by_the_others(qc):

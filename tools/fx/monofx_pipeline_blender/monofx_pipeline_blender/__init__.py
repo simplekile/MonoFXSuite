@@ -46,6 +46,7 @@ _ensure_pipeline_common_on_path()
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -130,6 +131,7 @@ from .mesh_cleanup import MeshCleanupOptions, collect_meshes_for_cleanup, run_me
 from .transform import usd_export
 from . import ui_style
 from . import publish_paths
+from . import publish_root_case
 from . import preferences
 from . import rig_linking
 from . import rig_ui
@@ -150,6 +152,7 @@ from . import rig_publish
 from . import hair_rig_import
 from . import crowd_usd_ops
 from . import publish_check_ops
+from . import loop_open
 from monofx_pipeline_common.version_description_presets import DEPARTMENT_ENUM_ITEMS
 from . import keymaps
 from . import addon_updater
@@ -1802,6 +1805,30 @@ def _plan_selected_collection_publish_jobs(
     )
 
 
+def _refuse_root_case(op: Operator, props, jobs: list[tuple[list, str]]) -> bool:
+    """True (and says why) when a file would spell the asset's geometry root another way than its publishes."""
+    for objs, out_path in jobs:
+        out = Path(out_path)
+        root = str(props.usd_root_prim_path or "").strip("/").split("/")[0]
+        if root:
+            names = [root]
+        else:
+            tops = []
+            for obj in objs:
+                while obj.parent is not None:
+                    obj = obj.parent
+                tops.append(obj.name)
+            names = [re.sub(r"[^A-Za-z0-9_]", "_", n) for n in sorted(set(tops))]
+        own = out.parent.parent
+        asset = publish_root_case.asset_dir(out)
+        roots = [publish_root_case.uv_publish_root(asset), own] if asset else [own]
+        why = publish_root_case.conflict(names, roots, skip=out.parent.name, skip_root=own)
+        if why:
+            _report_error(op, f"{why} Rename that object as published, then publish.")
+            return True
+    return False
+
+
 def _run_usd_export(props, objs: list, out_path: str) -> None:
     usd_export(
         output_filepath=str(out_path),
@@ -2938,7 +2965,9 @@ class MONOFX_OT_preset_add_node(Operator):
         props = _pipeline_props(context)
         item = props.preset_nodes.add()
         item.empty_name = "New_Grp"
-        item.parent_name = config.INNER_GEO_NAME
+        root = config.INNER_GEO_NAME
+        # a preset saved with "Geo" keeps its own spelling, or the new node would find no parent
+        item.parent_name = next((n.empty_name for n in props.preset_nodes if n.empty_name.casefold() == root), root)
         item.is_leaf = True
         props.preset_index = len(props.preset_nodes) - 1
         return {"FINISHED"}
@@ -2968,6 +2997,8 @@ def _finish_collection_publish_jobs(
     props,
     jobs: list[_CollectionPublishJob],
 ) -> set[str]:
+    if _refuse_root_case(op, props, [(j.objects, j.output_path) for j in jobs]):
+        return {"CANCELLED"}
     try:
         for job in jobs:
             out_dir = os.path.dirname(job.output_path)
@@ -3076,7 +3107,18 @@ def _draw_publish_confirm_dialog(layout: bpy.types.UILayout, context: Context) -
     row.prop(props, "export_normals", toggle=True)
 
 
+def _refuse_loop_open_rigs(op: Operator, context: Context) -> bool:
+    """A model publish never carries a Loop Open rig (docs/plans/loop_open_v0_1.md)."""
+    meshes = loop_open.has_any_rig(context.scene)
+    if not meshes:
+        return False
+    _report_error(op, loop_open.REFUSE_PUBLISH.format(mesh=", ".join(meshes)))
+    return True
+
+
 def _execute_publish_usd(op: Operator, context: Context) -> set[str]:
+    if _refuse_loop_open_rigs(op, context):
+        return {"CANCELLED"}
     props = _pipeline_props(context)
     sync_geo_publish_output(props)
 
@@ -3084,6 +3126,8 @@ def _execute_publish_usd(op: Operator, context: Context) -> set[str]:
     if ok_list:
         if jobs is not None:
             return _finish_collection_publish_jobs(op, props, jobs)
+        if _refuse_root_case(op, props, [(objs, str(out_path))]):
+            return {"CANCELLED"}
         try:
             out_dir = os.path.dirname(str(out_path))
             if out_dir:
@@ -3121,6 +3165,8 @@ def _execute_publish_usd(op: Operator, context: Context) -> set[str]:
     ok, objs, err, out_path = _gather_publish_export(context)
     if not ok:
         _report_error(op, err)
+        return {"CANCELLED"}
+    if _refuse_root_case(op, props, [(objs, str(out_path))]):
         return {"CANCELLED"}
 
     try:
@@ -3185,6 +3231,8 @@ class MONOFX_OT_publish_usd(Operator):
         return "Publish enabled export collections to USD"
 
     def invoke(self, context: Context, event) -> set[str]:
+        if _refuse_loop_open_rigs(self, context):
+            return {"CANCELLED"}
         props = _pipeline_props(context)
         ok, _lines, err = _summarize_publish_plan(context, props)
         if not ok:
@@ -3639,6 +3687,8 @@ class MONOFX_PT_model(Panel):
         layout.separator()
         if prefs.ui_model_tab == "PREP":
             _draw_preparing(layout, context)
+        elif prefs.ui_model_tab == "SHAPE":
+            loop_open.draw_loop_open_tab(layout, context)
         elif prefs.ui_model_tab == "BAKE":
             material_bake_ui.draw_material_bake_tab(layout, context)
         else:
@@ -3720,6 +3770,7 @@ class MONOFX_PT_fx(Panel):
 
 classes = (
     preferences.MonoFXPipelinePreferences,
+    *loop_open.classes,
     *publish_check_ops.CLASSES,
     MonoFXPresetNodeItem,
     *rig_linking.RIG_PROPERTY_GROUP_CLASSES,
@@ -3926,6 +3977,7 @@ def register() -> None:
     rig_ui.init_previews()
     department.register()
     publish_check_ops.register()
+    loop_open.register_props()
     for cls in classes:
         _safe_register_class(cls)
     bpy.types.VIEW3D_MT_object_context_menu.append(rig_ui.draw_rig_context_menu)
@@ -3969,6 +4021,7 @@ def unregister() -> None:
     rig_ui.clear_previews()
     department.unregister()
     publish_check_ops.unregister()
+    loop_open.unregister_props()
     for handler, event in (
         (_mono_fx_on_load_post, bpy.app.handlers.load_post),
         (_mono_fx_on_save_post, bpy.app.handlers.save_post),

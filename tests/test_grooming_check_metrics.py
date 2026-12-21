@@ -78,7 +78,7 @@ def test_the_drawn_checks_are_only_added_with_a_drawn_lock(qc):
     # not in LIMITS
     assert "drawn_root_skin_worst_cm" not in qc.LIMITS and "drawn_width_off_worst" not in qc.LIMITS
     # + W2B's five mesh-fill checks (tests/test_grooming_w2b.py)
-    assert len(qc.LIMITS) == 33 and "tip_end_wide_worst" in qc.LIMITS and "lock_inside_worst" in qc.LIMITS
+    assert len(qc.LIMITS) == 34 and "tip_end_wide_worst" in qc.LIMITS and "lock_inside_worst" in qc.LIMITS   # t202: + edge reach
     assert qc.DRAWN_WIDTH_SHARE == 0.20 and qc.DRAWN_STATIONS == (0.3, 0.5, 0.7, 0.9)
 
 
@@ -202,3 +202,12 @@ def test_a_tilted_drawn_lock_is_measured_across_its_own_section(qc):
 def test_smooth01_and_arc_share(qc):
     assert qc.smooth01([0.0, 0.25, 0.5, 1.0], 0.5).tolist() == [0.0, 0.5, 1.0, 1.0]
     assert qc.arc_share([[0, 0, 0], [1, 0, 0], [3, 0, 0]]).tolist() == [0.0, 1 / 3, 1.0]
+
+
+def test_the_density_asked_is_the_one_set_on_a_lock_held_to_its_oval(qc):
+    """Count and area are of one skin: hair_bang_19 (125 strands on its oval) over the prims it owns asked twice its
+    density and read 66 % thin, with the same hair as before the count was right."""
+    from types import SimpleNamespace as Info
+    assert 600 / qc.grow_area(Info(region_area_cm2=2.0, grow_cm2=4.0)) == 150.0
+    assert qc.grow_area(Info(region_area_cm2=2.0)) == 2.0          # a suite before grow_cm2
+    assert qc.grow_area(Info(region_area_cm2=0.0, grow_cm2=0.0)) > 0

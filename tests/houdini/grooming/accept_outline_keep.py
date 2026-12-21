@@ -49,7 +49,10 @@ def fresh_pack() -> dict:
 
 def edit(key, value, label):
     d = ga.read_data(node)
-    d.lock(NAMES[LOCK]).overrides[key] = value
+    if key == "frizz":         # an effect since schema 20
+        d.put_effect("frizz", ("locks", (NAMES[LOCK],)), params={"value": value})
+    else:
+        d.lock(NAMES[LOCK]).overrides[key] = value
     ga.write_data(node, d, label)
 
 

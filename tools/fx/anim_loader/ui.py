@@ -2884,6 +2884,8 @@ class InspectorPanel(QWidget):
             text, color = chip(st, newer, row.versions.get(p, ""))
             rows.append((part_word(row, p).title(), text.replace("\u2013", "none"),
                          "" if st == logic.STATUS_OK else color))
+            if row.notes.get(p):  # files on disk, none the loader takes
+                rows.append((part_word(row, p).title() + " file", row.notes[p], miss))
         tl = self.owner.ctl.timeline(row.node_path) if not row.legacy and row.kind in ("geo", "cam") else None
         if tl is not None:  # a shot's anim: its frame range and fps (the user's ask)
             rows += [("Frames", f"{tl[1]}-{tl[2]}", ""), ("Fps", f"{tl[0]:g}", "")]
@@ -2910,7 +2912,7 @@ class InspectorPanel(QWidget):
         self.path = row.node_path if detail and detail["plan"] and row.kind not in ("layer", "cam") else ""
         if self.path:
             plan, faces = detail["plan"], detail["faces"]
-            polys = subd_polygons(faces, plan)
+            polys = subd_polygons(faces, plan, skip=detail.get("tubes", ()))
             n = sum(1 for c in plan.values() if c.scheme != logic.SUBD_NONE)
             rows.append(("Subdivision", f"{n} of {len(plan)} meshes", ""))
             rows.append(("Viewport polygons", f"~{polys / 1e6:.1f} M" + (", heavy" if polys > HEAVY_SUBD_POLYGONS
@@ -3089,6 +3091,7 @@ class InspectorPanel(QWidget):
         """The eye, viewport and render toggles of a row (logic.PrimShow): one look per state, a dot for the shot's
         override, dimmed under a hidden parent (it keeps its own setting for when the parent shows again)."""
         where = {"shot": "set for this shot", "loader": "the loader's default (the hair driver hidden; Show in Viewport)",
+                 "rig": "the hair rig's tubes: they only drive the groom and would render over the hair",
                  "publish": "as published", "": ""}
         item.setData(0, ROLE_SHOW, ps)
         pruned = not ps.visible and ps.own_visible

@@ -12,11 +12,13 @@ from __future__ import annotations
 import datetime as _dt
 import getpass
 import hashlib
+import itertools
 import json
 import math
 import os
 import re
 import sys
+import uuid
 from collections import OrderedDict
 from dataclasses import replace
 from typing import Any, Iterable, Sequence
@@ -26,25 +28,52 @@ try:
 except ImportError:
     hou = None  # type: ignore[assignment]
 
-from apps.houdini import grooming_fx, grooming_masks, grooming_scalp
+from apps.houdini import grooming_fx, grooming_masks, grooming_scalp, grooming_store
 from apps.houdini.grooming_scalp import (  # noqa: F401  (v0.3 W2C, notes 33 / 36 / 37: the panel's Scalp grid)
     fit_to_new_scalp, grid_info, scalp_change, set_grid)
 from apps.houdini.grooming_masks import (  # noqa: F401  (the adapter API's mask functions; the HDA's mask_read)
-    brush, cook_mask_read, import_masks, mask_add, mask_clear, mask_cover, mask_dropped, mask_fill, mask_invert,
+    brush, cook_mask_read, import_masks, mask_add, mask_clear, mask_cover, mask_fill, mask_invert,
     mask_move, mask_problem,
     mask_rebake, mask_remove, mask_set, mask_stroke, mask_values, masks_from_publish, paint_enter, paint_exit,
     paint_layer, set_brush,
 )
 from apps.houdini.grooming_effects import (  # noqa: F401  (v0.3 B3: the panel's effects_* functions)
-    effects_add, effects_mask_add, effects_mask_move, effects_move, effects_network, effects_outline_add,
+    effects_add, effects_copy, effects_put, effects_rehome, effects_step, effects_mask_add, effects_mask_move,
+    effects_move, effects_network, effects_outline_add,
     effects_outline_remove, effects_outline_set, effects_remove, effects_section, effects_set, effects_solo,
     effects_solo_ids, effects_view, effects_view_id,
 )
 from apps.houdini.grooming_rig import (  # noqa: F401  (v0.4 W3: the hair rig's panel commands)
-    bones_shown, joint_near, rename_bones, set_bones_overlay)
+    adopt_rig, bones_shown, joint_near, rename_bones, rename_check, set_bones_overlay)
 from apps.houdini.grooming_rig import review as rig_review  # noqa: F401
-from tools.fx.grooming import config, logic, model
+from apps.houdini.grooming_rig import auto_sides as rig_auto_sides  # noqa: F401  (P8: the Side row's Auto)
+from apps.houdini.grooming_shells import (  # noqa: F401  (hair shells: the panel's and the Shell tool's writes)
+    add_cap, add_sheet, delete_shell, duplicate_shell, make_symmetric, mirror_shell, rename_shell, set_cap, set_loft,
+    set_mirror, set_part_stroke, set_sheet_length, shell_lock_ids, shell_mesh, shells_of,
+)
+from apps.houdini.grooming_shot import shot_status  # noqa: F401  (v0.4 W5: the shot from the animated rig mesh)
+from tools.fx.grooming import config, limits, logic, model, ramp_curve, shade_ramp, shot_files, strand_width, usd_paths
+from tools.fx.grooming import card_draw, lock_curve
 from tools.fx.grooming.logic import DetectReport, LockInfo, MeshPiece, PublishResult
+
+
+def _houdini_curve(keys):
+    """A ramp's value at a position by hou.Ramp itself (`ramp_curve.use_houdini`): the curve the panel draws and the
+    strands read is Houdini's."""
+    basis = {"constant": hou.rampBasis.Constant, "linear": hou.rampBasis.Linear,
+             "catmull-rom": hou.rampBasis.CatmullRom, "monotonecubic": hou.rampBasis.MonotoneCubic,
+             "bezier": hou.rampBasis.Bezier, "bspline": hou.rampBasis.BSpline, "hermite": hou.rampBasis.Hermite}
+    # in float32 as hou.Ramp keeps them: it compares what it is given with what it kept, and 0.4 twice came out swapped
+    return hou.Ramp([basis[ramp_curve.basis_of(k)] for k in keys], [ramp_curve.f32(k[0]) for k in keys],
+                    [k[1] for k in keys]).lookup
+
+
+if isinstance(getattr(hou, "Ramp", None), type):     # Houdini's own, not a test's stand-in
+    ramp_curve.use_houdini(_houdini_curve)
+
+# Color by Root area ("root_area" in the code) is drawn by this adapter (`set_display(node, mode, "root_area")`): the
+# panel offers it only while this is true (lead 077's contract with W3; the same as `config.ROOT_AREA_VIEW`).
+ROOT_AREA_VIEW = config.ROOT_AREA_VIEW
 
 # Internal nodes of the HDA the adapter reads (names fixed by build_hda.py).
 NODE_SPINES_RAW = "SPINES_RAW"       # one spine per hair-mesh piece, measured, no lock ids yet
@@ -60,7 +89,11 @@ NODE_SCALP_FINE = "SCALP_FINE"       # scalp after the bilinear subdivision used
 NODE_SCALP_REGIONS = "SCALP_REGIONS" # scalp prims with lock_owners (shared when stacked), share, density, area_cm2
 ATTR_OWNER_DIST = "owner_dist"
 ATTR_LOCK_OWNERS = "lock_owners"     # int array: every lock growing hair on a scalp prim
+ATTR_OWNER_WEIGHT = "owner_weight"   # float array per frozen point: its owners' weights where they divide the density
+ATTR_OWNER_DIV = "owner_div"         # float array per frozen point: what each owner's density is divided by (v0.4 Root area)
+                                     # unevenly (Root area: Strength x mask; note 49 Overlap before it), [] = evenly
 ATTR_REGION_TOKEN = "region_token"   # detail string on the frozen split: which split this session's note 30 cache is of
+NODE_OVAL_COUNT = "oval_count"        # spines with oval_cm2: the skin a lock held to its root oval grows on (lock_infos)
 NODE_HAIR = "HAIR"                   # strands at the current density (preview or full)
 NODE_PUBLISH_USD = "PUBLISH_USD"     # usdexport SOP fed by the rest groom
 NODE_GROOM_REST = "GROOM_REST"       # output 1 "Groom" before the shot deform: every lock, full, contract attribs
@@ -68,7 +101,7 @@ NODE_GROOM = "GROOM"                 # output 1 "Groom"
 
 NODE_REGION_MESH = "region_mesh"     # per SCALP_FINE prim: distance to each lock's hair mesh (Update regions)
 PARM_REGION_MESH_IDS = "region_mesh_ids"   # hidden: the locks region_mesh measures ("" every lock), undo off
-ATTR_REGION_RULE = "region_rule"     # detail on the frozen regions: the rule they were split by
+ATTR_ROOT_AREA_RULE = "root_area_rule"     # detail on the frozen regions: the rule they were split by
 ATTR_WHORL_LOCKS = "whorl_locks"     # detail on the frozen regions: locks that start at a whorl
 ATTR_WHORL_CENTRES = "whorl_centres" # ... and their whorl's centre (3 floats each)
 PARM_REGIONS = "regions"             # hidden geometry data parm: the frozen region split
@@ -83,6 +116,7 @@ PARM_ISOLATE = "isolate_ids"         # hidden: locks shown alone ("" = none); di
 PARM_DRAG_PREVIEW = "preview_ids"    # hidden: locks a slider is dragging, grown light; display only
 PARM_STRANDS = "strand_ids"          # hidden: locks drawn as strands, not packed ("all": every lock)
 STRANDS_ALL = "all"                  # set_strands(node, STRANDS_ALL): the whole groom as strands
+PARM_CARRIED = "carry_ids"           # hidden: locks whose hair a drag draws itself (not drawn by the node)
 PARM_FOCUS = "focus_ids"             # hidden: the panel's selection; the other locks are drawn see-through
 PARM_DRAG_FACTOR = "drag_factor"     # hidden: strand fraction of the locks a slider drags (1 = real count)
 PARM_XRAY = "xray_opacity"           # hidden: alpha per strand of the locks out of focus (the panel's X-ray)
@@ -92,16 +126,25 @@ PARM_PLAYING = "playing"             # hidden: 1 while the timeline plays (playb
 
 # Parms whose value never reaches the per-lock hair cook (display, publish, deform, what the geometry
 # already carries): left out of the cache key, so changing them recooks no lock.
-_KEY_SKIP_PARMS = {"mesh_sides", "mesh_modelled", config.DATA_PARM, PARM_REGIONS, config.MASK_PARM, config.UNDO_CACHE_PARM, config.UNDO_DEFORM_PARM, PARM_DISPLAY, PARM_COLOR_BY, PARM_PREVIEW, "preview_max",
-                   PARM_PUBLISH_PATH, PARM_PUBLISH_MESH_PATH, PARM_PUBLISH_VERSION, PARM_ISOLATE, PARM_DRAG_PREVIEW, PARM_STRANDS,
-                   PARM_FOCUS, PARM_DRAG_FACTOR, PARM_COOK_ALL, PARM_XRAY,
+_KEY_SKIP_PARMS = {"mesh_sides", "mesh_modelled", config.DATA_PARM, config.MEASURED_PARM, PARM_REGIONS, config.MASK_PARM, config.UNDO_CACHE_PARM, config.UNDO_DEFORM_PARM, PARM_DISPLAY, PARM_COLOR_BY, PARM_PREVIEW, "preview_max",
+                   PARM_PUBLISH_PATH, PARM_PUBLISH_MESH_PATH, "publish_rig_fbx_path", "cache_path", PARM_PUBLISH_VERSION, PARM_ISOLATE, PARM_DRAG_PREVIEW, PARM_STRANDS,
+                   PARM_FOCUS, PARM_CARRIED, PARM_DRAG_FACTOR, PARM_COOK_ALL, PARM_XRAY, config.OTHERS_PARM, config.EDIT_XRAY_PARM,
                    "shot_deform", "deform_active", "anim_wired",   # per lock: do_capture; deform_radius stays
-                   PARM_DISPLAY_EFF, PARM_PLAYING, "play_display",
+                   PARM_DISPLAY_EFF, PARM_PLAYING, "play_display", config.SPLIT_PENDING_PARM,
                    "rest_frame", "detect", "split_regions", "publish", "scalp_wired",
                    config.PICKS_PARM,   # the Edit points picks: a pick is an undo step and cooks nothing
                    "fx_solo"}           # v0.3: soloed effects (a view state): reach a lock through what runs (fx_key)
+# Quick shade (t166): drawn after the cache, so neither its on / off nor its look regrows a lock (a colour parm's
+# components are named shade_colorr / g / b)
+_SHADE_PARMS = {config.SHADE_PARM, config.SHADE_OVERLAY_PARM} | {
+    n + c for n, v in config.SHADE_LOOK.items() for c in (("r", "g", "b") if isinstance(v[1], tuple) else ("",))} | {
+    config.shade_set_parm(k, n) for n in range(1, config.SHADE_SETS) for k in config.SHADE_MATERIAL_KEYS} | {
+    config.SHADE_RAMP_PARM}   # t177, t191
+_KEY_SKIP_PARMS |= _SHADE_PARMS
 # Spine prim attributes the hair loop does not read (display, filters, cache bookkeeping).
-_KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "lock_match", "cached", "cache_key",
+_KEY_SKIP_ATTRIBS = {config.ATTR_NAME,          # t247: a rename regrows nothing (`_stamp_names` writes it)
+                     "visible", "shown", "grows", "lock_cd", "group_cd", "whorl_cd", "shade_cd", "shade_set",
+                     *config.SHADE_COLOR_KEYS, config.SHADE_RAMP_KEY, "lock_match", "cached", "cache_key",
                      "cache_mode", "disp", "row_display",   # a lock's display reaches its key as its factor
                      "mask_set", "mask_add_n",              # its layers reach it as the digest of their cover
                      "auto_key", "auto_cached",
@@ -109,16 +152,42 @@ _KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "lock_m
                      config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK,    # B7': the same
                      config.ATTR_EDIT_SHARE,                # note 28: the same (it exists on every spine once one
                                                             # lock has uneven handles)
+                     config.ATTR_EDIT_TIP, config.ATTR_TIP_QW, config.ATTR_TIP_QD, config.ATTR_TIP_REF,
+                     config.ATTR_TIP_HOLD, config.ATTR_TIP_A, config.ATTR_TIP_B,   # t225: the same (what tip_profile makes of edit_tip)
+                     "take_ex",                             # t168: in the key only when not empty (cook_lock_keys)
+                     "oval_only", "oval_c", "oval_a", "oval_b", "oval_sa", "oval_sb", "oval_ctx", "oval_bare",   # v0.4: in the key
+                                                            # only for a lock of oval_only 1 (cook_lock_keys)
+                     "mesh_piece",                          # v0.4 W1: a measured lock's piece, read by no step
+                                                            # of the loop (-1 with input 1 unwired)
+                     config.ATTR_STRAND_RAMP, config.ATTR_STRAND_RAMP_N,    # a lock's Thickness ramp: the same
+                     "measured", "rail_d", "rail_n", "tipr_d", "tipr_n",    # t200 OL21: in the key only for a lock with a record
+                                                            # (cook_lock_keys)
                      *grooming_fx.KEY_SKIP_ATTRIBS}         # v0.3: the stack reaches the key as `fx_key`
 # Spine point attributes left out of a lock's key: B7''s width / thickness factors (edit_section) follow from the
 # prim arrays above, which are in the key when not empty; the factors exist on every spine once one lock has some,
 # and reading them would recook every lock the first time a handle gets a width
 _KEY_SKIP_POINT_ATTRIBS = {config.ATTR_EDIT_WF, config.ATTR_EDIT_TF}
+# t200 OL21: a measured lock's section centre (inject_measured): on every spine once one lock is measured, 0 (-0 on a
+# flipped root) where a lock has no record; in a lock's key only when not all 0, with its prim record (cook_lock_keys)
+_KEY_MEASURED_POINT_ATTRIBS = ("meas_cx", "meas_cy")
+# t169 round 2: what the loop's automatic-root steps read of a lock (the For-Each's begin prim and its points), the
+# whole of a lock's `auto_key` beside the node's parms, its region, its mesh piece, its factor, capture and drag:
+# region_cut, region_frame, region_join, region_start, region_density, hairgen (its expressions) and root_pick
+# (`tests/test_grooming_edit_speed.py` reads their VEX and expressions and fails on a read not listed here). A twist
+# off the root, an fx setting, a section past what the strand count reads keep the lock's automatic roots.
+AUTO_PRIM_ATTRIBS = ("density", "fp_axis", "fp_d", "fp_w", "group", "join_limit", "lock_id", "lock_len", "measured",
+                     "piece", "root", "root_flip", "whorl", "whorl_c")
+# with oval_only on; oval_ctx (whorl_tag) stands for what region_frame reads round the oval beyond the lock's own prims:
+# the split's owners there and its Exclusive locks (t169e, the lead's review: without it a neighbour turned Exclusive
+# loaded the lock's old roots)
+AUTO_OVAL_ATTRIBS = ("oval_only", "oval_c", "oval_a", "oval_b", "oval_sa", "oval_sb", "oval_ctx", "oval_bare")
+AUTO_POINT_ATTRIBS = ("P", "lock_width", "lock_thick")
+AUTO_KEY_VERSION = "auto-3"
 _CACHE_ATTR = "_mono_grooming_hair_cache"
 _PLAYBAR_ATTR = "_mono_grooming_playbar_callback"
 MERGED_LOCK = -1                     # LockCache slot of a whole merge (hair_cache / groom_cache), not a lock
 MERGED_MODE = "merged:"
-CACHE_NET_VERSION = "partial-1-root-spread-6-mask-23-spine-2-tip-b7-fx-9-depth-1"      # bump when the per-lock network changes what it makes
+CACHE_NET_VERSION = "partial-1-root-spread-8-mask-23-spine-2-tip-b7-fx-9-depth-1-oval-6-measured-1-edge-4-sec-relax-3-tip-open-1-strand-3"      # bump when the per-lock network changes what it makes
 
 DEFAULT_GROUP = "main"
 UNDO_PREFIX = "MONO Grooming: "
@@ -204,11 +273,35 @@ def format_isolate(lock_ids: Iterable[int] | None) -> str:
 
 def lock_key(parts: Iterable[Any]) -> str:
     """Cache key of one lock's hair: a digest of everything its per-lock cook reads."""
-    h = hashlib.blake2b(digest_size=16)
-    for p in parts:
-        h.update(p if isinstance(p, (bytes, bytearray, memoryview)) else repr(p).encode("utf-8"))
-        h.update(b"\x00")
-    return h.hexdigest()
+    # t201 P47: one update of the parts joined, the same digest as one update a part and a separator after each
+    enc = [p if isinstance(p, (bytes, bytearray, memoryview)) else repr(p).encode("utf-8") for p in parts]
+    enc.append(b"")
+    return hashlib.blake2b(b"\x00".join(enc), digest_size=16).hexdigest()
+
+
+# (node session id, groom) -> (the columns' names and types, {a lock's raw values: its column digest})
+_COLUMN_MEMO: dict[tuple, tuple] = {}
+
+
+def _column_digests(sid: tuple, head: tuple, columns: list, raws: list, n_prims: int) -> list[str]:
+    """t201 P47: per prim the digest of its prim attributes as `lock_keys` takes them (`lock_key` over name, value
+    of each column), kept from the last cook by the prim's RAW values: numbers as their bytes (an exact match: 0.0
+    and -0.0, 1 and 1.0 apart), strings as they are, anything else by its repr. A lock nothing changed costs a
+    lookup; a changed one is digested as before, so every key is the one it was."""
+    old_head, memo = _COLUMN_MEMO.get(sid, ((), {}))
+    if old_head != head:     # another set of attributes, or of their types: nothing kept
+        memo = {}
+    rows = list(zip(*raws)) if raws else [()] * n_prims
+    out, used = [], {}
+    for row in range(n_prims):
+        raw = rows[row]
+        d = memo.get(raw)
+        if d is None:
+            d = lock_key(x for name, values in columns for x in (name, values[row]))
+        used[raw] = d
+        out.append(d)
+    _COLUMN_MEMO[sid] = (head, used)     # only this cook's: a lock edited again is digested again
+    return out
 
 
 class LockCache:
@@ -431,7 +524,35 @@ def undo_cache_usage(node) -> dict:
     # in the limit's count
     use["capture_bytes"] = sum(_geo_bytes(g) for mode in ("hair", "hair_preview", "drag")
                                for g in cache.values(node.sessionId(), capture_slot(mode)))
+    use["side"] = side_caches(node)
+    use["side_bytes"] = sum(s["bytes"] for s in use["side"])
+    use["side_cap_bytes"] = sum(s["cap"] for s in use["side"] if s["cap"])
     return use
+
+
+def side_caches(node) -> list[dict]:
+    """t169f (the lead's review): what the node keeps beside the hair cache, each under a fixed cap of its own and
+    outside "Undo cache, GB": [{"name", "bytes", "cap"}] (bytes by `memoryusage`, an upper bound: shared attribute
+    data is counted in each; cap None = a count, not bytes). The panel shows them next to the limit."""
+    nid = node.sessionId()
+
+    def mem(g) -> int:
+        try:
+            return int(g.intrinsicValue("memoryusage"))
+        except (hou.Error, AttributeError):
+            return 0
+    from apps.houdini import grooming_fx
+    out = [{"name": "Made mesh", "bytes": made_store_bytes(node), "cap": MADE_KEEP_BYTES},
+           {"name": "Mesh colour", "bytes": sum(mem(g) for g in _color_store(nid).values()),
+            "cap": MESH_COLOR_KEEP_BYTES},
+           {"name": "Effect rows", "bytes": sum(grooming_fx._stack_store(nid)["bytes"].values()),
+            "cap": grooming_fx.STACK_KEEP_BYTES},
+           {"name": "Whole merges", "bytes": sum(mem(r["geo"]) for s, r in _wholes().items() if s[0] == nid)
+            + sum(mem(g) for g in hair_cache().values(nid, OTHERS_MODE)),
+            "cap": None, "count": "the last of each, made mesh, mesh colour and the groom's strands"},
+           {"name": "Splits for undo", "bytes": sum(mem(g) for g in _frozen_by_token().values()),
+            "cap": None, "count": f"{_FROZEN_KEEP} splits, all nodes"}]
+    return out
 
 
 def undo_cache_limit(top) -> int:
@@ -495,7 +616,7 @@ def assign_pieces(pieces: Sequence[tuple[str, tuple[float, float, float], float]
         return out
     out = [-1] * len(pieces)
     free = {lk.id: lk for lk in locks}
-    by_name = {lk.name: lk for lk in locks if lk.name}
+    by_name = {lk.mesh_name or lk.name: lk for lk in locks if lk.mesh_name or lk.name}   # t247: the piece's name
     for i, (name, _root, _length) in enumerate(pieces):
         lk = by_name.get(name) if name else None
         if lk is not None and lk.id in free:
@@ -517,7 +638,8 @@ def assign_pieces(pieces: Sequence[tuple[str, tuple[float, float, float], float]
 
 
 def apply_detect(data: model.GroomData, pieces: Sequence[MeshPiece], piece_groups: Sequence[str],
-                 report: DetectReport, asset: str = "", crumb_ids: Sequence[int] = ()) -> model.GroomData:
+                 report: DetectReport, asset: str = "", crumb_ids: Sequence[int] = (),
+                 unit_cm: float = 1.0) -> model.GroomData:
     """New GroomData after Detect: matched locks keep id and settings and take the new root / length,
     new pieces become locks (name from the mesh, else `logic.lock_name` of the group), locks with no
     piece move to `orphans` with their settings. Regions go stale whenever a lock is added, removed or
@@ -536,8 +658,11 @@ def apply_detect(data: model.GroomData, pieces: Sequence[MeshPiece], piece_group
     taken = [lk.name for lk in out.locks] + [o.name for o in out.orphans]
     locks: list[model.Lock] = []
     stale = bool(crumb_ids)
+    cards = {lk.card for lk in out.locks if lk.drawn and lk.card}
     for m in report.matches:
         piece, group = by_index[m.piece]
+        if m.lock_id not in old and cards and card_draw.card_hit(cards, piece.name, piece.root, unit_cm):
+            continue                    # t250: a card a drawn lock was made from: that lock is its hair
         # stored unrounded: match_locks' "unchanged" rule compares within 1e-5 x length, and rounding to
         # 6 decimals would already exceed that for a 2 cm lock in a metre scene
         root = tuple(float(c) for c in piece.root)
@@ -551,21 +676,29 @@ def apply_detect(data: model.GroomData, pieces: Sequence[MeshPiece], piece_group
             locks.append(lk)
             continue
         name = piece.name or logic.lock_name(group, taken)
+        own = ""
+        if piece.name and any(x.name == name and (x.mesh_name or x.drawn) for x in out.locks):
+            # t247: the artist gave that name to another lock: this one is numbered, its piece's name kept
+            i = 2
+            while f"{piece.name}_{i}" in taken:
+                i += 1
+            name, own = f"{piece.name}_{i}", piece.name
         taken.append(name)
-        locks.append(model.Lock(id=m.lock_id, name=name, group=group, root=root,  # type: ignore[arg-type]
+        locks.append(model.Lock(id=m.lock_id, name=name, group=group, root=root, mesh_name=own,  # type: ignore[arg-type]
                                 length=length, match="ok" if first else "new",
                                 direction=tuple(round(c, 6) for c in piece.direction)))  # type: ignore[arg-type]
         stale = True
     for lid in report.orphaned:
         lk = old[lid]
-        if lk.drawn:          # a lock drawn on the skin has no mesh piece to miss: Detect leaves it alone
-            continue
+        if lk.drawn or lk.is_measured:   # a drawn lock has no mesh piece to miss; a measured one grows from its
+            continue                    # record (v0.4 W1): Detect leaves both alone
         # what a missing lock keeps: its settings, flags and control-point edit (v0.2b)
         out.orphans.append(model.Orphan.from_lock(lk))
         stale = True
     # locks drawn on the skin (v0.2b) are not the hair mesh's: kept as they are, never missing, never "new"
     taken_ids = {lk.id for lk in locks}
-    locks.extend(lk for lk in old.values() if lk.drawn and lk.id not in taken_ids)
+    locks.extend(lk for lk in old.values() if (lk.drawn or (lk.is_measured and lk.id in report.orphaned))
+                 and lk.id not in taken_ids)
     out.locks = sorted(locks, key=lambda lk: lk.id)
     have = {g.id for g in out.groups}
     for lk in out.locks:
@@ -636,12 +769,29 @@ def edit_section_values(data: model.GroomData, lock_ids: Sequence[int]) -> tuple
     return widths, thicks
 
 
+def edit_tip_values(data: model.GroomData, lock_ids: Sequence[int]) -> list[list[float]]:
+    """Pure (t225): per spine prim (lock id or -1) the tip shares [width, depth] its last handle set, -1 for one not set,
+    as `config.ATTR_EDIT_TIP`; [] on a lock with none (or not measured): its hair and meshes as before."""
+    out = []
+    for lid in lock_ids:
+        lk = data.lock(lid) if lid >= 0 else None
+        out.append([-1.0 if v is None else float(v) for v in (lk.tip_width, lk.tip_depth)]
+                   if lk is not None and lk.tipped else [])
+    return out
+
+
+NO_SHADE_COLOR = (-1.0, -1.0, -1.0)   # shade_cd of a lock with no Viewport color (Quick shade: the hair colour)
+
+
 def lock_display_attribs(data: model.GroomData, lock_ids: Sequence[int]) -> dict[str, list]:
     """Per spine prim (lock id or -1): name, group, colours, visibility and every resolved setting.
     What the in-network "assign" Python SOP writes, kept here so it is testable."""
-    out: dict[str, list] = {k: [] for k in ("name", "group", "lock_cd", "group_cd", "visible",
-                                           "lock_match", "root_flip", "excluded", "row_display",
+    out: dict[str, list] = {k: [] for k in ("name", "group", "lock_cd", "group_cd", "whorl_cd", "shade_cd", "visible",
+                                           "lock_match", "root_flip", "excluded", "row_display", "shade_set",
+                                           *config.SHADE_COLOR_KEYS, config.SHADE_RAMP_KEY, config.ATTR_STRAND_RAMP,
+                                           config.ATTR_STRAND_RAMP_N,
                                            *model.SETTING_KEYS)}
+    _sets, set_of, _over = data.shade_material_sets()   # t177: each lock's material set (0 = the groom's)
     for lid in lock_ids:
         lk = data.lock(lid) if lid >= 0 else None
         g = data.group(lk.group) if lk is not None else None
@@ -650,6 +800,18 @@ def lock_display_attribs(data: model.GroomData, lock_ids: Sequence[int]) -> dict
         out["group"].append(lk.group if lk else "")
         out["lock_cd"].append(lock_color(lid))
         out["group_cd"].append(tuple(g.color) if g else UNDETECTED_COLOR)
+        w = data.whorl_of(lid) if lk is not None else None
+        out["whorl_cd"].append(logic.whorl_color(w.id if w is not None else None))
+        # schema 13: the Viewport color Quick shade draws the lock in (lock > group), -1 = the groom's hair colour
+        vc = data.resolve_viewport_color(lid) if lk is not None else None
+        out["shade_cd"].append(tuple(vc) if vc is not None else NO_SHADE_COLOR)
+        # t177: the lock's own look (lock > group), -1 = the node's; its material set
+        look = data.resolve_shade_look(lid) if lk is not None else {}
+        for k in config.SHADE_COLOR_KEYS:
+            out[k].append(float(look.get(k, -1.0)))
+        # t191: the lock's own colour ramp (lock > group, whole) as the network's floats, [] = the node's
+        out[config.SHADE_RAMP_KEY].append(shade_ramp.to_flat(look.get(config.SHADE_RAMP_KEY)))
+        out["shade_set"].append(int(set_of.get(lid, 0)))
         out["visible"].append(int(lk is not None and lk.shown(g)))
         out["lock_match"].append(lk.match if lk else "undetected")
         out["root_flip"].append(int(lk is not None and lk.root_flip))
@@ -659,6 +821,9 @@ def lock_display_attribs(data: model.GroomData, lock_ids: Sequence[int]) -> dict
         out["row_display"].append(config.DISPLAY_MODES.index(own) if own in config.DISPLAY_MODES else -1)
         for k in model.SETTING_KEYS:
             out[k].append(float(settings[k]))
+        ramp = strand_width.to_flat(data.resolve_strand_ramp(lid)) if lk is not None else []
+        out[config.ATTR_STRAND_RAMP].append(ramp)
+        out[config.ATTR_STRAND_RAMP_N].append(len(ramp) // 2)
     return out
 
 
@@ -763,6 +928,42 @@ def find_nodes() -> list:
     return sorted(nodes, key=lambda n: (not n.isSelected(), n.path()))
 
 
+def selected_groom_nodes() -> list:
+    """MONO Grooming nodes among Houdini's selected nodes, in selection order (the panel's Follow selection, t212).
+    Reads the selection only: nothing cooks, nothing is written."""
+    _require_hou()
+    nt = _node_type()
+    if nt is None:
+        return []
+    return [n for n in hou.selectedNodes() if n.type() == nt]
+
+
+def select_node(node) -> None:
+    """Make *node* Houdini's only selected and current node (the panel's node menu pick, t213). View only: no undo
+    step."""
+    _require_hou()
+    with hou.undos.disabler():
+        node.setSelected(True, clear_all_selected=True)
+        node.setCurrent(True, clear_all_selected=True)
+
+
+def show_in_network(node) -> None:
+    """Select *node* alone and frame it in a Network Editor showing its network (the first one, else any made
+    to show it). View only: the selection change is not an undo step."""
+    select_node(node)
+    if not hou.isUIAvailable():
+        return
+    editors = [t for t in hou.ui.paneTabs() if t.type() == hou.paneTabType.NetworkEditor]
+    if not editors:
+        return
+    here = [e for e in editors if e.pwd() == node.parent()]
+    editor = here[0] if here else editors[0]
+    if not here:
+        editor.setPwd(node.parent())
+    editor.setCurrentNode(node)
+    editor.homeToSelection()
+
+
 def create_node(parent=None):
     """New node wired to a selected scalp + hair mesh when it can tell which is which, else unwired."""
     _require_hou()
@@ -805,39 +1006,400 @@ def data_text(node) -> str:
 def read_data(node) -> model.GroomData:
     """The node's groom_data; an older schema migrates with the node's own v0.2b clump / frizz parms (B1: the base
     effects take them, so the network gets the floats the parms gave)."""
-    return model.GroomData.from_json(data_text(node), legacy=grooming_fx.legacy_of(node))
+    return grooming_store.read(node, legacy=grooming_fx.legacy_of(node))
+
+
+def view_data(node) -> model.GroomData:
+    """`read_data` without the copy, for a cook that only reads the groom (`grooming_store.view`): never change it."""
+    return grooming_store.view(node, legacy=grooming_fx.legacy_of(node))
+
+
+def outside_stamp(node) -> tuple:
+    """t157: what `outside_oval` reads, named without reading it: the groom last read (`grooming_store.stamp`), the
+    split and the fine scalp (`_region_area_key`), the spines' cook."""
+    _cooked(node, NODE_SPINES)
+    spines = _inner(node, NODE_SPINES)
+    return grooming_store.stamp(node), _region_area_key(node), spines.sessionId(), spines.cookCount()
+
+
+_LIVE = {"depth": 0}
+
+
+class live_writes:
+    """`with live_writes():` writes made inside (a drag's ticks, undo off) store the data and split nothing (t160,
+    077's speed round): the drag's release puts the data from before it back and writes once, and that write splits
+    what changed since the stored data, as any edit does. A tick cooked the split (0.1-1 s on Helen / Goat)."""
+
+    def __enter__(self):
+        _LIVE["depth"] += 1
+        return self
+
+    def __exit__(self, *exc):
+        _LIVE["depth"] -= 1
+        return False
 
 
 def write_data(node, data: model.GroomData, label: str) -> None:
     """Store `groom_data`; one undo step named `label`. When the edit named locks whose root, root oval, group or
-    mesh changed (`data.mark_stale(..., ids)`, note 30), the regions near them are split again in the same step."""
+    mesh changed (`data.mark_stale(..., ids)`, note 30), the regions near them are split again in the same step.
+    Inside `live_writes` the data is stored and nothing is split. Every number is brought inside its hard range
+    first (`GroomData.clamp_numbers`): a script cannot write a value that would hang the cook."""
+    data.clamp_numbers()
+    if _LIVE["depth"]:
+        grooming_store.store(node, data)
+        return
     pending = data.pending_split(take=True)
     if pending != model.ALL_LOCKS:
         moved = _split_inputs_changed(node, data)
         if moved:
             pending = set(pending or ()) | moved
+    if pending and pending != model.ALL_LOCKS and node.parm(config.SPLIT_PENDING_PARM) is not None:
+        st = split_pending(node)
+        if not st["valid"] and st["base"] != st["token"] and not st["locks"]:
+            catch_up_split(node)       # an undo past a catch-up: the split it names is put back first (undo off)
+    if pending and pending != model.ALL_LOCKS and _defer_split(node, data):
+        # t169f: no shown lock grows hair: the data is stored and the split left to catch up (`split_pending`). The
+        # split now on the node is kept by its token and named in the parm before the step, so an undo of this edit
+        # after the catch-up finds it again
+        st0 = split_pending(node)
+        _keep_frozen(node.parm(PARM_REGIONS).evalAsGeometry())
+        if not node.parm(config.SPLIT_PENDING_PARM).eval():
+            with hou.undos.disabler():
+                _set_pending(node, st0["token"], [])
+        with hou.undos.group(label):
+            data.clear_stale()
+            grooming_store.store(node, data)
+            st = split_pending(node)
+            _set_pending(node, st["base"], set(st["locks"]) | {int(i) for i in pending}, step=True)
+        _catch_up_later(node)
+        return
     with hou.undos.group(label):
         if pending and _regions_by_older_rule(node):
             # an older rule's split is never updated piece by piece (Update regions is the way): say that, last, rather
             # than the lock's own reason (075's check: Exclude on helen_v01 read "out of date: excluded from hair")
             data.stale_why = [w for w in data.stale_why if w != OLD_REGIONS_WHY]
             data.mark_stale(OLD_REGIONS_WHY)
-        node.parm(config.DATA_PARM).set(data.to_json())
+        elif pending and _split_updates(node):
+            # t169: the split's write clears the note anyway (`grooming_root_area._common`); cleared here, its second
+            # store of the data is the same text and is skipped, so the spines are not cooked twice for one edit
+            data.clear_stale()
+        grooming_store.store(node, data)
         if pending:
             update_regions(node, data, pending)
 
 
-def _regions_by_older_rule(node) -> bool:
-    """The node holds a split made by an older rule (`config.REGION_RULE`), which `update_regions` leaves alone."""
+# ---------------------------------------------------------------------------
+# t169f: the Root area split left to catch up after a Mesh display edit
+#
+# While no shown lock grows hair (every lock Mesh / Guide) an edit that names locks for the split stores the data and
+# notes them in the hidden parm `split_pending` ({"base": region token of the split they apply to, "locks": [...]}),
+# in the edit's undo step; the split runs later (`catch_up_split`): after SPLIT_CATCH_UP_MS quiet, before a save, and
+# before anything reads it (a lock shown as hair, Color by Root area, the Groom output, publish, Update regions).
+# The catch-up writes with undo off; an undo of the edit puts `split_pending` back, whose base then names the split
+# from before the catch-up, kept in memory by its token (`_FROZEN_BY_TOKEN`) and put back with undo off.
+# ---------------------------------------------------------------------------
+
+DEFER_SPLIT = None          # None: only with a UI (an idle loop to catch up in); tests set True / False
+_FROZEN_KEEP = 12           # splits kept by token for an undo past a catch-up (~6.5 MB each on Helen)
+_FROZEN_ATTR = "_mono_grooming_frozen_by_token"
+
+
+def _frozen_by_token() -> "OrderedDict":
+    got = getattr(sys, _FROZEN_ATTR, None)
+    if got is None:
+        got = OrderedDict()
+        setattr(sys, _FROZEN_ATTR, got)
+    return got
+
+
+def _region_token(frozen) -> str:
+    if frozen is None or frozen.findGlobalAttrib(ATTR_REGION_TOKEN) is None:
+        return ""
+    return str(frozen.attribValue(ATTR_REGION_TOKEN) or "")
+
+
+def _keep_frozen(frozen) -> str:
+    """Remembers the split by its token (for an undo past a catch-up); returns the token."""
+    tok = _region_token(frozen)
+    if tok:
+        kept = _frozen_by_token()
+        if tok not in kept:
+            kept[tok] = frozen if frozen.isReadOnly() else hou.Geometry(frozen).freeze(read_only=True)
+        kept.move_to_end(tok)
+        while len(kept) > _FROZEN_KEEP:
+            kept.popitem(last=False)
+    return tok
+
+
+def split_pending(node) -> dict:
+    """{"base", "locks", "valid"}: the split left to catch up. valid = the split on the node is the one the groom data
+    stands on (nothing pending, and the stored split is the one `base` names; an empty parm, a scene before t169f,
+    is valid)."""
+    parm = node.parm(config.SPLIT_PENDING_PARM) if node is not None else None
+    text = parm.eval() if parm is not None else ""
+    regions = node.parm(PARM_REGIONS) if parm is not None else None
+    frozen = regions.evalAsGeometry() if regions is not None else None
+    tok = _region_token(frozen)
+    if not text or not tok:     # nothing left to catch up, or no split at all (Update regions makes the first)
+        return {"base": tok, "locks": [], "valid": True, "token": tok}
+    try:
+        rec = json.loads(text)
+        base, locks = str(rec.get("base", "")), rec.get("locks", [])
+        locks = model.ALL_LOCKS if locks == model.ALL_LOCKS else sorted({int(i) for i in locks})
+    except (ValueError, TypeError, AttributeError):
+        return {"base": "", "locks": model.ALL_LOCKS, "valid": False, "token": tok}
+    return {"base": base, "locks": locks, "valid": not locks and base == tok, "token": tok}
+
+
+def split_behind(node) -> bool:
+    """The panel's question (t169f): are the regions catching up with the last edit? Its strand counts and Thin under
+    floating mesh then read as pending. Reads parms only, never cooks or catches up."""
+    try:
+        return node is not None and node.parm(config.SPLIT_PENDING_PARM) is not None and not split_pending(node)["valid"]
+    except hou.Error:
+        return False
+
+
+def _set_pending(node, base: str, locks, step: bool = False) -> None:
+    """`step`: a deferred edit's own value (a new "n" each time), so its undo step always holds the parm and an undo
+    puts back the value from before it, whatever a catch-up wrote meanwhile with undo off."""
+    parm = node.parm(config.SPLIT_PENDING_PARM)
+    if parm is None:
+        return
+    locks = locks if locks == model.ALL_LOCKS else sorted({int(i) for i in locks})
+    rec = {"base": base, "locks": locks}
+    if step:
+        rec["n"] = uuid.uuid4().hex[:8]
+    text = json.dumps(rec, separators=(",", ":"))
+    if parm.eval() != text:
+        parm.set(text)
+
+
+def _grows_any(node, data: model.GroomData) -> bool:
+    """Some lock the display draws would grow hair (shown, not excluded, its Display / its group's / the node's is Hair
+    preview or Hair), by `data` as it is being written (the network's lock_shown rule)."""
+    p = node.parm(PARM_DISPLAY_EFF) or node.parm(PARM_DISPLAY)
+    node_mode = config.DISPLAY_MODES[int(p.eval())] if p is not None else "hair"
+    iso = set(isolate_ids(node))
+    for lk in data.locks:
+        g = data.group(lk.group)
+        on = (lk.id in iso) if iso else lk.shown(g)
+        mode = lk.display or (g.display if g is not None else None) or node_mode
+        if on and not lk.excluded and config.DISPLAY_MODES.index(mode) >= 2:
+            return True
+    return False
+
+
+def _defer_split(node, data: model.GroomData) -> bool:
+    """t169f: this write may leave the split to catch up (see above)."""
+    on = DEFER_SPLIT if DEFER_SPLIT is not None else hou.isUIAvailable()
+    if not on or node.parm(config.SPLIT_PENDING_PARM) is None:
+        return False
+    if not _split_updates(node) or _regions_by_older_rule(node):
+        return False
+    st = split_pending(node)
+    if st["locks"] == model.ALL_LOCKS or st["base"] != st["token"]:
+        return False
+    from apps.houdini import grooming_root_area
+    if grooming_root_area.view_wanted(node) or grooming_masks.PAINT.get("node") == node.path():
+        return False
+    return not _grows_any(node, data)
+
+
+_CATCH_UP_FAILED: dict = {}    # node session id -> (split_pending text it failed on, the error)
+
+
+def split_error(node) -> str:
+    """The error of the last catch-up of this node's split, while nothing was written since ("" = none)."""
+    got = _CATCH_UP_FAILED.get(node.sessionId()) if node is not None else None
+    parm = node.parm(config.SPLIT_PENDING_PARM) if got is not None else None
+    if got is None or parm is None or parm.eval() != got[0]:
+        return ""
+    return got[1]
+
+
+def catch_up_split(node) -> dict:
+    """Runs the split left to catch up, undo off: puts back the split `base` names when an undo left another on the
+    node, then splits the pending locks. {} when nothing was pending. A failure is kept with the pending text it
+    failed on (`split_error`), said on the status line, and not tried again until the next write changes that
+    text: {"error": text}."""
+    st = split_pending(node)
+    if st["valid"]:
+        return {}
+    err = split_error(node)
+    if err:
+        return {"error": err}
+    text = node.parm(config.SPLIT_PENDING_PARM).eval()
+    try:
+        return _catch_up(node, st)
+    except Exception as e:      # a hou.Error or not: kept, said once, never retried on every cook
+        msg = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+        _CATCH_UP_FAILED[node.sessionId()] = (text, msg)
+        _status(f"{config.HDA_LABEL}: " + SPLIT_FAILED_TEXT.format(err=msg), error=True)
+        return {"error": msg}
+
+
+SPLIT_FAILED_TEXT = "Regions could not catch up with the last edit ({err}); edit again or Update regions"
+
+
+def _catch_up(node, st: dict) -> dict:
+    data = read_data(node)
+    out: dict = {}
+    with hou.undos.disabler():
+        if st["base"] != st["token"]:
+            kept = _frozen_by_token().get(st["base"])
+            if kept is not None:
+                node.parm(PARM_REGIONS).set(kept)
+                out["restored"] = st["base"]
+            else:                  # not kept (another session): the split from the data, every lock
+                st = {**st, "locks": model.ALL_LOCKS}
+                out["full"] = True
+        locks = st["locks"]
+        if locks:
+            out.update(update_regions(node, data, locks, full=locks == model.ALL_LOCKS, _pending=False))
+        tok = _keep_frozen(node.parm(PARM_REGIONS).evalAsGeometry())
+        _set_pending(node, tok, [])     # the split it stands on, not "": a redo puts back the value of undo time
+    return out
+
+
+def ensure_split(node) -> dict:
+    """The split is current before something reads it (a no-op when it is)."""
+    if node is None or node.parm(config.SPLIT_PENDING_PARM) is None:
+        return {}
+    return catch_up_split(node) if not split_pending(node)["valid"] else {}
+
+
+def split_now_needed(node) -> bool:
+    """Something the node shows reads the split: a lock that grows hair, or Color by Root area."""
+    from apps.houdini import grooming_root_area
+    return grooming_root_area.view_wanted(node) or _grows_any(node, read_data(node))
+
+
+def after_view_change(node) -> None:
+    """A view, an undo or a redo may now read a split left to catch up: catch up now when it does, else later."""
+    parm = node.parm(config.SPLIT_PENDING_PARM) if node is not None else None
+    if parm is None or not parm.eval() or split_pending(node)["valid"]:
+        return
+    if split_now_needed(node):
+        ensure_split(node)
+    else:
+        _catch_up_later(node)
+
+
+def _hook_node(node) -> None:
+    """Houdini's own undo / redo (Ctrl+Z in the viewport) changes `split_pending` without the panel: it is handled as
+    a view change, from Houdini's loop."""
+    hooked = getattr(sys, "_mono_grooming_split_hooked", None)
+    if hooked is None:
+        hooked = set()
+        sys._mono_grooming_split_hooked = hooked
+    if node.sessionId() in hooked:
+        return
+
+    def changed(event_type, **kw):
+        pt, nd = kw.get("parm_tuple"), kw.get("node")
+        if pt is None or nd is None or pt.name() != config.SPLIT_PENDING_PARM:
+            return
+        try:
+            import hdefereval
+            hdefereval.executeDeferred(lambda nid=nd.sessionId(): _after_id(nid))
+        except ImportError:
+            pass
+    node.addEventCallback((hou.nodeEventType.ParmTupleChanged,), changed)
+    hooked.add(node.sessionId())
+
+
+def _after_id(nid: int) -> None:
+    from apps.houdini import grooming_adapter as ga
+    node = hou.nodeBySessionId(nid)
+    if node is not None:
+        ga.after_view_change(node)
+
+
+_CATCH_UP = {"timer": None, "nodes": set()}
+
+
+def _catch_up_later(node) -> None:
+    """Catch up after SPLIT_CATCH_UP_MS with nothing else written (restarted by each deferred write), from Qt's
+    loop; never while a mouse button is held (a drag). Also hooks the save (`_before_save`)."""
+    _hook_save()
+    _CATCH_UP["nodes"].add(node.sessionId())
+    if not hou.isUIAvailable():
+        return
+    _hook_node(node)
+    try:
+        from PySide6 import QtCore, QtWidgets
+    except ImportError:
+        from PySide2 import QtCore, QtWidgets
+    t = _CATCH_UP["timer"]
+    if t is None:
+        t = QtCore.QTimer()
+        t.setSingleShot(True)
+
+        def fire():
+            if QtWidgets.QApplication.mouseButtons():
+                t.start(config.SPLIT_CATCH_UP_MS)
+                return
+            catch_up_all()
+        t.timeout.connect(fire)
+        _CATCH_UP["timer"] = t
+    t.start(config.SPLIT_CATCH_UP_MS)
+
+
+def catch_up_all() -> None:
+    """Every node with a split left to catch up (the idle timer, a save)."""
+    ids, _CATCH_UP["nodes"] = set(_CATCH_UP["nodes"]), set()
+    for nid in ids:
+        node = hou.nodeBySessionId(nid)
+        if node is None:
+            continue
+        try:
+            ensure_split(node)
+        except hou.Error:
+            pass
+
+
+def _before_save(event_type) -> None:
+    """A scene is saved with its split caught up (every MONO Grooming node, the module as it is now)."""
+    if event_type != hou.hipFileEventType.BeforeSave:
+        return
+    from apps.houdini import grooming_adapter as ga
+    t = ga._node_type()
+    for node in (t.instances() if t is not None else ()):
+        try:
+            ga.ensure_split(node)
+        except hou.Error:
+            pass
+
+
+def _hook_save() -> None:
+    if getattr(sys, "_mono_grooming_save_hook", False):
+        return
+    hou.hipFile.addEventCallback(_before_save)
+    sys._mono_grooming_save_hook = True
+
+
+def _split_updates(node) -> bool:
+    """`update_regions` will split (and so write the data with its stale note cleared): the node holds a split by the
+    current rule (`grooming_root_area.update` returns "none" otherwise)."""
     parm = node.parm(PARM_REGIONS)
     frozen = parm.evalAsGeometry() if parm is not None else None
-    return frozen is not None and bool(frozen.intrinsicValue("pointcount")) and region_rule(frozen) < config.REGION_RULE
+    return (frozen is not None and bool(frozen.intrinsicValue("pointcount"))
+            and root_area_rule(frozen) >= config.ROOT_AREA_RULE)
 
 
-# what of a lock the split reads, directly or through its carried mesh (region_mesh reads the mesh moved by the lock's
-# edit, which the mesh limit reads): the lead's call 2026-12-06, an Influence change and a shape edit anywhere along
-# the lock update the regions too
-_SPLIT_SETTINGS = ("influence", "max_reach_cm", "influence_mode", "width_mult", "depth_mult", "length_mult")
+def _regions_by_older_rule(node) -> bool:
+    """The node holds a split made by an older rule (`config.ROOT_AREA_RULE`), which `update_regions` leaves alone until
+    Update regions."""
+    parm = node.parm(PARM_REGIONS)
+    frozen = parm.evalAsGeometry() if parm is not None else None
+    return (frozen is not None and bool(frozen.intrinsicValue("pointcount"))
+            and root_area_rule(frozen) < config.ROOT_AREA_RULE)
+
+
+# what of a lock the split reads (Root area: root, oval, group, Spread, Take; `grooming_root_area` also finds a changed
+# lock by its inputs), and what moves its mesh (a shape edit anywhere along the lock: its `owner_dist` is measured again)
+_SPLIT_SETTINGS = ("root_spread_cm", "overlap_strength", "overlap_edge", "overlap_stack", "width_mult", "depth_mult")
 _SPLIT_FIELDS = ("group", "root_flip", "excluded", "spine", "handles", "curve", "width_cm", "depth_cm", "taper",
                  "width_ramp", "depth_ramp", "tilt", "widths", "depths")
 
@@ -858,7 +1420,7 @@ def _split_inputs_changed(node, data: model.GroomData) -> set[int]:
     if parm is None or not parm.eval():
         return set()
     try:
-        before = model.GroomData.from_json(node.parm(config.DATA_PARM).eval())
+        before = view_data(node)    # t199 OL2: read only, no copy (read(node), legacy None, missed the kept groom)
     except Exception:    # an unreadable older store: the edit's own marks decide
         return set()
     a, b = _split_fingerprints(before), _split_fingerprints(data)
@@ -875,6 +1437,7 @@ def undo(node, redo: bool = False) -> str:
         hou.undos.performRedo()
     else:
         hou.undos.performUndo()
+    after_view_change(node)    # t169f: an undo past a catch-up names the split from before it
     return labels[0]
 
 
@@ -882,8 +1445,16 @@ def write_data_live(node, data: model.GroomData) -> None:
     """Store `groom_data` with no undo step: the ticks of a slider drag. The drag's release writes the
     final value with write_data, after putting the value from before the drag back, so one undo returns
     to where the drag started."""
+    data.clamp_numbers()
     with hou.undos.disabler():
-        node.parm(config.DATA_PARM).set(data.to_json())
+        grooming_store.store(node, data)
+
+
+def drag_carry(node, scale: dict | None) -> bool:
+    """The panel's Width / Depth drag drawn (t160): {lock: (width, depth) x of the value before the drag}, None
+    ends it (after the release's write, so the hair it drew stays until the new hair is there); nothing is written or cooked (`grooming_carry.panel_preview`). False: no viewer to draw in."""
+    from apps.houdini import grooming_carry
+    return grooming_carry.panel_preview(node, scale)
 
 
 def lock_infos(node) -> list[LockInfo]:
@@ -892,23 +1463,8 @@ def lock_infos(node) -> list[LockInfo]:
     an edited lock's length is the edited one), and a drawn lock is read from SPINES (it has no measured spine)."""
     geo = _cooked(node, NODE_SPINES_LOCKS)
     after = _cooked(node, NODE_SPINES)
-    scalp = _cooked(node, NODE_SCALP_REGIONS)
-    area: dict[int, float] = {}   # a shared prim counts 1/share for each of its owners
-    floating: dict[int, float] = {}   # skin under floating mesh, weighted by the falloff (region_join far_w)
-    if scalp.findPrimAttrib(ATTR_LOCK_OWNERS) and scalp.findPrimAttrib("area_cm2"):
-        # bulk reads: one attribValue call per scalp prim (24k on Helen) cost 2 s on every panel refresh
-        owners = scalp.primIntListAttribValues(ATTR_LOCK_OWNERS)
-        areas = scalp.primFloatAttribValues("area_cm2")
-        dists = scalp.primFloatListAttribValues(ATTR_OWNER_DIST) if scalp.findPrimAttrib(ATTR_OWNER_DIST) else None
-        unit = float(node.evalParm("unit_cm"))
-        far = float(node.evalParm("root_far_cm")) if node.parm("root_far_cm") is not None else config.ROOT_FAR_CM
-        for k, (own, a) in enumerate(zip(owners, areas)):
-            for j, lid in enumerate(own):
-                area[lid] = area.get(lid, 0.0) + a / len(own)
-                if dists is not None and j < len(dists[k]) and dists[k][j] >= 0 and far > 0:
-                    w = logic.falloff(dists[k][j] * unit, far, config.ROOT_FAR_SOFT)
-                    if w > 0:
-                        floating[lid] = floating.get(lid, 0.0) + w * a / len(own)
+    scalp, area, floating = _region_areas(node)
+    ovals = _oval_areas(node, after)
     infos = []
     rows: dict[int, dict] = {}
     # v0.2b: the root and length after the edit, and the drawn locks (in SPINES only)
@@ -940,8 +1496,10 @@ def lock_infos(node) -> list[LockInfo]:
             continue
         widths, thicks, twists = table[prim.number()]
         a = area.get(lid, 0.0)
-        # note 49: density x its skin, no section floor (as the HDA's region_frame); the root oval for the warning
-        strands = logic.lock_strands(prim.floatAttribValue("density"), a)
+        # note 49: density x its skin, no section floor (as the HDA's region_frame); the root oval for the warning. A lock
+        # held to its root oval (Spread 0) grows on the oval's free skin, not on the prims it owns
+        grow = ovals.get(lid, a)
+        strands = logic.lock_strands(prim.floatAttribValue("density"), grow)
         fw, fd, _ax, _tn = root_fp.get(lid, (0.0, 0.0, None, None))
         root_cm2 = logic.oval_cm2(fw, fd, unit_cm)
         root = tuple(prim.attribValue("root"))
@@ -955,7 +1513,8 @@ def lock_infos(node) -> list[LockInfo]:
             root=root, length=length,  # type: ignore[arg-type]
             width=sum(widths) / max(len(widths), 1), thick=sum(thicks) / max(len(thicks), 1),
             twist=twists[-1] if twists else 0.0,
-            strands=int(round(strands)), region_area_cm2=a, floating_cm2=floating.get(lid, 0.0),
+            strands=int(round(strands)), region_area_cm2=a, grow_cm2=grow,
+            floating_cm2=floating.get(lid, 0.0),
             auto_strands=int(round(strands)), root_cm2=root_cm2, few_strands=logic.few_strands(a, root_cm2),
         ))
     # density layers (v0.2a): what the network grows under them. Its automatic roots are kept by the layers'
@@ -972,7 +1531,116 @@ def lock_infos(node) -> list[LockInfo]:
                 n = int(round(rows[lid]["strands"] * keep + add))
                 infos[k] = replace(info, strands=n, layer_strands=int(round(add)), keep_share=float(keep),
                                    mask_share=n / max(rows[lid]["strands"], 1e-9), layered=True)
+    # the cook's strand limits (limits.held_factors), as lock_keys applies them: the counts the panel shows
+    for k, f in enumerate(limits.held_factors([1.0] * len(infos), [i.strands for i in infos])):
+        if f < 1.0:
+            infos[k] = replace(infos[k], strands=int(round(infos[k].strands * f)), held=True)
     return sorted(infos, key=lambda i: i.id)
+
+
+# t199 P2: lock_infos' region-area pass, kept per node (session id -> (key, area, floating)) while what it reads is
+# the same: 29 of lock_infos' 43 ms on Helen, paid on every panel refresh that reads it. The last few nodes only.
+_REGION_AREAS: dict = {}
+_REGION_AREAS_KEEP = 8
+
+
+_OVAL_AREAS: dict = {}      # session id -> (key, {lock: cm2}), the last few nodes only (as _REGION_AREAS)
+
+
+def _oval_areas(node, spines) -> dict[int, float]:
+    """Per lock held to its root oval, the skin it grows on in cm2 (`build_hda.VEX_OVAL_COUNT`, region_frame's own
+    rule); no other lock is in it. {} on a node built before the count. Kept while the split (`_region_area_key`: the
+    ovals, owners and Exclusive locks are the split's) and the locks' groups are the same: the node reads the spines, so
+    it would cook on every edit (0.7 s on Helen at the hair's own sample count)."""
+    if node.node(NODE_OVAL_COUNT) is None:
+        return {}
+
+    def now():
+        split = _region_area_key(node)
+        return None if split is None else (split, tuple(spines.primIntAttribValues(config.ATTR_LOCK_ID)),
+                                           tuple(spines.primStringAttribValues(config.ATTR_GROUP)))
+
+    key = now()
+    kept = _OVAL_AREAS.get(node.sessionId()) if key is not None else None
+    if kept is not None and kept[0] == key:
+        return kept[1]
+    geo = _cooked(node, NODE_OVAL_COUNT)
+    if geo.findPrimAttrib("oval_cm2") is None or geo.findPrimAttrib(config.ATTR_LOCK_ID) is None:
+        return {}
+    out = {lid: cm2 for lid, cm2 in zip(geo.primIntAttribValues(config.ATTR_LOCK_ID),
+                                        geo.primFloatAttribValues("oval_cm2")) if lid >= 0 and cm2 >= 0}
+    if key is not None and now() == key:        # Houdini handles Qt events mid-cook: keep only what one state gave
+        _OVAL_AREAS.pop(node.sessionId(), None)
+        _OVAL_AREAS[node.sessionId()] = (key, out)
+        while len(_OVAL_AREAS) > _REGION_AREAS_KEEP:
+            del _OVAL_AREAS[next(iter(_OVAL_AREAS))]
+    return out
+
+
+def _region_area_key(node):
+    """What `_region_areas` reads, named by what makes it; None (nothing kept, the pass runs every time): no split, or a
+    part not readable. Never SCALP_REGIONS' own cook: region_prims reads density from SPINES, so it cooks again on
+    every edit. With a split, region_prims (VEX_REGION_PRIMS) gives each prim the owners and owner_dist of the
+    frozen_regions point nearest its centre (a split without owner_dist leaves the fine scalp's own prim value) and
+    its area from SCALP_FINE x unit_cm^2; mask_read and fx_read only add attributes. So: frozen_regions' and
+    SCALP_FINE's cooks (session id and cook count: an older rule's split has no token, Fit to the new scalp moves the
+    points under the same one), the split's token, SCALP_FINE's P and topology data ids, unit_cm, root_far_cm and the
+    falloff. Without a split each prim's owner is the nearest spine root, which no key here names."""
+    try:
+        frozen = node.node("frozen_regions")
+        fine = node.node(NODE_SCALP_FINE)
+        if frozen is None or fine is None or not frozen.geometry().intrinsicValue("pointcount"):
+            return None
+        g = fine.geometry()
+        parm = node.parm(PARM_REGIONS)
+        return (node.sessionId(), frozen.sessionId(), frozen.cookCount(), fine.sessionId(), fine.cookCount(),
+                _region_token(parm.evalAsGeometry() if parm is not None else None),
+                tuple(g.findPointAttrib("P").dataId().vexAttribDataId()), tuple(g.topologyDataId().vexAttribDataId()),
+                *_unit_far(node), config.ROOT_FAR_SOFT, logic.falloff)
+    except Exception:       # an older build or Houdini: the pass runs every time, as before
+        return None
+
+
+def _unit_far(node) -> tuple[float, float]:
+    """unit_cm and root_far_cm (config.ROOT_FAR_CM on a node built before the parm), as the region-area pass reads."""
+    unit = float(node.evalParm("unit_cm"))
+    far = float(node.evalParm("root_far_cm")) if node.parm("root_far_cm") is not None else config.ROOT_FAR_CM
+    return unit, far
+
+
+def _region_areas(node):
+    """lock_infos' region-area pass: SCALP_REGIONS cooked (returned, lock_infos reads it again), and per lock its skin
+    in cm2 and its skin under floating mesh. Kept per node while `_region_area_key` is the same before SCALP_REGIONS
+    cooks, after it and after the reads: Houdini handles Qt events mid-cook, so a parm written meanwhile makes it
+    read the prims as before and keep nothing. The caller only reads the dicts and works out strands (density x area)
+    on every call."""
+    held = _region_area_key(node)
+    scalp = _cooked(node, NODE_SCALP_REGIONS)
+    area: dict[int, float] = {}   # a shared prim counts 1/share for each of its owners
+    floating: dict[int, float] = {}   # skin under floating mesh, weighted by the falloff (region_join far_w)
+    if scalp.findPrimAttrib(ATTR_LOCK_OWNERS) and scalp.findPrimAttrib("area_cm2"):
+        key = held if held is not None and _region_area_key(node) == held else None
+        kept = _REGION_AREAS.get(node.sessionId()) if key is not None else None
+        if kept is not None and kept[0] == key:
+            return scalp, kept[1], kept[2]
+        # bulk reads: one attribValue call per scalp prim (24k on Helen) cost 2 s on every panel refresh
+        owners = scalp.primIntListAttribValues(ATTR_LOCK_OWNERS)
+        areas = scalp.primFloatAttribValues("area_cm2")
+        dists = scalp.primFloatListAttribValues(ATTR_OWNER_DIST) if scalp.findPrimAttrib(ATTR_OWNER_DIST) else None
+        unit, far = _unit_far(node)
+        for k, (own, a) in enumerate(zip(owners, areas)):
+            for j, lid in enumerate(own):
+                area[lid] = area.get(lid, 0.0) + a / len(own)
+                if dists is not None and j < len(dists[k]) and dists[k][j] >= 0 and far > 0:
+                    w = logic.falloff(dists[k][j] * unit, far, config.ROOT_FAR_SOFT)
+                    if w > 0:
+                        floating[lid] = floating.get(lid, 0.0) + w * a / len(own)
+        if key is not None and _region_area_key(node) == key:
+            _REGION_AREAS.pop(node.sessionId(), None)
+            _REGION_AREAS[node.sessionId()] = (key, area, floating)
+            while len(_REGION_AREAS) > _REGION_AREAS_KEEP:
+                del _REGION_AREAS[next(iter(_REGION_AREAS))]
+    return scalp, area, floating
 
 
 def _spine_point_values(g) -> list[tuple[list, list, list]]:
@@ -1022,6 +1690,11 @@ def _crumbs(geo, unit_cm: float) -> tuple[list[bool], list[tuple[str, float, tup
     return flags, [(names[i], lengths[i] * unit_cm, tuple(roots[i])) for i, c in enumerate(flags) if c]
 
 
+def strand_width_mm(node) -> float:
+    """The node's Strand width (parm `strand_width`, scene units) in mm."""
+    return float(node.evalParm("strand_width")) * _unit_cm(node) * 10.0
+
+
 def _unit_cm(node) -> float:
     return float(node.evalParm("unit_cm")) if node.parm("unit_cm") is not None else 100.0
 
@@ -1038,18 +1711,26 @@ def _stored_crumb_ids(geo, flags: Sequence[bool], data: model.GroomData) -> list
 
 def _winding(node, assign_geo, unit_cm: float) -> list[tuple[str, float, float]]:
     """(lock name, spine cm, spine length / mesh bbox diagonal) of the locks whose spine winds (`logic.winds`)."""
+    import numpy as np
     pieces = node.node("pieces")
     if pieces is None:
         return []
     mesh = pieces.geometry()
-    of_point = mesh.pointIntAttribValues("piece")
-    at = mesh.pointFloatAttribValues("P")
+    # t199 OL19: each piece's box in bulk (a loop over every point took 150 ms on Helen), as that loop's min / max
+    # kept it: a NaN counts only on the piece's first point. Read as 64-bit, the values the per-point reads gave
+    of_point = np.frombuffer(mesh.pointIntAttribValuesAsString("piece", int_type=hou.numericData.Int64), np.int64)
+    at = np.frombuffer(mesh.pointFloatAttribValuesAsString("P", float_type=hou.numericData.Float64), np.float64)
     lo: dict[int, list[float]] = {}
     hi: dict[int, list[float]] = {}
-    for i, k in enumerate(of_point):
-        p = at[3 * i:3 * i + 3]
-        lo[k] = [min(a, b) for a, b in zip(lo.get(k, p), p)]
-        hi[k] = [max(a, b) for a, b in zip(hi.get(k, p), p)]
+    if len(of_point):
+        order = np.argsort(of_point, kind="stable")
+        ks, P = of_point[order], at.reshape(-1, 3)[order]
+        cut = np.flatnonzero(np.r_[True, ks[1:] != ks[:-1]])
+        nan0 = np.isnan(P[cut])
+        mins = np.where(nan0, np.nan, np.fmin.reduceat(P, cut, axis=0))
+        maxs = np.where(nan0, np.nan, np.fmax.reduceat(P, cut, axis=0))
+        for k, a, b in zip(ks[cut].tolist(), mins.tolist(), maxs.tolist()):
+            lo[k], hi[k] = a, b
     spines = _cooked(node, NODE_SPINES_RAW)
     names = {i: n for i, n in zip(_prim_values(assign_geo, "piece", "i"), _prim_values(assign_geo, "name", "s"))}
     out = []
@@ -1064,7 +1745,10 @@ def _winding(node, assign_geo, unit_cm: float) -> list[tuple[str, float, float]]
 
 
 def detect(node) -> DetectReport:
-    """Detect locks from the hair mesh, match ids against the JSON (logic.match_locks), write the JSON."""
+    """Detect locks from the hair mesh, match ids against the JSON (logic.match_locks), write the JSON. Refused
+    (RuntimeError, nothing written) while no hair mesh is wired: every lock of the mesh would go missing."""
+    if not hair_wired(node):
+        raise RuntimeError(config.NO_HAIR_MESH_TEXT)
     pieces, groups = _pieces(node)
     data = read_data(node)
     geo = _cooked(node, NODE_SPINES_RAW)
@@ -1077,10 +1761,12 @@ def detect(node) -> DetectReport:
     locks = [lk for lk in mesh_locks(data) if lk.id not in stored]
     report = logic.match_locks(pieces, locks, data.next_lock_id())
     asset = asset_from_scene(hou.hipFile.basename())
-    new = apply_detect(data, pieces, groups, report, asset=asset, crumb_ids=stored)
+    new = apply_detect(data, pieces, groups, report, asset=asset, crumb_ids=stored, unit_cm=_unit_cm(node))
     first_split = node.parm(PARM_REGIONS) is not None and node.parm(PARM_REGIONS).evalAsGeometry() is None
     with hou.undos.group(UNDO_PREFIX + "Detect locks"):
         write_data(node, new, UNDO_PREFIX + "Detect locks")
+        # v0.3.x Measured (the user's pick 2026-12-08, "Chi khi bam"): Detect never measures; only the artist's
+        # Measure locks does, so a scene stays byte for byte as it was until someone measures
         if first_split and new.locks:
             # no split to keep yet: "regions out of date" right after the first Detect only asked for a
             # click every artist had to learn (review t48 P2-6); later Detects never re-split silently
@@ -1096,21 +1782,44 @@ def detect(node) -> DetectReport:
     return report
 
 
+def _head_move(node):
+    """(rotation, rest centre, centre now) of the animated scalp against the rest scalp while the node shows the shot
+    (row vectors: (p - rest centre) @ rotation + centre now), None at rest."""
+    import numpy as np
+    p = node.parm("shot_deform")
+    if p is None or not p.eval() or not animated_scalp(node)["ok"]:
+        return None
+    a, b = (np.frombuffer(_cooked(node, n).pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3).astype(float)
+            for n in ("IN_SCALP", NODE_ANIM_SCALP))
+    ca, cb = a.mean(0), b.mean(0)
+    u, _s, vt = np.linalg.svd((a - ca).T @ (b - cb))
+    return u @ np.diag([1.0, 1.0, np.sign(np.linalg.det(u @ vt))]) @ vt, ca, cb
+
+
+def locks_box(node, lock_ids: Sequence[int] | None):
+    """The box of these locks' spines in the node's space (None: every lock), where the shot puts the head while the
+    node shows the shot; None without a lock."""
+    import numpy as np
+    geo = _cooked(node, NODE_SPINES)
+    want = None if lock_ids is None else {int(i) for i in lock_ids}
+    pts = [v.point().position() for prim, lid in zip(geo.iterPrims(), geo.primIntAttribValues(config.ATTR_LOCK_ID))
+           if want is None or lid in want for v in prim.vertices()]
+    if not pts:
+        return None
+    P = np.array(pts, float).reshape(-1, 3)
+    move = _head_move(node)
+    if move is not None:
+        turn, rest, now = move
+        P = (P - rest) @ turn + now
+    return hou.BoundingBox(*P.min(0), *P.max(0))
+
+
 def frame_locks(node, lock_ids: Sequence[int] | None) -> None:
     """Frame these locks (their spines, in world space) in the Scene Viewer, None: every lock. No undo."""
     viewer = _scene_viewer()
     if viewer is None:
         return
-    geo = _cooked(node, NODE_SPINES)
-    want = None if lock_ids is None else {int(i) for i in lock_ids}
-    box = None   # an empty hou.BoundingBox() already holds the origin: start from the first lock's
-    lids = geo.primIntAttribValues(config.ATTR_LOCK_ID)
-    for prim, lid in zip(geo.iterPrims(), lids):
-        if want is None or lid in want:
-            if box is None:
-                box = hou.BoundingBox(prim.boundingBox())
-            else:
-                box.enlargeToContain(prim.boundingBox())
+    box = locks_box(node, lock_ids)
     if box is None:
         return
     xf = node.parent().worldTransform() if hasattr(node.parent(), "worldTransform") else None
@@ -1171,6 +1880,10 @@ def preflight(node) -> dict:
     problem = deform_problem(node)   # output 1 deforms by itself: a refused anim would cache the rest groom
     if problem:
         out["warnings"].append(problem)
+    elif problem == "" and node.node("RIG_TOPO") is not None:
+        st = shot_status(node)       # v0.4 W5: locks left at rest in a shot from the rig mesh
+        if st["rig"] and st["line"]:
+            out["warnings"].append("Animated rig mesh: " + st["line"])
     return out
 
 
@@ -1230,280 +1943,76 @@ def _root_frame(spines, prim) -> tuple[float, float, tuple, tuple]:
 
 
 def split_regions(node) -> None:
-    """Recompute and freeze the growth regions, clear `regions_stale`. One undo step.
-
-    Per prim of the subdivided scalp (`SCALP_FINE`), at its centroid: the locks whose footprint covers
-    it (logic.region_owners: note 49's root oval, Width x Depth at the root handle turned by the tilt), else the
-    lock whose hair mesh lies nearest over it (`region_mesh`, layers within REGION_MESH_SHARE_CM
-    share), else the nearest lock; stacked locks share. Frozen as one point per prim with `lock_owners`
-    (int array) and the detail `region_rule` (config.REGION_RULE)."""
+    """Update regions: split the whole skin again by the Root area rule (v0.4, `grooming_root_area`: each lock's root
+    oval plus its Spread along the skin, Share / Take) and freeze it, clear `regions_stale`. One undo step. Frozen as
+    one point per fine scalp prim with `lock_owners` (int array), the locks reaching it (`root_area_reach`),
+    `owner_weight` where Strength x mask divide the density unevenly, and the detail `root_area_rule`
+    (config.ROOT_AREA_RULE)."""
     data = read_data(node)
-    parts = _split_parts(node, data)
-    owners, compete = _owners_full(parts)
     with hou.undos.group(UNDO_PREFIX + "Update regions"):
-        _write_split(node, data, parts, owners, None, compete=compete, first=_split.stats.get("first"),
-                     given=_split.stats.get("given"))
-    roots, centroids = parts["roots"], parts["centroids"]
+        res = update_regions(node, data, model.ALL_LOCKS, full=True)
+    regions = node.parm(PARM_REGIONS).evalAsGeometry()
+    owners = regions.pointIntListAttribValues(ATTR_LOCK_OWNERS) if regions is not None else []
     grown = {lid for own in owners for lid in own}
     shared = sum(1 for own in owners if len(own) > 1)
-    _status(f"{config.HDA_LABEL}: regions updated for {len(grown)}/{len(roots)} locks, {len(centroids)} skin"
-            f" prims, {shared} shared")
+    bare = sum(1 for own in owners if not own)
+    _status(f"{config.HDA_LABEL}: regions updated for {len(grown)}/{len(data.locks)} locks, {len(owners)} skin"
+            f" prims, {shared} shared, {bare} bare" + (f" ({res['s']:.2f} s)" if res.get("s") else ""))
 
 
-_LAST_SPLIT: dict[int, tuple] = {}   # node session id -> (region_token, mesh distances, lock groups) of the split
-
-
-def update_regions(node, data: model.GroomData, changed) -> dict:
-    """Note 30 (the user, 2026-12-04): after locks were added, deleted, or had their root, root oval (Width / Depth
-    at the root), group or mesh changed, split again only the skin those changes can reach
-    (`logic.region_owners_local`: the same owners as a full split). A full split when the change is every lock
-    (Detect), when the scalp's prim count changed, or when this session has not split this node yet (the mesh
-    distances before the change are kept only in memory). Nothing when there is no split yet or it was made with
-    an older rule (Update regions stays the way to those). Call inside the edit's undo group; writes the regions
-    and the data. Returns {"mode": "local" | "full" | "none", "points": prims split again, "s": seconds}.
-    Python's cyclic garbage collector is paused meanwhile: the split makes ~10^5 small lists a pass, and its full
-    collections (scanning every object Houdini's Python holds) cost Goat's local update 0.05-0.2 s at random. Reference
-    counting still frees everything; nothing here makes cycles."""
+def update_regions(node, data: model.GroomData, changed, full: bool = False, _pending: bool = True) -> dict:
+    """Note 30 by the Root area rule (v0.4, `grooming_root_area.update`): after locks were added, deleted, or had their
+    root, root oval, group, Spread or Take / Share changed, split again only the skin those locks reach
+    now or reached before (the same owners as a full split: a lock's root area depends only on its own root, oval,
+    group and Spread). What the next edit needs is stored on the split (`root_area_reach`, `root_area_inputs`), never in
+    memory, so the first edit after opening a scene, an undo or a redo update locally too. A full split when `full`,
+    or the split has no reach lists yet or lies on another scalp. Nothing when there is no split yet or it was made
+    with an older rule (Update regions stays the way to those). Call inside the edit's undo
+    group; writes the regions and the data. Returns {"mode": "local" | "full" | "none", "points", "s", ...}.
+    Python's cyclic garbage collector is paused meanwhile (its full collections cost 0.05-0.2 s at random, t144)."""
     import gc
+    from apps.houdini import grooming_root_area
+    if _pending and node.parm(config.SPLIT_PENDING_PARM) is not None:
+        # t169f: what a Mesh display edit left to catch up is split with this one (after the split it applies to is
+        # put back, should an undo have left another)
+        st = split_pending(node)
+        if not st["valid"]:
+            if st["base"] != st["token"]:
+                catch_up_split(node)
+            elif st["locks"] == model.ALL_LOCKS or changed == model.ALL_LOCKS:
+                changed = model.ALL_LOCKS
+            else:
+                changed = set(changed or ()) | set(st["locks"])
     was = gc.isenabled()
     gc.disable()
     try:
-        return _update_regions(node, data, changed)
+        out = grooming_root_area.update(node, data, changed, full=full)
     finally:
         if was:
             gc.enable()
-
-
-def _update_regions(node, data: model.GroomData, changed) -> dict:
-    import time
-    t0 = time.perf_counter()
-    parm = node.parm(PARM_REGIONS)
-    frozen = parm.evalAsGeometry() if parm is not None else None
-    if frozen is None or not len(frozen.iterPoints()):
-        return {"mode": "none", "points": 0, "s": 0.0}
-    if frozen.findGlobalAttrib(ATTR_REGION_RULE) is None or frozen.attribValue(ATTR_REGION_RULE) != config.REGION_RULE:
-        return {"mode": "none", "points": 0, "s": 0.0}
-    parts = _split_parts(node, data)
-    n = len(parts["centroids"])
-    token = frozen.attribValue(ATTR_REGION_TOKEN) if frozen.findGlobalAttrib(ATTR_REGION_TOKEN) else ""
-    last = _LAST_SPLIT.get(node.sessionId())
-    ov = parts["overlap"]
-    if (changed == model.ALL_LOCKS or len(frozen.iterPoints()) != n or not token or last is None or last[0] != token
-            or not _same_scalp(frozen, parts["centroids"]) or len(last) < 12 or last[8] != ov
-            or (ov and last[10] is None)):
-        owners, compete = _owners_full(parts)
-        _write_split(node, data, parts, owners, None, compete=compete, first=_split.stats.get("first"),
-                     given=_split.stats.get("given"))
-        out = {"mode": "full", "points": n}
-    else:
-        st: dict = {}
-        # note 49 Overlap (pick 2, 2026-12-06): every lock, Overlap ones too, takes its own skin in the Compete split;
-        # the Overlap locks are added after it where they grow over the others. The local split starts from the last
-        # Compete owners (kept in memory with the split); a change of which locks are in Overlap splits in full
-        old = (last[10] if ov else last[13] if len(last) > 13 and last[13] is not None and len(last[13]) == n
-               else frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS))     # the owners the last write froze
-        # every lock whose split inputs differ from the last split's, named or not (a Width edit higher up reshapes
-        # the lock's mesh, which the mesh limit reads; a tilt at the root turns its oval): the local split stays the
-        # full split's answer
-        plain = _changed_since(last, parts)
-        # the shrink's first split sees Influence under 1 as 1: a lock moved only below 1 changes nothing there, its
-        # skin given up is decided again from the first split anyway (the slider dragged below 1)
-        moved = (set(changed) - plain) | _changed_since(last, parts, raised=True)
-        compete = logic.region_owners_local(
-            parts["centroids"], parts["roots"], parts["radii"], parts["groups_of"], parts["prim_groups"],
-            old, moved, parts["mesh_near"], parts["share"],      # read only
-            influence=parts["influence"], reach=parts["reach"], mesh_over=parts["over"],
-            mesh_over_max=parts["over_max"], influence_mask=parts["influence_mask"], mesh_old=last[1],
-            groups_old=last[2], stats=st, nearest_old=last[7], roots_old=last[3], reach_old=last[6],
-            oval_max=config.REGION_WEIGHT_OVALS, past_band=parts["band"], shrink=True,
-            first_old=last[11], adjacency=parts["adjacency"], given_old=last[12] if len(last) > 12 else None,
-            cache=parts["scalp_cache"])
-        owners = _with_overlap(parts, compete)
-        _write_split(node, data, parts, owners, st.get("idx", []), frozen, st.get("nearest"), compete=compete,
-                     first=st.get("first"), given=st.get("given"), last=last)
-        out = {"mode": "local", "points": st.get("points", 0), "locks": sorted(moved)}
-    out["s"] = round(time.perf_counter() - t0, 3)
+    if _pending and node.parm(config.SPLIT_PENDING_PARM) is not None and node.parm(config.SPLIT_PENDING_PARM).eval():
+        # only once a split was left to catch up on this node: before that the parm stays empty (valid whatever sets
+        # `regions`), so a session that never defers (hython, a farm job) runs as before t169f
+        frozen = node.parm(PARM_REGIONS).evalAsGeometry()
+        _set_pending(node, _keep_frozen(frozen) if frozen is not None else "", [])
     update_regions.last = out
     return out
 
 
+update_regions.last = {}
+
+
 def _same_scalp(frozen, centroids) -> bool:
-    """The split was made on this scalp: its points are the prim centres now (W2C carries a split to another scalp in
-    the cook, the stored one stays on the old: owners by point there would be another prim's)."""
+    """True while the frozen split's points are these prim centres (same scalp, same prim order)."""
     import numpy as np
     fp = np.frombuffer(frozen.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3)
     c = logic._as_points(np, centroids).astype(np.float32)
     return fp.shape == c.shape and bool(np.array_equal(fp, c))
 
 
-def _owners_full(parts) -> tuple[list[list[int]], list[list[int]]]:
-    """(owners, Compete owners): the Compete split of every lock (Overlap ones take their own skin there too), then
-    the Overlap locks added where they grow over the others."""
-    st: dict = {}
-    compete = logic.region_owners(parts["centroids"], parts["roots"], parts["radii"], parts["groups_of"],
-                                  parts["prim_groups"], parts["mesh_near"], parts["share"],
-                                  influence=parts["influence"], reach=parts["reach"],
-                                  mesh_over=parts["over"], mesh_over_max=parts["over_max"],
-                                  influence_mask=parts["influence_mask"], stats=st,
-                                  oval_max=config.REGION_WEIGHT_OVALS, past_band=parts["band"],
-                                  shrink=True, adjacency=parts["adjacency"])
-    owners = _with_overlap(parts, compete, st)
-    _split.stats = st
-    return owners, compete
-
-
-def _with_overlap(parts, owners, stats=None) -> list[list[int]]:
-    """Note 49 Overlap: the Compete `owners` (every lock, Overlap ones on their own skin too: pick 2, 2026-12-06) with
-    every Overlap lock added where it grows over the others too (logic.overlap_owners)."""
-    if not parts["overlap"]:
-        return owners
-    return logic.overlap_owners(owners, parts["centroids"], parts["roots"], parts["radii"], parts["groups_of"],
-                                parts["prim_groups"], parts["mesh_near"], parts["overlap"],
-                                influence=parts["influence"], reach=parts["reach"],
-                                influence_mask=parts["influence_mask"], stats=stats, mesh_over=parts["over"],
-                                mesh_over_max=parts["over_max"], cache=parts.get("scalp_cache"))
-
-
-def _write_split(node, data, parts, owners, idx, frozen=None, nearest=None, compete=None, first=None,
-                 given=None, last=None) -> None:
-    """Freeze `owners` as the regions parm and clear `regions_stale` (in the caller's undo group). `idx` None: a
-    new frozen geometry; else only those points of `frozen` (a copy) are written again. `compete`: the Compete owners
-    `owners` were made from (note 49 Overlap: kept for the next local update, and its points weigh as Compete's).
-    `first`: the split before any lock under Influence 1 gave skin up (`logic.region_owners`' `stats["first"]`),
-    which the next local update starts from. `given`: per lock under 1 the skin it gave up (`stats["given"]`), which
-    the next local update keeps for locks whose inputs did not change. `last`: the `_LAST_SPLIT` entry of `frozen`
-    (its token): the owners and weights it holds, compared as lists instead of read back from it (Goat: ~0.05 s)."""
-    import uuid
-    roots, centroids, mesh_near = parts["roots"], parts["centroids"], parts["mesh_near"]
-    uc = max(float(node.evalParm("unit_cm")), 1e-6)
-    whorl = logic.whorls(roots, config.WHORL_RADIUS_CM / uc, config.WHORL_MIN_LOCKS)
-    token = uuid.uuid4().hex
-    if idx is None:
-        frozen = _new_frozen(centroids, owners, mesh_near)
-    else:
-        frozen = hou.Geometry(frozen)
-        if frozen.findPointAttrib(ATTR_OWNER_DIST) is None:
-            frozen.addArrayAttrib(hou.attribType.Point, ATTR_OWNER_DIST, hou.attribData.Float)
-        sub = [owners[i] for i in idx]
-        dists = owner_dists(sub, mesh_near.take(list(idx)))
-        pts = frozen.points()
-        held = last is not None and len(last) > 14 and last[13] is not None and len(last[13]) == len(owners)
-        # the owners `frozen` holds, as lists (what the last write wrote, by its token), else read from it
-        old = last[13] if held else [list(o) for o in frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS)]
-        for i, own, od in zip(idx, sub, dists):
-            pts[i].setAttribValue(ATTR_OWNER_DIST, od)
-            if old[i] != own:
-                pts[i].setAttribValue(ATTR_LOCK_OWNERS, own)
-                pts[i].setAttribValue(config.ATTR_LOCK_OWNER, own[0] if own else config.NO_OWNER)
-        # every_lock's additions may sit outside idx only where the old split had them too, and an Overlap lock (note
-        # 49) is added anywhere its mesh lies: compare all points
-        in_idx = set(idx)
-        out_idx = [i for i, (a, own) in enumerate(zip(old, owners)) if a != own and i not in in_idx]
-        if out_idx:
-            for i, od in zip(out_idx, owner_dists([owners[i] for i in out_idx], mesh_near.take(out_idx))):
-                own = owners[i]
-                pts[i].setAttribValue(ATTR_LOCK_OWNERS, own)
-                pts[i].setAttribValue(config.ATTR_LOCK_OWNER, own[0] if own else config.NO_OWNER)
-                pts[i].setAttribValue(ATTR_OWNER_DIST, od)
-    weights = _write_weights(frozen, parts, owners, compete,
-                             last[14] if idx is not None and last is not None and len(last) > 14 else _UNKNOWN)
-    frozen.setGlobalAttribValue(ATTR_REGION_RULE, config.REGION_RULE)
-    frozen.setGlobalAttribValue(ATTR_WHORL_LOCKS, sorted(whorl))
-    frozen.setGlobalAttribValue(ATTR_WHORL_CENTRES, [v for lid in sorted(whorl) for v in whorl[lid]])
-    if frozen.findGlobalAttrib(ATTR_REGION_TOKEN) is None:
-        frozen.addAttrib(hou.attribType.Global, ATTR_REGION_TOKEN, "")
-    frozen.setGlobalAttribValue(ATTR_REGION_TOKEN, token)
-    if idx is None:     # W2C (notes 33 / 37): the scalp it is made on, to carry it to another; a local update keeps
-        grooming_scalp.record(node, frozen)    # the record (update_regions splits in full on another scalp)
-    data.clear_stale()
-    data.pending_split(take=True)
-    node.parm(PARM_REGIONS).set(frozen)
-    node.parm(config.DATA_PARM).set(data.to_json())
-    lp = parts
-    if nearest is None:
-        nearest = logic._nearest_points(centroids, lp["prim_groups"], lp["roots"], lp["groups_of"])
-    _LAST_SPLIT[node.sessionId()] = (token, lp["mesh_near"], dict(lp["groups_of"]), dict(lp["roots"]),
-                                     dict(lp["radii"]), dict(lp["influence"]), dict(lp["reach"]), dict(nearest),
-                                     frozenset(parts["overlap"]), dict(lp["influence_mask"] or {}),
-                                     None if compete is None or not parts["overlap"] else compete,   # read only
-                                     first, given, owners, weights)
-
-
-ATTR_OWNER_WEIGHT = "owner_weight"   # note 49 Overlap: per frozen point its owners' weights, only while a lock overlaps
-
-
-_UNKNOWN = object()
-
-
-def _write_weights(frozen, parts, owners, compete=None, held=_UNKNOWN):
-    """Note 49 Overlap: the point float array `owner_weight` (logic.owner_weights: per point its owners' weights where
-    an Overlap lock was added over the Compete owners `compete`, [] elsewhere) while some lock is in Overlap; none
-    otherwise, so the groom is the Compete split's as before. `held`: the weights `frozen` holds as last written (a
-    list, None for none), else read from it. Returns the weights (None: none)."""
-    w = logic.owner_weights(owners, parts["overlap"], parts["influence"], parts["influence_mask"], compete)
-    a = frozen.findPointAttrib(ATTR_OWNER_WEIGHT)
-    if w is None:
-        if a is not None:
-            a.destroy()
-        return None
-    from array import array
-    if a is None:
-        frozen.addArrayAttrib(hou.attribType.Point, ATTR_OWNER_WEIGHT, hou.attribData.Float)
-        old = None
-    elif held is not _UNKNOWN and held is not None and len(held) == len(w):
-        old = held      # as written: an equal value stores the same float32
-    else:   # a local update: only the points whose weights change (hou has no bulk setter for an array attribute; 99 k
-        old = [array("f", o).tolist() for o in frozen.pointFloatListAttribValues(ATTR_OWNER_WEIGHT)]   # calls: 0.55 s
-    pts = frozen.points()
-    for i, wi in enumerate(w):
-        if old is not None and (old[i] == wi or (len(old[i]) == len(wi) and old[i] == array("f", wi).tolist())):
-            continue    # the value stored (float32) is the one it would write
-        pts[i].setAttribValue(ATTR_OWNER_WEIGHT, wi)
-    return w
-
-
-def _changed_since(last, parts, raised=False) -> set[int]:
-    """Locks whose root, root oval, group, Influence, its limit or mesh distances differ from the split `last`
-    (`_LAST_SPLIT`), added and removed ones included. `raised`: Influence and its mask as the first split of the
-    shrink sees them (`logic._raised`: under 1 counts as 1), so a lock moved only below 1 is not in it."""
-    import numpy as np
-    _tok, mesh0, groups0, roots0, radii0, infl0, lim0, _near = last[:8]
-    out: set[int] = set(roots0) ^ set(parts["roots"])
-    # note 49 Influence layers: a lock whose mask changed (painted, filled, a layer on / off, its owner)
-    mask0, mask1 = (last[9] if len(last) > 9 else {}), (parts["influence_mask"] or {})
-    infl1 = parts["influence"]
-    if raised:
-        infl0, mask0 = logic._raised(infl0, mask0 or None)
-        infl1, mask1 = logic._raised(infl1, mask1 or None)
-    for lid in set(mask0) | set(mask1):
-        a, b = mask0.get(lid), mask1.get(lid)
-        if a is None or b is None or len(a) != len(b) or not np.array_equal(a, b):
-            out.add(lid)
-    for lid in set(roots0) & set(parts["roots"]):
-        if (roots0[lid] != parts["roots"][lid] or radii0.get(lid) != parts["radii"].get(lid)
-                or groups0.get(lid) != parts["groups_of"].get(lid) or infl0.get(lid) != infl1.get(lid)
-                or lim0.get(lid) != parts["reach"].get(lid)):
-            out.add(lid)
-    m1 = parts["mesh_near"]
-    if (len(mesh0.start) == len(m1.start) and np.array_equal(mesh0.start, m1.start)
-            and np.array_equal(mesh0.lock, m1.lock)):
-        diff = mesh0.dist != m1.dist
-        out.update(int(x) for x in np.unique(m1.lock[diff]).tolist())
-    else:
-        ids = sorted(set(mesh0.lock.tolist()) | set(m1.lock.tolist()))
-        col = {lid: k for k, lid in enumerate(ids)}
-        n0, n1 = len(mesh0.start) - 1, len(m1.start) - 1
-        if n0 != n1:
-            return out | set(ids)
-        a, b = logic._mesh_matrix(mesh0, n0, col), logic._mesh_matrix(m1, n1, col)
-        same = (a == b) | (~np.isfinite(a) & ~np.isfinite(b))
-        out.update(ids[k] for k in np.nonzero(~same.all(axis=0))[0].tolist())
-    return out
-
-
 def _new_frozen(centroids, owners, mesh_near):
     frozen = hou.Geometry()
-    frozen.addAttrib(hou.attribType.Global, ATTR_REGION_RULE, 0)
+    frozen.addAttrib(hou.attribType.Global, ATTR_ROOT_AREA_RULE, 0)
     # whorls: locks whose roots converge on one spot get extra roots packed there (build_hda root_spread)
     frozen.addArrayAttrib(hou.attribType.Global, ATTR_WHORL_LOCKS, hou.attribData.Int)
     frozen.addArrayAttrib(hou.attribType.Global, ATTR_WHORL_CENTRES, hou.attribData.Float)
@@ -1513,14 +2022,65 @@ def _new_frozen(centroids, owners, mesh_near):
     # how high each owner's mesh lies over the prim (scene units, -1 unknown): the panel's "thin under
     # floating mesh" reads it without cooking region_mesh on every edit
     frozen.addArrayAttrib(hou.attribType.Point, ATTR_OWNER_DIST, hou.attribData.Float)
-    # W3: the owners' mesh distances in bulk, the single owner in one call; the two arrays still a call a point (hou
-    # has no bulk setter for array attributes)
+    # W3: the owners' mesh distances in bulk, the single owner in one call; the two arrays in one go too
+    # (`set_point_arrays`: a call a point was 0.2 s of Helen's Update regions)
     dists = owner_dists(owners, mesh_near)
     frozen.setPointIntAttribValues(config.ATTR_LOCK_OWNER, [own[0] if own else config.NO_OWNER for own in owners])
-    for pt, own, od in zip(frozen.points(), owners, dists):
-        pt.setAttribValue(ATTR_LOCK_OWNERS, own)
-        pt.setAttribValue(ATTR_OWNER_DIST, od)
+    set_point_arrays(frozen, {ATTR_LOCK_OWNERS: owners, ATTR_OWNER_DIST: dists})
     return frozen
+
+
+_ARRAY_TMP = "__mfx_arr"
+
+
+def set_point_arrays(geo, values: dict, points: Sequence[int] | None = None) -> None:
+    """Set point array attributes in bulk: {name: per point a list} for `points` (else every point, in order). Each
+    attribute must exist already (`addArrayAttrib`); its type (int / float) decides how the values are stored. hou has
+    no bulk setter for array attributes and `Point.setAttribValue` a point cost 3 us (Helen's Update regions: 122 k
+    calls, 0.39 s); here the values go flat onto the detail with their offsets and one detail wrangle (a SOP verb, run
+    once) gives each point its slice. The same values as a call a point: an int array stays int, a float array is
+    stored at the attribute's own precision either way."""
+    if not values:
+        return
+    import numpy as np
+    n = geo.intrinsicValue("pointcount")
+    rows = list(range(n)) if points is None else [int(i) for i in points]
+    if not rows:
+        return
+    code = ['int rows[] = detail(0, "%s_rows");' % _ARRAY_TMP]
+    made = [_ARRAY_TMP + "_rows"]
+    geo.addArrayAttrib(hou.attribType.Global, _ARRAY_TMP + "_rows", hou.attribData.Int)
+    geo.setGlobalAttribValue(_ARRAY_TMP + "_rows", rows)
+    for k, (name, lists) in enumerate(values.items()):
+        a = geo.findPointAttrib(name)
+        if a is None:
+            raise ValueError(f"no point attribute {name}")
+        is_int = a.dataType() == hou.attribData.Int
+        lists = list(lists)
+        if len(lists) != len(rows):
+            raise ValueError(f"{name}: {len(lists)} lists for {len(rows)} points")
+        counts = np.fromiter(map(len, lists), np.int64, len(lists))
+        off = np.zeros(len(lists) + 1, np.int64)
+        np.cumsum(counts, out=off[1:])
+        flat = np.fromiter(itertools.chain.from_iterable(lists), np.int64 if is_int else np.float64, int(off[-1]))
+        vn, on = f"{_ARRAY_TMP}_v{k}", f"{_ARRAY_TMP}_o{k}"
+        geo.addArrayAttrib(hou.attribType.Global, vn, hou.attribData.Int if is_int else hou.attribData.Float)
+        geo.addArrayAttrib(hou.attribType.Global, on, hou.attribData.Int)
+        geo.setGlobalAttribValue(vn, flat.tolist())
+        geo.setGlobalAttribValue(on, off.tolist())
+        made += [vn, on]
+        t = "int" if is_int else "float"
+        code.append('{ %s v[] = detail(0, "%s"); int o[] = detail(0, "%s");' % (t, vn, on)
+                    + ' for (int r = 0; r < len(rows); r++) setpointattrib(0, "%s", rows[r], v[o[r]:o[r + 1]]); }'
+                    % name)
+    verb = hou.sopNodeTypeCategory().nodeVerb("attribvop")      # an Attribute Wrangle is this verb with a snippet
+    verb.setParms({"bindclass": 0, "vexsrc": 3, "vexsnippet": "\n".join(code)})
+    out = hou.Geometry()
+    verb.execute(out, [geo])
+    for name in made:
+        out.findGlobalAttrib(name).destroy()
+    geo.clear()
+    geo.merge(out)
 
 
 
@@ -1559,8 +2119,7 @@ def _scalp_info(node, scalp, has_group: bool) -> dict:
 
 def _scalp_adjacency(scalp, centroids, vt=None):
     """The fine scalp's prims that share a point (`logic.Adjacency`, links as long as their centres lie apart): the
-    skin a lock grows over above Influence 1 (the user's pick "Influence growth stays connected, measured along the
-    skin", 2026-12-06). Kept for the same scalp (its vertex tables unchanged)."""
+    skin Root spread walks along. Kept for the same scalp (its vertex tables unchanged)."""
     import hashlib
     import numpy as np
     n = len(centroids)
@@ -1620,140 +2179,21 @@ def _prim_centres(scalp, has_group: bool, vt=None):
     return centroids, groups
 
 
-_REGION_MESH: dict = {}   # node session id -> what region_mesh measured last: its inputs' keys and the MeshNear
-
-
-def _region_mesh_inputs(spines, mesh, scalp_digest):
-    """What region_mesh reads, as keys: (the spine prims' (lock id, group, piece, drawn) in order, {lock id: key of what
-    its column reads}, the scalp's key). A piece lock's column reads its mesh piece (MESH_CARRIED's prims of that
-    piece and their points); a drawn lock's its spine prim (P, lock_width, edit_wf); every column the scalp (P, its
-    prims, `group`: `scalp_digest`). None when a lock id shows twice."""
-    import hashlib
-    import numpy as np
-    n_sp = spines.intrinsicValue("primitivecount")
-
-    def ints(geo, name, n):
-        return (np.frombuffer(geo.primIntAttribValuesAsString(name), np.int32) if geo.findPrimAttrib(name) is not None
-                else np.zeros(n, np.int32))
-    lids = ints(spines, config.ATTR_LOCK_ID, n_sp)
-    pieces = ints(spines, "piece", n_sp)
-    drawn = ints(spines, "drawn", n_sp)
-    groups = (spines.primStringAttribValues("group") if spines.findPrimAttrib("group") is not None else ("",) * n_sp)
-    order = tuple(zip(lids.tolist(), groups, pieces.tolist(), drawn.tolist()))
-    live = [o[0] for o in order if o[0] >= 0]
-    if len(set(live)) != len(live):
-        return None
-    keys: dict[int, bytes] = {}
-    # drawn locks: their spine prim's points and the attributes the VEX reads there
-    if any(o[3] and o[0] >= 0 for o in order):
-        sv_prim, sv_point = grooming_masks._vertex_tables(spines)
-        cols = []
-        for name in ("P", "lock_width", "edit_wf"):
-            if spines.findPointAttrib(name) is not None:
-                a = np.frombuffer(spines.pointFloatAttribValuesAsString(name), np.float32)
-                cols.append((name, "pt", a.reshape(spines.intrinsicValue("pointcount"), -1)))
-            elif spines.findVertexAttrib(name) is not None:
-                a = np.frombuffer(spines.vertexFloatAttribValuesAsString(name), np.float32)
-                cols.append((name, "vx", a.reshape(spines.intrinsicValue("vertexcount"), -1)))
-            elif spines.findPrimAttrib(name) is not None:
-                a = np.frombuffer(spines.primFloatAttribValuesAsString(name), np.float32)
-                cols.append((name, "pr", a.reshape(n_sp, -1)))
-        for sp, (lid, _g, _p, dr) in enumerate(order):
-            if lid < 0 or not dr:
-                continue
-            at = np.nonzero(sv_prim == sp)[0]
-            h = hashlib.sha1(sv_point[at].tobytes())
-            for name, cls, a in cols:
-                h.update(name.encode() + cls.encode())
-                h.update((a[sv_point[at]] if cls == "pt" else a[at] if cls == "vx" else a[sp:sp + 1]).tobytes())
-            keys[lid] = h.digest()
-    # piece locks: their piece of the mesh (prims of that piece, their points in vertex order, those points' P)
-    if any(not o[3] and o[0] >= 0 for o in order):
-        mv_prim, mv_point = grooming_masks._vertex_tables(mesh)
-        n_mp = mesh.intrinsicValue("primitivecount")
-        mpiece = ints(mesh, "piece", n_mp)
-        P = np.frombuffer(mesh.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3)
-        v_piece = mpiece[mv_prim]
-        vo = np.argsort(v_piece, kind="stable")
-        vp, vprm, vpt = v_piece[vo], mv_prim[vo], mv_point[vo]
-        bounds = np.concatenate([[0], np.nonzero(np.diff(vp))[0] + 1, [len(vp)]])
-        by_piece = {}
-        for a, b in zip(bounds[:-1], bounds[1:]):
-            if b > a:
-                h = hashlib.sha1(vprm[a:b].tobytes() + vpt[a:b].tobytes() + P[vpt[a:b]].tobytes())
-                by_piece[int(vp[a])] = h.digest()
-        for lid, _g, pc, dr in order:
-            if lid >= 0 and not dr:
-                keys[lid] = by_piece.get(int(pc), b"")
-    return order, keys, scalp_digest
-
-
-def _region_mesh_near(node, spines, scalp_digest) -> "logic.MeshNear":
-    """`region_mesh` as one logic.MeshNear. A lock's column depends only on its own mesh piece (a drawn lock: its spine)
-    and the scalp, so when the spine prims are as before only the locks whose inputs changed are measured again
-    (`region_mesh_ids`) and their columns put in the last result's place (Goat: 0.97 s for 79 locks to measure, one
-    lock edited). An HDA without the parm, a first call or another lock list: every lock."""
-    import numpy as np
-    inner = _inner(node, NODE_REGION_MESH)
-    parm = node.parm(PARM_REGION_MESH_IDS)
-    if parm is None:
-        inner.cook()
-        return _mesh_near(inner.geometry())
-    got = _region_mesh_inputs(spines, _cooked(node, NODE_MESH_CARRIED), scalp_digest)
-    sid = node.sessionId()
-    last = _REGION_MESH.get(sid)
-    redo = None
-    if got is not None and last is not None and last["order"] == got[0] and last["scalp"] == got[2]:
-        redo = sorted(lid for lid, k in got[1].items() if last["keys"].get(lid) != k)
-    mn = None
-    if redo is not None and len(redo) * 2 <= len(got[1]):
-        if not redo:     # a new object on the same arrays: callers compare the mesh before and now
-            old = last["mesh"]
-            mn = logic.MeshNear(old.dist, old.lock, np.diff(old.start))
-            mn.uniform, mn.matrix = old.uniform, old.matrix     # the same arrays: the same matrix
-        else:
-            with hou.undos.disabler():
-                parm.set(" ".join(str(i) for i in redo))
-            try:
-                inner.cook()
-                part = _mesh_near(inner.geometry())
-            finally:
-                with hou.undos.disabler():
-                    parm.set("")
-            # each prim lists its locks in the spine prims' order: the measured locks' entries are where they were, so
-            # they take the new distances in place; a lock listed at other prims than before (an emptied piece): all
-            old = last["mesh"]
-            n = len(old.start) - 1
-            at = np.isin(old.lock, np.asarray(redo, dtype=np.int64))
-            pt_old = np.repeat(np.arange(n, dtype=np.int64), np.diff(old.start))[at]
-            pt_new = np.repeat(np.arange(n, dtype=np.int64), np.diff(part.start))
-            if len(part.start) == n + 1 and np.array_equal(pt_old, pt_new) and np.array_equal(old.lock[at], part.lock):
-                dist = old.dist.copy()
-                dist[at] = part.dist
-                mn = logic.MeshNear(dist, old.lock, np.diff(old.start))
-                mn.uniform = old.uniform        # the same locks at the same places
-    if mn is None:
-        with hou.undos.disabler():
-            if parm.eval():
-                parm.set("")
-        inner.cook()
-        mn = _mesh_near(inner.geometry())
-    if got is not None:
-        _REGION_MESH[sid] = {"order": got[0], "keys": got[1], "scalp": got[2], "mesh": mn}
-    return mn
-
-
 def _mesh_near(near) -> "logic.MeshNear":
     """`region_mesh`'s per-prim (mesh_dist, mesh_lock) lists as one logic.MeshNear, read in bulk."""
     import itertools
     import numpy as np
     dists = near.primFloatListAttribValues("mesh_dist")
     locks = near.primIntListAttribValues("mesh_lock")
-    counts = np.fromiter((min(len(d), len(k)) for d, k in zip(dists, locks)), np.int64, len(dists))
-    if len(dists) and int(counts.min()) == int(counts.max()) == len(dists[0]) == len(locks[0])             and all(len(d) == len(k) for d, k in zip(dists, locks)):
+    # t169: the lengths by map(len) (a generator a prim and an all() over them were ~0.03 s an edit)
+    nd = np.fromiter(map(len, dists), np.int64, len(dists))
+    nk = np.fromiter(map(len, locks), np.int64, len(locks))
+    same = bool(np.array_equal(nd, nk))
+    counts = nd if same else np.minimum(nd, nk)
+    if len(dists) and same and int(counts.min()) == int(counts.max()):
         # every prim lists every lock (Helen: 61 each): one 2D array, no generator over 1.5 M entries
         return logic.MeshNear(np.asarray(dists, np.float64).reshape(-1), np.asarray(locks, np.int64).reshape(-1), counts)
-    if all(len(d) == len(k) for d, k in zip(dists, locks)):
+    if same:
         n = int(counts.sum())
         d = np.fromiter(itertools.chain.from_iterable(dists), np.float64, n)
         k = np.fromiter(itertools.chain.from_iterable(locks), np.int64, n)
@@ -1796,130 +2236,36 @@ def owner_dists(owners, mesh_near) -> list[list[float]]:
     return out
 
 
-def _split_parts(node, data, influence_mask=None) -> dict:
-    """What the split rule reads, from the spines as cooked (locks not in `data` left out): prim centres and groups,
-    the locks' roots on the skin, root ovals, groups, Influence and its limit, each prim's mesh distances
-    (logic.MeshNear) and the mesh tolerances in scene units."""
-    spines = _cooked(node, NODE_SPINES)        # v0.2b: after the edit (a moved root) and with the drawn locks
-    scalp = _cooked(node, NODE_SCALP_FINE)
-    roots: dict[int, tuple[float, float, float]] = {}
-    radii: dict = {}
-    excluded = {lk.id for lk in data.locks if lk.excluded}   # grows no hair: takes no scalp from another lock
-    # note 49 (the user, 2026-12-04): a lock's footprint is its root oval, Width x Depth at the root handle turned by the
-    # tilt (the network's root_oval: fp_w / fp_d / fp_axis / fp_tan on SPINES), laid on the skin below (logic.root_oval)
-    frames: dict[int, tuple] = {}
-    for prim in spines.iterPrims():
-        lid = prim.intAttribValue(config.ATTR_LOCK_ID)
-        if lid < 0 or lid in excluded or data.lock(lid) is None:   # not in the data (a drawn lock being deleted)
-            continue
-        roots[lid] = tuple(prim.attribValue("root"))  # type: ignore[assignment]
-        frames[lid] = _root_frame(spines, prim)
-    has_group = scalp.findPointAttrib(config.ATTR_GROUP) is not None
-    sinfo = _scalp_info(node, scalp, has_group)
-    centroids, prim_groups = sinfo["centroids"], sinfo["groups"]
-    adjacency = _scalp_adjacency(scalp, centroids, sinfo["vt"])
-    if influence_mask is None and any(m.on for m in data.influence_layers()):
-        # note 49 Influence layers (the user's pick (a), 2026-12-06): per lock under one, Influence x their result
-        vprim, vpoint = grooming_masks._vertex_tables(scalp)
-        influence_mask = grooming_masks.influence_by_prim(
-            data, grooming_masks.read_masks(node, scalp=scalp), vprim, vpoint, len(centroids),
-            {lk.id: lk.group for lk in data.locks})
-    roots, normals = _roots_on_skin(roots, centroids, scalp, with_normals=True)
-    influence: dict[int, float] = {}
-    reach: dict[int, float] = {}
-    overlap: set[int] = set()
-    uc = max(float(node.evalParm("unit_cm")), 1e-6)
-    for lid, (w, d, axis, tan) in frames.items():
-        if lid in roots:
-            radii[lid] = logic.root_oval(axis, tan, normals[lid], 0.0, w, d)
-            # note 49 weighted (the user, 2026-12-06): the open skin by distance in the root oval's frame / Influence
-            s = data.resolve(lid)
-            influence[lid] = s.get("influence", 1.0)
-            # Max reach (the user, 2026-12-06): cm on the panel, a straight line from the root; scene units here
-            cm = s.get("max_reach_cm", model.BUILTIN_DEFAULTS["max_reach_cm"])
-            reach[lid] = None if cm is None or cm <= 0 else float(cm) / uc
-            if s.get("influence_mode", 0.0) >= 0.5:    # note 49 Influence Mode Overlap
-                overlap.add(lid)
-    reach = logic.reach_floor(reach, radii)     # Max reach never cuts the lock's own root oval (pick 3)
-    if has_group:
-        groups_of = {lk.id: lk.group for lk in data.locks}
-    else:  # scalp without regions: every prim may grow any lock
-        groups_of = {lid: "" for lid in roots}
-    # in bulk: one hou call per prim (24 k on Helen) cost most of a drawn lock's delete (t82: 5 s in the panel); W3:
-    # flat arrays (logic.MeshNear), no tuple per entry (1.5 M on Helen); only the locks whose mesh moved are measured
-    mesh_near = _region_mesh_near(node, spines, sinfo["digest"])
-    # note 49 (the user, 2026-12-06): skin no root oval covers goes to a lock of its group by distance in its root
-    # oval's frame over its Influence (the weighted rule), but only to a lock whose own mesh lies over that skin (the
-    # test before note 49: within REGION_MESH_OVER_CM of the nearest mesh). Without the mesh limit the crown's skin
-    # 6 cm from hair_back_19's root went to hair_bang_13, whose root was 21 cm away and whose roots then crossed over
-    # to its mesh. Skin no passing lock can take keeps the rule before note 49 (nearest mesh).
-    uc = max(float(node.evalParm("unit_cm")), 1e-6)
-    share = config.REGION_MESH_SHARE_CM / uc
-    over = config.REGION_MESH_OVER_CM / uc
-    over_max = config.REGION_MESH_OVER_MAX_CM / uc
-    # pick 1 (the user's "grow by distance", 2026-12-06): past its mesh a lock above Influence 1 grows (Influence - 1)
-    # x this from the skin it holds, in scene units
-    band = config.INFLUENCE_BAND_CM / uc
-    return {"centroids": centroids, "prim_groups": prim_groups, "roots": roots, "radii": radii,
-            "groups_of": groups_of, "influence": influence, "reach": reach, "mesh_near": mesh_near,
-            "share": share, "over": over, "over_max": over_max, "band": band, "influence_mask": influence_mask,
-            "adjacency": adjacency, "scalp_cache": sinfo["cache"],
-            "overlap": frozenset(overlap)}
-
-
-def _split(node, data, only=None, influence_mask=None):
-    """The split rule of Update regions on the spines as cooked (locks not in `data` left out): (prim centres,
-    owners per prim, each prim's mesh distances, the locks' roots on the skin). `only`: the prim indices to give
-    owners to (v0.2b: a deleted drawn lock's skin back to its neighbours); the whole scalp still places the roots.
-    `influence_mask`: per lock id, a factor per scalp prim (note 49: Influence = parm x mask; none yet feeds it)."""
-    full = _split_parts(node, data, influence_mask)
-    p = full        # note 49 Overlap (pick 2): every lock competes for its own skin, then the Overlap locks are added
-    centroids, mesh_near, roots = full["centroids"], full["mesh_near"], full["roots"]
-    stats: dict = {}
-    _split.stats = stats
-    kw = dict(influence=p["influence"], reach=p["reach"], mesh_over=p["over"],
-              mesh_over_max=p["over_max"], stats=stats, oval_max=config.REGION_WEIGHT_OVALS, past_band=p["band"],
-              shrink=True)
-    if only is not None:
-        idx = list(only)
-        # pick 1's band grows from the territory on the whole scalp, not on these prims alone
-        kw["territory"] = logic.band_territory(centroids, p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
-                                               mesh_near, p["influence"], p["reach"], p["over"], p["over_max"])
-        sub = mesh_near.take(idx)
-        sub_mask = None if influence_mask is None else {k: [v[i] for i in idx] for k, v in influence_mask.items()}
-        if (logic._shrinks(p["roots"], p["influence"], p["influence_mask"], True)
-                or any(float(v) > 1.0 for v in p["influence"].values())):
-            # a lock under Influence 1 gives skin up by its depth, a lock above 1 keeps its growth linked: whole scalp
-            kw.pop("territory")
-            whole = logic.region_owners(centroids, p["roots"], p["radii"], p["groups_of"], p["prim_groups"],
-                                        p["mesh_near"], p["share"], every_lock=False,
-                                        influence_mask=p["influence_mask"], adjacency=p["adjacency"], **kw)
-            owners = [whole[i] for i in idx]
-        else:
-            owners = logic.region_owners([centroids[i] for i in idx], p["roots"], p["radii"], p["groups_of"],
-                                         [p["prim_groups"][i] for i in idx], p["mesh_near"].take(idx), p["share"],
-                                         every_lock=False, influence_mask=sub_mask, **kw)
-        if full["overlap"]:
-            owners = logic.overlap_owners(owners, [centroids[i] for i in idx], roots, full["radii"],
-                                          full["groups_of"], [full["prim_groups"][i] for i in idx], sub,
-                                          full["overlap"], influence=full["influence"], reach=full["reach"],
-                                          influence_mask=sub_mask, stats=stats, mesh_over=full["over"],
-                                          mesh_over_max=full["over_max"])
-        return [centroids[i] for i in idx], owners, sub, roots
-    owners = logic.region_owners(centroids, p["roots"], p["radii"], p["groups_of"], p["prim_groups"], p["mesh_near"],
-                                 p["share"], influence_mask=p["influence_mask"], adjacency=p["adjacency"], **kw)
-    owners = _with_overlap(full, owners, stats)
-    return centroids, owners, mesh_near, roots
-
-
 def set_display(node, mode: str, color_by: str, preview: float = config.PREVIEW_FRACTION) -> None:
-    """`mode` in mesh/guide/hair_preview/hair; `color_by` in lock/group; `preview` = hair_preview fraction."""
+    """`mode` in mesh/guide/hair_preview/hair; `color_by` in lock/group/root area (Root area: the skin coloured by who
+    grows there and the root ovals, drawn over the viewers by `grooming_root_area.set_view`); `preview` = hair_preview
+    fraction."""
     if mode not in config.DISPLAY_MODES or color_by not in config.COLOR_BY:
         raise ValueError(f"display {mode!r} / colour by {color_by!r}")
     with hou.undos.group(UNDO_PREFIX + "Display"):
         node.parm(PARM_DISPLAY).set(config.DISPLAY_MODES.index(mode))
         node.parm(PARM_COLOR_BY).set(config.COLOR_BY.index(color_by))
         node.parm(PARM_PREVIEW).set(float(preview))
+    after_view_change(node)        # t169f: Hair or Color by Root area read the split
+    from apps.houdini import grooming_root_area
+    grooming_root_area.set_view(node, color_by == "root_area")
+
+
+def display_modes(node, lock_ids: Sequence[int]) -> dict[int, str]:
+    """{lock: the Display it is drawn in} (its own, its group's, else the node's drawn mode, `carry.lock_mode`); a lock
+    not in the data is left out."""
+    from tools.fx.grooming import carry
+    data = read_data(node)
+    p = node.parm(PARM_DISPLAY_EFF) or node.parm(PARM_DISPLAY)
+    node_mode = config.DISPLAY_MODES[int(p.eval())] if p is not None else "hair"
+    out: dict[int, str] = {}
+    for lid in lock_ids:
+        lk = data.lock(int(lid))
+        if lk is None:
+            continue
+        g = data.group(lk.group)
+        out[int(lid)] = carry.lock_mode(lk.display, g.display if g is not None else None, node_mode)
+    return out
 
 
 def shown_as_mesh(node, lock_ids: Sequence[int]) -> bool:
@@ -1928,17 +2274,8 @@ def shown_as_mesh(node, lock_ids: Sequence[int]) -> bool:
     ids = [int(i) for i in lock_ids]
     if not ids:
         return False
-    data = read_data(node)
-    node_mode = config.DISPLAY_MODES[int(node.evalParm(PARM_DISPLAY_EFF))]         if node.parm(PARM_DISPLAY_EFF) is not None else config.DISPLAY_MODES[int(node.evalParm(PARM_DISPLAY))]
-    for lid in ids:
-        lk = data.lock(lid)
-        if lk is None:
-            return False
-        g = data.group(lk.group)
-        mode = lk.display or (g.display if g is not None else None) or node_mode
-        if mode != "mesh":
-            return False
-    return True
+    modes = display_modes(node, ids)
+    return len(modes) == len(ids) and all(m == "mesh" for m in modes.values())
 
 
 def set_isolate(node, lock_ids: Sequence[int] | None) -> None:
@@ -1947,6 +2284,7 @@ def set_isolate(node, lock_ids: Sequence[int] | None) -> None:
     Only those locks cook; isolated locks are drawn even when their eye is off."""
     with hou.undos.disabler():
         node.parm(PARM_ISOLATE).set(format_isolate(lock_ids))
+    after_view_change(node)
 
 
 def isolate_ids(node) -> list[int]:
@@ -1976,9 +2314,13 @@ def anim_mismatch_text(anim_points: int, rest_points: int, bad_points: int = 0) 
 
 def deform_problem(node) -> str:
     """With an animated hair mesh wired in: why the deform does not run ("" when it does). Cooks the anim
-    input's hair (ANIM_HAIR) once; call it when the deform is turned on, not per frame."""
+    input's hair (ANIM_HAIR) once; call it when the deform is turned on, not per frame. v0.4 W5: an animated RIG
+    mesh (it carries groom_id) drives the hair by its tubes instead; then only "every lock at rest" is a problem
+    (`shot_status`' line says it), a few locks at rest are the shot's line, not a refusal."""
     if not (len(node.inputs()) > 2 and node.inputs()[2] is not None):
         return ""
+    if not hair_wired(node):    # t151: the anim hair mesh is matched to the rest one, which is not there
+        return "Anim hair mesh: no rest hair mesh wired: no deform"
     anim, rest = node.node("ANIM_HAIR"), node.node("IN_HAIR")
     try:
         ga, gr = anim.geometry(), rest.geometry()
@@ -1987,7 +2329,12 @@ def deform_problem(node) -> str:
     if ga is None or gr is None:
         return ""
     bad = int(ga.attribValue("bad_points")) if ga.findGlobalAttrib("bad_points") is not None else 0
-    return anim_mismatch_text(len(ga.iterPoints()), len(gr.iterPoints()), bad)
+    text = anim_mismatch_text(len(ga.iterPoints()), len(gr.iterPoints()), bad)
+    if text and not bad:
+        st = shot_status(node)
+        if st["rig"]:
+            return "" if st["moving"] else ("Animated rig mesh: " + (st["line"] or "no lock follows its tube"))
+    return text
 
 
 def set_shot_deform(node, on: bool) -> None:
@@ -1997,11 +2344,15 @@ def set_shot_deform(node, on: bool) -> None:
     if p is not None:
         with hou.undos.disabler():
             p.set(int(bool(on)))
+        after_view_change(node)
         try:   # turned on or off mid-playback: the While playing display follows at once
             playing = hou.isUIAvailable() and hou.playbar.isPlaying()
         except (AttributeError, hou.Error):
             playing = False
         _set_playing(node, playing_flag(playing, _deforming(node)))
+
+
+_DRAG_HOLD: dict = {}      # (node session id, lock, auto slot) -> the automatic roots' key of the drag's first tick
 
 
 def set_drag_preview(node, lock_ids: Sequence[int] | None, factor: float = 1.0) -> None:
@@ -2012,6 +2363,9 @@ def set_drag_preview(node, lock_ids: Sequence[int] | None, factor: float = 1.0) 
     p = node.parm(PARM_DRAG_PREVIEW)
     if p is None:
         return
+    sid = node.sessionId()
+    for k in [k for k in _DRAG_HOLD if k[0] == sid]:      # a drag starts or ends: its kept roots go
+        del _DRAG_HOLD[k]
     with hou.undos.disabler():
         p.set(format_isolate(lock_ids))
         f = node.parm(PARM_DRAG_FACTOR)
@@ -2032,6 +2386,124 @@ def set_xray_opacity(node, alpha: float) -> None:
     if p is not None and abs(p.eval() - float(alpha)) > 1e-6:
         with hou.undos.disabler():
             p.set(float(alpha))
+
+
+def shade_on(node) -> bool:
+    """Quick shade is on (False on an HDA without the parm)."""
+    p = node.parm(config.SHADE_PARM)
+    return p is not None and bool(p.eval())
+
+
+def set_shade(node, on: bool) -> None:
+    """Quick shade on / off (t166): every lock drawn as strands at its width in the hair look. A view state like
+    X-ray: no undo step, cleared by OnLoaded, no lock regrows."""
+    p = node.parm(config.SHADE_PARM)
+    if p is not None and bool(p.eval()) != bool(on):
+        with hou.undos.disabler():
+            p.set(1 if on else 0)
+
+
+def shade_overlay(node) -> float:
+    """How much of the lock colour shows over the hair colour (0 hair colour only, 1 lock colour only)."""
+    p = node.parm(config.SHADE_OVERLAY_PARM)
+    return float(p.eval()) if p is not None else config.SHADE_OVERLAY_DEFAULT
+
+
+def set_shade_overlay(node, amount: float) -> None:
+    """The overlay chip: a view state, no undo step."""
+    p = node.parm(config.SHADE_OVERLAY_PARM)
+    v = min(max(float(amount), 0.0), 1.0)
+    if p is not None and abs(p.eval() - v) > 1e-6:
+        with hou.undos.disabler():
+            p.set(v)
+
+
+def shade_look(node) -> dict:
+    """The groom's Quick shade look: {parm: value} (a colour as a 3-tuple), the defaults where a parm is missing;
+    `config.SHADE_RAMP_KEY` the node's colour ramp (t191), None for none (the classic profile)."""
+    p = node.parm(config.SHADE_RAMP_PARM)
+    out = {config.SHADE_RAMP_KEY: shade_ramp.from_text(p.unexpandedString()) if p is not None else None}
+    for name, (_label, default, _lo, _hi) in config.SHADE_LOOK.items():
+        t = node.parmTuple(name)
+        if t is None:
+            out[name] = default
+        elif isinstance(default, tuple):
+            out[name] = tuple(float(x) for x in t.eval())
+        else:
+            out[name] = float(t.eval()[0])
+    return out
+
+
+def set_shade_look(node, **values) -> list[str]:
+    """Set parts of the look, one undo step for the call ("MONO Grooming: Hair look"); a name outside
+    config.SHADE_LOOK or a value that is not finite raises ValueError before anything is set. Returns what changed.
+    t191: `shade_ramp=` a ramp (`shade_ramp.clean`; one it cannot clean raises) or None (the classic profile)."""
+    import math
+    clean = {}
+    ramp_text = None
+    if config.SHADE_RAMP_KEY in values:
+        ramp = values.pop(config.SHADE_RAMP_KEY)
+        cleaned = shade_ramp.clean(ramp) if ramp is not None else None
+        if ramp is not None and cleaned is None:
+            raise ValueError(f"not a colour ramp: {ramp!r}")
+        ramp_text = shade_ramp.to_text(cleaned)
+    for name, v in values.items():
+        if name not in config.SHADE_LOOK:
+            raise ValueError(f"not a hair look setting: {name}")
+        _label, default, lo, hi = config.SHADE_LOOK[name]
+        vals = tuple(v) if isinstance(default, tuple) else (v,)
+        if len(vals) != (3 if isinstance(default, tuple) else 1):
+            raise ValueError(f"{name}: wrong number of values")
+        vals = tuple(float(x) for x in vals)
+        if not all(math.isfinite(x) for x in vals):
+            raise ValueError(f"{name}: not a finite number")
+        clean[name] = tuple(min(max(x, lo), hi) for x in vals)
+    changed = []
+    with hou.undos.group(UNDO_PREFIX + "Hair look"):
+        p = node.parm(config.SHADE_RAMP_PARM) if ramp_text is not None else None
+        if p is not None and p.unexpandedString() != ramp_text:
+            p.set(ramp_text)
+            changed.append(config.SHADE_RAMP_KEY)
+        for name, vals in clean.items():
+            t = node.parmTuple(name)
+            if t is None or all(abs(a - b) < 1e-7 for a, b in zip(t.eval(), vals)):
+                continue
+            t.set(vals)
+            changed.append(name)
+    return changed
+
+
+def others_mode(node) -> str:
+    """How the locks out of focus are drawn (config.OTHERS_MODES); Outline on an HDA without the parm (P7 D)."""
+    p = node.parm(config.OTHERS_PARM)
+    if p is None:
+        return "Outline"
+    i = int(p.eval())
+    return config.OTHERS_MODES[i] if 0 <= i < len(config.OTHERS_MODES) else config.OTHERS_DEFAULT
+
+
+def set_others_mode(node, mode: str) -> None:
+    """The panel's choice for the locks out of focus: a view state, no undo step, no lock regrows."""
+    if mode not in config.OTHERS_MODES:
+        raise ValueError(f"others mode {mode!r}: one of {', '.join(config.OTHERS_MODES)}")
+    p = node.parm(config.OTHERS_PARM)
+    i = config.OTHERS_MODES.index(mode)
+    if p is not None and int(p.eval()) != i:
+        with hou.undos.disabler():
+            p.set(i)
+
+
+def edit_xray(node) -> bool:
+    p = node.parm(config.EDIT_XRAY_PARM)
+    return bool(p.eval()) if p is not None else False
+
+
+def set_edit_xray(node, on: bool) -> None:
+    """The panel's X-ray of the edited locks (the points state draws them over everything): view state, no undo."""
+    p = node.parm(config.EDIT_XRAY_PARM)
+    if p is not None and bool(p.eval()) != bool(on):
+        with hou.undos.disabler():
+            p.set(1 if on else 0)
 
 
 def set_focus(node, lock_ids: Sequence[int] | None) -> None:
@@ -2055,6 +2527,36 @@ def set_focus(node, lock_ids: Sequence[int] | None) -> None:
                     hou.Selection(hou.geometryType.Primitives),))
         except hou.Error:
             pass   # no active selector (a view state): nothing is highlighted there
+
+
+def set_carried(node, lock_ids: Sequence[int] | None) -> None:
+    """The hair of these locks is left out of the display: a drag draws it on the new spine itself
+    (`grooming_carry`). A view state as focus: no undo step, never saved, no lock's hair cooks (None: drawn again)."""
+    p = node.parm(PARM_CARRIED)
+    text = format_isolate(lock_ids)
+    if p is not None and p.eval() != text:
+        with hou.undos.disabler():
+            p.set(text)
+
+
+def coloured_hair(node, lock_ids: Sequence[int]) -> dict:
+    """{lock: its strands in its colour} as `cook_hair_packed` last made them, from the cache; nothing is cooked."""
+    sop = node.node("hair_packed")
+    cd_attr = {1: "group_cd", 3: "whorl_cd"}.get(int(node.evalParm("color_by")), "lock_cd")
+    want, cache, out = {int(i) for i in lock_ids}, hair_cache(), {}
+    for lid, _name, _g, sp in _cached_hair(sop, with_prim=True):
+        if lid in want:
+            cd = tuple(round(c, 4) for c in sp.attribValue(cd_attr))
+            g = cache.get(node.sessionId(), lid, sp.stringAttribValue("cache_mode") + "#cd",
+                          f"{sp.stringAttribValue('cache_key')}|{cd}")
+            if g is not None:
+                out[lid] = g
+    return out
+
+
+def carried_ids(node) -> list[int]:
+    p = node.parm(PARM_CARRIED)
+    return parse_isolate(p.eval()) if p is not None else []
 
 
 def focus_ids(node) -> list[int]:
@@ -2089,6 +2591,7 @@ def strands_all(node) -> bool:
 def cook_display(node) -> None:
     """Cook the node now when the viewport draws it, so the panel's loading line covers the wait (the
     viewport would cook it on its next draw anyway). A cook error stays on the node."""
+    after_view_change(node)       # t169f: a view that reads the split catches it up first
     try:
         if node.isDisplayFlagSet() and node.parent().isDisplayFlagSet():
             node.cook()
@@ -2120,6 +2623,56 @@ def _set_lock_flag(node, lock_ids: Iterable[int], field_name: str, value: bool, 
         data.mark_stale(f"{who}: {label.lower()}", ids)
         write_data(node, data, UNDO_PREFIX + label)
     return changed
+
+
+_WHORL_OPS = ("make", "add", "remove", "delete", "rename")
+
+
+def edit_whorls(node, op: str, lock_ids: Iterable[int] = (), whorl_id: int | None = None, name: str = "") -> dict:
+    """Whorls tagged by hand (the user, 2026-12-09: no detection): `op` make (a new whorl of these locks, named "Whorl
+    N" unless `name`), add (these locks into `whorl_id`), remove (these locks from theirs), delete (`whorl_id`; its
+    locks stay, untagged), rename. A lock is in one whorl at most. One undo step, in which the split's whorl centres
+    (the mean of each whorl's roots on the skin) follow; no lock is split again. Returns {"changed", "whorl", "locks",
+    "message"}."""
+    if op not in _WHORL_OPS:
+        raise ValueError(f"whorl op {op!r}")
+    from apps.houdini import grooming_root_area
+    data = read_data(node)
+    ids = [int(i) for i in lock_ids]
+    names = lambda ls: (data.lock(ls[0]).name or f"lock {ls[0]}") if len(ls) == 1 else f"{len(ls)} locks"  # noqa: E731
+    wid, locks, label = whorl_id, [], "Whorl"
+    if op == "make":
+        w = data.make_whorl(ids, name)
+        wid, locks, label = w.id, list(w.locks), f"Made {w.name}"
+        msg = f"{w.name}: {names(locks)} start round one centre (extra roots there)"
+    elif op == "add":
+        w = data.whorl(int(whorl_id)) if whorl_id is not None else None
+        if w is None:
+            raise ValueError("no such whorl")
+        locks = data.add_to_whorl(w.id, ids)
+        label, msg = f"Added to {w.name}", f"{names(locks)} added to {w.name}" if locks else f"Already in {w.name}"
+    elif op == "remove":
+        locks = data.remove_from_whorl(ids)
+        label, msg = "Removed from whorl", f"{names(locks)} no longer in a whorl" if locks else "Not in a whorl"
+    elif op == "delete":
+        w = data.whorl(int(whorl_id)) if whorl_id is not None else None
+        wname = w.name if w is not None else "whorl"
+        locks = data.delete_whorl(int(whorl_id)) if whorl_id is not None else []
+        label, msg = f"Deleted {wname}", f"Deleted {wname} (its locks stay, untagged)" if w is not None else "No such whorl"
+    else:
+        w = data.whorl(int(whorl_id)) if whorl_id is not None else None
+        if w is None:
+            raise ValueError("no such whorl")
+        old = w.name
+        new = data.rename_whorl(w.id, name)
+        locks, label, msg = list(w.locks), "Renamed whorl", f"{old} renamed {new}" if new != old else ""
+    changed = bool(locks) or op == "rename" and bool(msg)
+    if changed:
+        with hou.undos.group(UNDO_PREFIX + label):
+            write_data(node, data, UNDO_PREFIX + label)
+            if op != "rename" and not split_pending(node)["locks"]:
+                grooming_root_area.refresh_whorls(node, data)
+    return {"changed": changed, "whorl": wid, "locks": locks, "message": msg}
 
 
 def set_root_flip(node, lock_ids: Iterable[int], flip: bool) -> int:
@@ -2263,6 +2816,55 @@ def publish_context(node) -> tuple[str, list[str]]:
     return os.path.splitext(scene)[0], _existing_versions(os.path.dirname(hou.hipFile.path()), asset)
 
 
+def publish_changes(node) -> str:
+    """What the last publish has that this groom would not: renamed or gone group and lock prims (a note before
+    Publish writes: lookdev materials bound there no longer reach the hair), "" when nothing is."""
+    data = read_data(node)
+    asset = data.asset or asset_from_scene(hou.hipFile.basename())
+    return _prim_changes(data, os.path.dirname(hou.hipFile.path()), asset)
+
+
+def published_prim(node, lock_id: int) -> tuple[str, str] | None:
+    """(version, "<group>/<lock>") of lock `lock_id` in the last publish, None when it holds none (t247: a rename of a
+    published lock says its materials need binding again)."""
+    data = view_data(node)
+    asset = data.asset or asset_from_scene(hou.hipFile.basename())
+    hip_dir = os.path.dirname(hou.hipFile.path())
+    usd0, _ = logic.publish_paths(hip_dir, asset, "v001")
+    version, old = usd_paths.last_published(os.path.dirname(os.path.dirname(usd0)), _existing_versions(hip_dir, asset))
+    path = old.locks.get(int(lock_id)) if old is not None else None
+    return (version, path) if path else None
+
+
+def _prim_changes(data: model.GroomData, hip_dir: str, asset: str) -> str:
+    usd0, _ = logic.publish_paths(hip_dir, asset, "v001")
+    folder = os.path.dirname(os.path.dirname(usd0))
+    version, old = usd_paths.last_published(folder, _existing_versions(hip_dir, asset))
+    return usd_paths.changes_text(version, old, usd_paths.prims_of(data))
+
+
+SHOT_USER_DATA = "monofx_groom_shot"     # on a node `grooming_shot_work.bring_in` made: the shot and the character
+
+
+def shot_of(node) -> dict:
+    """{"root", "shot", "instance", ...} of a node the Shot page built, {} for any other."""
+    try:
+        info = json.loads(node.userData(SHOT_USER_DATA) or "{}")
+    except (ValueError, hou.Error):
+        return {}
+    return info if isinstance(info, dict) else {}
+
+
+def publish_refusal(node) -> str:
+    """Why this node never publishes: it holds a shot's groom (changed there, wired to its anim), and Publish writes the
+    asset's next version. "" for any other node."""
+    info = shot_of(node)
+    if not info:
+        return ""
+    return (f"this node is {info.get('instance', 'a character')} in shot {info.get('shot', '?')}: Publish writes the asset's"
+            " groom, the Shot page caches this one")
+
+
 def publish(node, version: str | None = None) -> PublishResult:
     """Write the asset groom USD and `vNNN/_grooming/` (grooming_data.json, publish.json); never overwrite.
 
@@ -2270,6 +2872,10 @@ def publish(node, version: str | None = None) -> PublishResult:
     (`logic.StagedFiles`, the USD last); a failure removes this publish's own temp files and the
     folders it made, so nothing half written is left and an earlier publish stays as it was.
     """
+    refusal = publish_refusal(node)
+    if refusal:
+        return PublishResult(False, "", version or "", refusal)
+    ensure_split(node)        # t169f: the published groom grows from the split as it stands now
     data = read_data(node)
     scene = hou.hipFile.basename()
     asset = data.asset or asset_from_scene(scene)
@@ -2279,12 +2885,41 @@ def publish(node, version: str | None = None) -> PublishResult:
         if not version:
             version, note = logic.publish_version(os.path.splitext(scene)[0], _existing_versions(hip_dir, asset))
         usd, tool_dir = logic.publish_paths(hip_dir, asset, version)
+        prim_changes = _prim_changes(data, hip_dir, asset)
         version = os.path.basename(os.path.dirname(usd))  # the normalised spelling (v7 -> v007)
     except (ValueError, OSError) as exc:
         return PublishResult(False, "", version or "", f"Cannot publish: {exc}")
     mesh_usd = logic.publish_mesh_path(usd, asset)
-    if os.path.exists(usd) or os.path.exists(tool_dir) or os.path.exists(mesh_usd):
-        return PublishResult(False, usd, version, f"{version} is already published, not overwritten: {usd}")
+    rig_usd_path, rig_fbx_path = logic.publish_rig_paths(usd, asset)
+    there = next((p for p in (usd, tool_dir, mesh_usd, rig_usd_path, rig_fbx_path) if os.path.exists(p)), None)
+    if there is not None:
+        return PublishResult(False, usd, version, f"{version} is already published, not overwritten: {there}")
+    # v0.4 W4: the hair rig. P2: the scene's copy of the frozen record must be the newest publish's, or names could
+    # change; refused before anything is written
+    from apps.houdini import grooming_rig
+    from tools.fx.grooming import rig as rig_rules
+    published = None
+    adopted = ""
+    if grooming_rig.has_export(node):
+        # W8 F1: a scene without the last publish's record (an undo of its step, the scene reopened as last saved)
+        # takes it back when every chain still live in it finds its lock; else Publish stops and the review strip
+        # offers "Use vNNN's bone names". Either way names never change silently (P2) and Publish never locks
+        try:
+            published = rig_rules.last_rig_map(os.path.dirname(os.path.dirname(usd)))
+            taken = rig_rules.adoption(data.rig, data.rig_pending, published, [(lk.id, lk.name) for lk in data.locks])
+        except ValueError as exc:
+            return PublishResult(False, usd, version, f"Publish refused: {exc}")
+        if taken is not None:
+            if not taken.auto:
+                return PublishResult(False, usd, version, f"Publish refused: {taken.ask_text()} (Publish's review "
+                                                          "strip)")
+            data = grooming_rig.adopt(node, data, taken)
+            adopted = taken.done_text()
+    with_rig = grooming_rig.has_export(node) and rig_rules.publish_has_rig(data.rig, [lk.excluded for lk in data.locks])
+    if with_rig:
+        refusal = rig_rules.publish_refusal(data.rig, published)
+        if refusal:
+            return PublishResult(False, usd, version, refusal)
 
     exporter = _inner(node, NODE_PUBLISH_USD)
     mesh_exporter = node.node(NODE_PUBLISH_MESH_USD) or next(
@@ -2319,12 +2954,24 @@ def publish(node, version: str | None = None) -> PublishResult:
             if merr or not os.path.isfile(mesh_tmp):
                 raise RuntimeError("mesh: " + ("; ".join(merr) or "USD export wrote no file"))
             mesh_written = mesh_usd
+        rig_record = rig_summary = None
+        if with_rig:
+            rig_record, rig_summary = grooming_rig.export_files(
+                node, data, version, staged, rig_usd_path, rig_fbx_path,
+                os.path.join(tool_dir, rig_rules.RIG_MAP_NAME).replace("\\", "/"))
+            # the publish's grooming_data.json is the scene as it stands after it: the record frozen, nothing pending
+            data.rig, data.rig_pending = rig_record, []
         staged.write_text(os.path.join(tool_dir, "grooming_data.json").replace("\\", "/"), data.to_json())
         # the mask layers' painted values, so a later version (or another scene) can read them back
         mask_record = grooming_masks.publish_masks(node, staged, tool_dir)
         record = publish_record(asset, version, usd, hou.hipFile.path(), data, strands, node.path(),
                                 hou.applicationVersionString(), masks=mask_record)
+        record[usd_paths.RECORD_KEY] = usd_paths.prims_of(data).record()   # the next publish tells what changed
+        from apps.houdini import grooming_shot_work
+        record[shot_files.KIT_KEY] = grooming_shot_work.stage_kit(node, staged, tool_dir)   # F6: a shot is built from it
         record["mesh_usd"] = mesh_written       # B7': output 2 "Mesh", "" from a node built before it
+        if with_rig:
+            record["rig_usd"], record["rig_fbx"] = rig_usd_path, rig_fbx_path
         staged.write_text(os.path.join(tool_dir, "publish.json").replace("\\", "/"),
                           json.dumps(record, ensure_ascii=False, indent=1))
         staged.commit()
@@ -2335,12 +2982,24 @@ def publish(node, version: str | None = None) -> PublishResult:
             msg += f" (could not remove {', '.join(left)})"
         return PublishResult(False, usd, version, msg)
     msg = f"Published {asset} {version}: {strands:,} strands, {len(data.locks)} locks"
+    if rig_record is not None:
+        # the scene's copy follows the publish (P2): one undo step, the groom itself unchanged. Kept an undo step on
+        # purpose (W8 F1): the copy lives in the same parm as the groom, so any undo past this point brings an older
+        # copy back whatever this step is; what keeps Publish open is that the next one takes the folder's record
+        # back (`rig.adoption`), and an undo shows in Houdini's list what it took away
+        with hou.undos.group(f"{config.HDA_LABEL}: Publish {version} (hair rig record)"):
+            node.parm(config.DATA_PARM).set(data.to_json())
+        msg += f", hair rig {rig_summary.text()}"
+    if adopted:
+        msg += f"; {adopted}"
     if data.regions_stale:
         msg += " (regions out of date)"
+    if prim_changes:
+        msg += f". Prims {prim_changes}"
     if note:
         msg += f". {note}"
     _status(f"{config.HDA_LABEL}: {msg}")
-    return PublishResult(True, usd, version, msg)
+    return PublishResult(True, usd, version, msg, note=adopted)
 
 
 # ---------------------------------------------------------------------------
@@ -2361,31 +3020,64 @@ def on_button(node, action: str) -> None:
         _status(f"{config.HDA_LABEL}: {action} failed: {exc}", error=True)
 
 
+def cook_usd_paths(sop) -> None:
+    """Python SOP before a groom USD export (Publish, a shot's cache): each strand's `usd_path`, "<group>/<lock>" of its
+    lock (usd_paths.prims_of). `name`, the path attribute before, goes: it would become a primvar."""
+    geo = sop.geometry()
+    locks = usd_paths.prims_of(view_data(sop.parent())).locks
+    ids = _prim_values(geo, config.ATTR_LOCK_ID, "i") or []
+    unknown = sorted({i for i in ids if i not in locks})
+    if unknown:
+        raise hou.NodeError(f"hair of locks that are not in the groom data: {unknown[:5]}")
+    geo.addAttrib(hou.attribType.Prim, usd_paths.ATTR, "")
+    if ids:
+        geo.setPrimStringAttribValues(usd_paths.ATTR, [locks[i] for i in ids])
+    old = geo.findPrimAttrib("name")
+    if old is not None:
+        old.destroy()
+
+
 def cook_assign(sop) -> None:
     """Python SOP "assign": lock_id, name, group, colours, visibility and resolved settings per spine."""
     top = sop.parent()
     geo = sop.geometry()
-    data = read_data(top)
+    data = view_data(top)     # t169 round 4: read only, no copy
     names = _prim_values(geo, "mesh_name", "s") or [""] * len(geo.iterPrims())
     uniq = unique_names(names)
     pieces = list(zip(uniq, _prim_values(geo, "root", "v"), _prim_values(geo, "length", "f")))
     flags, crumbs = _crumbs(geo, _unit_cm(top))
     ids = assign_pieces(pieces, mesh_locks(data), flags)   # a drawn lock (v0.2b) is never a mesh piece
+    piece_ids = list(ids)       # t250: per piece, before measured locks are put in (inject_measured)
+    # v0.4 W1: a measured lock grows from its record, not its piece (the same with input 1 unwired)
+    if any(lk.is_measured for lk in data.locks):
+        ids = inject_measured(geo, ids, data, grooming_store.measured_token(top))
     attrs = lock_display_attribs(data, ids)
     geo.addAttrib(hou.attribType.Prim, config.ATTR_LOCK_ID, -1)
     geo.setPrimIntAttribValues(config.ATTR_LOCK_ID, ids)
     for key in ("name", "group", "lock_match"):
         geo.addAttrib(hou.attribType.Prim, key, "")
         geo.setPrimStringAttribValues(key, attrs[key])
-    for key in ("lock_cd", "group_cd"):
+    for key in ("lock_cd", "group_cd", "whorl_cd", "shade_cd"):
         geo.addAttrib(hou.attribType.Prim, key, (0.0, 0.0, 0.0))
         geo.setPrimFloatAttribValues(key, [c for rgb in attrs[key] for c in rgb])
-    for key, default in (("visible", 1), ("root_flip", 0), ("excluded", 0), ("row_display", -1)):
+    for key in config.SHADE_COLOR_KEYS:   # t177: a lock's own look, -1 = the node's
+        geo.addAttrib(hou.attribType.Prim, key, -1.0)
+        geo.setPrimFloatAttribValues(key, attrs[key])
+    ramp = geo.addArrayAttrib(hou.attribType.Prim, config.SHADE_RAMP_KEY, hou.attribData.Float, 1)   # t191
+    for prim, values in zip(geo.prims(), attrs[config.SHADE_RAMP_KEY]):
+        if values:
+            prim.setAttribValue(ramp, values)
+    for key, default in (("visible", 1), ("root_flip", 0), ("excluded", 0), ("row_display", -1), ("shade_set", 0),
+                         (config.ATTR_STRAND_RAMP_N, 0)):
         geo.addAttrib(hou.attribType.Prim, key, default)
         geo.setPrimIntAttribValues(key, attrs[key])
     for key in model.SETTING_KEYS:
         geo.addAttrib(hou.attribType.Prim, key, 0.0)
         geo.setPrimFloatAttribValues(key, attrs[key])
+    ramp = geo.addArrayAttrib(hou.attribType.Prim, config.ATTR_STRAND_RAMP, hou.attribData.Float, 1)
+    for prim, values in zip(geo.prims(), attrs[config.ATTR_STRAND_RAMP]):
+        if values:
+            prim.setAttribValue(ramp, values)
     # v0.2b: each lock's control points (spine_edit bends its spine by them), and the drawn flag (0: of the mesh)
     edit = geo.addArrayAttrib(hou.attribType.Prim, config.ATTR_EDIT_CP, hou.attribData.Float, 1)
     for prim, values in zip(geo.prims(), edit_cp_values(data, ids)):
@@ -2409,20 +3101,509 @@ def cook_assign(sop) -> None:
         for prim, values in zip(geo.prims(), edit_share_values(data, ids)):
             if values:
                 prim.setAttribValue(attr, values)
+    # t225: a measured lock's tip shares, the same way (tip_profile reads them)
+    if any(lk.tipped for lk in data.locks):
+        attr = geo.addArrayAttrib(hou.attribType.Prim, config.ATTR_EDIT_TIP, hou.attribData.Float, 1)
+        for prim, values in zip(geo.prims(), edit_tip_values(data, ids)):
+            if values:
+                prim.setAttribValue(attr, values)
     geo.addAttrib(hou.attribType.Prim, ATTR_DRAWN, 0)
-    missing = ids.count(-1) - len(crumbs)
+    cards = {lk.card for lk in data.locks if lk.drawn and lk.card}
+    taken = sum(1 for i, pc in zip(piece_ids, pieces) if i == -1 and cards          # t250: drawn from its card
+                and card_draw.card_hit(cards, pc[0], pc[1], _unit_cm(top)))
+    missing = ids.count(-1) - len(crumbs) - taken
     if missing:
         sop.addWarning(f"{missing} locks are not in the groom data yet: press Detect locks")
     if crumbs:
         sop.addWarning(logic.crumb_text(crumbs, len(_stored_crumb_ids(geo, flags, data))))
 
 
+# ---------------------------------------------------------------------------
+# v0.4 W1: measured locks (docs/plans/grooming_v0_4.md, blocks "W1a model contract" and "W1")
+# ---------------------------------------------------------------------------
+
+# SPINES_RAW's point attributes a measured spine carries (name, default); the vectors are set from the record.
+# A measured spine has no mesh lookup: its mesh_* extents are 0 and the network treats it as it treats a drawn lock
+# (prim `measured` 1, piece -1); `mesh_piece` keeps the piece it was measured from for the readers of the modelled mesh
+_MEASURED_FLOATS = (("curveu", 0.0), ("lock_width", 0.0), ("lock_thick", 0.0), ("lock_twist", 0.0), ("lock_flat", 1.0),
+                    ("mesh_w", 0.0), ("mesh_alo", 0.0), ("mesh_ahi", 0.0), ("mesh_mlo", 0.0), ("mesh_mhi", 0.0),
+                    ("meas_cx", 0.0), ("meas_cy", 0.0))
+_MEASURED_VECTORS = ("tangentu", "lock_axis", "lock_minor")
+ATTR_MEASURED = "measured"
+ATTR_MESH_PIECE = "mesh_piece"
+ATTR_RAILS = "rail_d"          # t165 round 3: a Loop record's rails on its spine prim (`model.Measured.rails`)
+ATTR_RAIL_N = "rail_n"         # ... and their count (0: none), read per point where the array would be copied
+ATTR_TIP_RINGS = "tipr_d"      # t245: the rings of a card's slanted end the same way (`model.Measured.tip_rings`)
+ATTR_TIP_RING_N = "tipr_n"     # ... and their places a ring (0: none)
+
+
+def _ensure(geo, kind, name: str, default):
+    if (geo.findPointAttrib(name) if kind == hou.attribType.Point else geo.findPrimAttrib(name)) is None:
+        geo.addAttrib(kind, name, default)
+
+
+def inject_measured(geo, ids: list[int], data: model.GroomData, token=None) -> list[int]:
+    """cook_assign (v0.4 W1): the spines of measured locks out, their records in. Every spine the mesh gave for a
+    measured lock is deleted; one spine per measured lock is added after the others, in lock id order, from its
+    record (the values SPINES_RAW had when it was measured, float32 exact), piece -1 and prim `measured` 1, so the
+    lock grows from its guide and section only and the same with input 1 unwired. Returns the lock id per spine."""
+    meas = {lk.id: lk for lk in data.locks if lk.is_measured}
+    prims = list(geo.prims())
+    pieces = _prim_values(geo, "piece", "i") or [-1] * len(prims)
+    _ensure(geo, hou.attribType.Prim, ATTR_MEASURED, 0)
+    _ensure(geo, hou.attribType.Prim, ATTR_MESH_PIECE, -1)
+    if prims:
+        geo.setPrimIntAttribValues(ATTR_MESH_PIECE, pieces)
+    from_piece = {lid: pc for lid, pc in zip(ids, pieces) if lid in meas}
+    gone = [pr for pr, lid in zip(prims, ids) if lid in meas]
+    kept = [lid for lid in ids if lid not in meas]
+    if gone:
+        geo.deletePrims(gone, keep_points=False)
+    P = hou.attribType.Point
+    for name, default in _MEASURED_FLOATS:
+        _ensure(geo, P, name, default)
+    for name in _MEASURED_VECTORS:
+        _ensure(geo, P, name, (0.0, 0.0, 0.0))
+    R = hou.attribType.Prim
+    for name, default in (("piece", 0), ("mesh_name", ""), ("length", 0.0), ("root_gap0", 0.0), ("root_gap1", 0.0)):
+        _ensure(geo, R, name, default)
+    for name in ("root", "direction", "root_gap_v0", "root_gap_v1"):
+        _ensure(geo, R, name, (0.0, 0.0, 0.0))
+    if not meas:
+        return kept
+    import numpy as np
+    order = sorted(meas)
+    recs = [meas[lid].measured for lid in order]
+    pre = _measured_arrays(order, recs, token)
+    n0 = len(geo.iterPoints())
+    geo.createPoints(pre["P_tuples"])
+    polys = geo.createPolygons(pre["polys"](n0), False)
+
+    def put(name, vals, size=1):
+        buf = np.frombuffer(geo.pointFloatAttribValuesAsString(name), np.float32).copy()
+        buf[n0 * size:] = vals
+        geo.setPointFloatAttribValuesFromString(name, buf.tobytes())
+
+    for name, size in (("curveu", 1), ("lock_width", 1), ("lock_thick", 1), ("lock_twist", 1), ("meas_cx", 1),
+                       ("meas_cy", 1), ("tangentu", 3), ("lock_axis", 3), ("lock_minor", 3)):
+        put(name, pre[name], size)
+    # t165 round 3: a Loop record's rails as the prim array `rail_d` (its numbers as stored), only while some record has
+    # them: without it every spine is as before
+    if any(m.rails for m in recs):
+        ra = geo.addArrayAttrib(hou.attribType.Prim, ATTR_RAILS, hou.attribData.Float, 1) \
+            if geo.findPrimAttrib(ATTR_RAILS) is None else geo.findPrimAttrib(ATTR_RAILS)
+        _ensure(geo, hou.attribType.Prim, ATTR_RAIL_N, 0)
+        for m, poly in zip(recs, polys):
+            if m.rails:
+                rv = m.values("rails")
+                poly.setAttribValue(ra, rv)
+                poly.setAttribValue(ATTR_RAIL_N, int(rv[0]) + int(rv[1]))
+    if any(m.tip_rings for m in recs):
+        ta = geo.findPrimAttrib(ATTR_TIP_RINGS) or geo.addArrayAttrib(hou.attribType.Prim, ATTR_TIP_RINGS,
+                                                                      hou.attribData.Float, 1)
+        _ensure(geo, hou.attribType.Prim, ATTR_TIP_RING_N, 0)
+        for m, poly in zip(recs, polys):
+            if m.tip_rings:
+                tv = m.values("tip_rings")
+                poly.setAttribValue(ta, tv)
+                poly.setAttribValue(ATTR_TIP_RING_N, int(tv[2]))
+    # t169f: the new spines' prim values in bulk (one call an attribute; was 11 calls a spine)
+    m0 = len(kept)
+
+    def tail_i(name, vals):
+        cur = list(geo.primIntAttribValues(name))
+        cur[m0:] = vals
+        geo.setPrimIntAttribValues(name, cur)
+
+    def tail_f(name, vals, size=1):
+        cur = list(geo.primFloatAttribValues(name))
+        cur[m0 * size:] = vals
+        geo.setPrimFloatAttribValues(name, cur)
+
+    n = len(order)
+    tail_i("piece", [-1] * n)
+    tail_i(ATTR_MEASURED, [1] * n)
+    tail_i(ATTR_MESH_PIECE, [int(from_piece.get(lid, -1)) for lid in order])
+    names = list(geo.primStringAttribValues("mesh_name"))
+    names[m0:] = [m.piece for m in recs]
+    geo.setPrimStringAttribValues("mesh_name", names)
+    tail_f("root", pre["root"], 3)
+    tail_f("length", pre["length"])
+    tail_f("direction", pre["direction"], 3)
+    tail_f("root_gap0", pre["root_gap0"])
+    tail_f("root_gap1", pre["root_gap1"])
+    tail_f("root_gap_v0", pre["root_gap_v0"], 3)
+    tail_f("root_gap_v1", pre["root_gap_v1"], 3)
+    kept.extend(order)
+    return kept
+
+
+_MEASURED_PRE: dict = {}     # (measured text token, lock ids) -> what inject_measured writes, as plain values
+
+
+def _measured_arrays(order: list, recs: list, token) -> dict:
+    """What `inject_measured` writes of these records, worked out once per state of the measured text (`token`,
+    `grooming_store.measured_token`; None: not kept): a lock edit leaves the records as they were (16 ms a cook on
+    the dense Helen)."""
+    import numpy as np
+    key = (token, tuple(order)) if token is not None else None
+    got = _MEASURED_PRE.get(key) if key is not None else None
+    if got is not None:
+        return got
+    # bulk (W1 round 2): one call per attribute, not one per point (195 ms a recook on Helen's 61 x 49 points)
+    P = np.concatenate([np.asarray(m.values("points"), np.float64).reshape(-1, 3) for m in recs])
+    ks = [m.k for m in recs]
+    ends = np.cumsum(ks)
+    starts = ends - np.asarray(ks)
+    spans = [(int(a), int(b)) for a, b in zip(starts, ends)]
+    cat = lambda name: np.concatenate([np.asarray(m.values(name), np.float64) for m in recs])
+    f32 = lambda v: np.asarray(v, np.float32).reshape(-1)
+    C = cat("centre").reshape(-1, 2)
+    T, A = cat("tangent").reshape(-1, 3), cat("axis").reshape(-1, 3)
+    M = np.cross(T, A)
+    ln = np.linalg.norm(M, axis=1, keepdims=True)
+    out = {"P_tuples": [tuple(x) for x in P],
+           "polys": lambda n0: tuple(tuple(range(n0 + a, n0 + b)) for a, b in spans),
+           "curveu": f32(cat("u")), "lock_width": f32(cat("width")), "lock_thick": f32(cat("depth")),
+           "lock_twist": f32(cat("twist")), "meas_cx": f32(C[:, 0]), "meas_cy": f32(C[:, 1]),
+           "tangentu": f32(T), "lock_axis": f32(A),
+           "lock_minor": f32(np.where(ln > 0, M / np.where(ln > 0, ln, 1.0), 0.0)),
+           "root": [], "length": [], "direction": [], "root_gap0": [], "root_gap1": [], "root_gap_v0": [],
+           "root_gap_v1": []}
+    for m in recs:
+        pts_xyz = np.asarray(m.values("points"), np.float64).reshape(-1, 3)
+        arc = float(np.linalg.norm(np.diff(pts_xyz, axis=0), axis=1).sum())
+        g0, g1 = m.values("root_gap")
+        gv = m.values("root_gap_v")
+        d = hou.Vector3(tuple(pts_xyz[-1])) - hou.Vector3(tuple(pts_xyz[0]))
+        out["root"].extend(float(x) for x in pts_xyz[0])
+        out["length"].append(arc)
+        out["direction"].extend(tuple(d.normalized()) if d.length() > 0 else (0.0, 0.0, 0.0))
+        out["root_gap0"].append(float(g0))
+        out["root_gap1"].append(float(g1))
+        out["root_gap_v0"].extend(float(x) for x in gv[0:3])
+        out["root_gap_v1"].extend(float(x) for x in gv[3:6])
+    if key is not None:
+        if len(_MEASURED_PRE) > 8:
+            _MEASURED_PRE.clear()
+        _MEASURED_PRE[key] = out
+    return out
+
+
+def _point_array(geo, name: str, size: int):
+    import numpy as np
+    a = np.frombuffer(geo.pointFloatAttribValuesAsString(name), dtype=np.float32)
+    return a.reshape(-1, size) if size > 1 else a
+
+
+def measure_records(node, lock_ids: Iterable[int] | None = None,
+                    method: str = config.MEASURE_DEFAULT, cards: Iterable[str] | None = None) -> dict:
+    """{lock id: Measured} of these mesh locks (None: every mesh lock whose piece the mesh has), measured from the
+    hair mesh as Detect sees it (SPINES_RAW, before the root flip and settings). `method` "loop" (t165, the default):
+    a card that is a clean loop strip (`logic.card_rings`) is read by its own edge loops (`logic.loop_record`, as many
+    stations as SPINES_RAW, evenly along the arc); any other card, and every card with "sample", by its face samples
+    (the `measure_samples` points of the piece): each station's width, depth, twist and the outline
+    (`logic.spine_offsets`, `logic.measured_outline`, the sliced tip). The record says which (`method`, and `note` why
+    a Loop fell back). A lock whose piece the mesh does not have is left out. Reads only; no undo. `cards` (t250): the
+    pieces of these names (unique mesh names) instead, keyed by name, the root end as Detect took it (no flip)."""
+    import numpy as np
+    if method not in config.MEASURE_METHODS:
+        raise ValueError(f"unknown measure method {method!r}")
+    raw = _cooked(node, NODE_SPINES_RAW)
+    data = read_data(node)
+    names = _prim_values(raw, "mesh_name", "s") or [""] * len(raw.iterPrims())
+    uniq = unique_names(names)
+    ids = assign_pieces(list(zip(uniq, _prim_values(raw, "root", "v"), _prim_values(raw, "length", "f"))),
+                        mesh_locks(data))
+    want = None if lock_ids is None else {int(i) for i in lock_ids}
+    if cards is not None:      # t250: by card key (its unique name, else its root: `card_draw.card_hit`)
+        keys = [str(c) for c in cards]
+        roots_ = _prim_values(raw, "root", "v")
+        unit_ = float(node.evalParm("unit_cm")) if node.parm("unit_cm") is not None else 100.0
+        ids = [card_draw.card_hit(keys, n, r, unit_) or -1 for n, r in zip(uniq, roots_)]
+        want = None
+    if not raw.iterPrims():
+        return {}
+    samples = _cooked(node, "measure_samples")
+    SP = _point_array(samples, "P", 3).astype(float)
+    spc = np.asarray(samples.pointIntAttribValues("piece"), dtype=np.int64)
+    order = np.argsort(spc, kind="stable")
+    starts = np.searchsorted(spc[order], np.arange(spc.max() + 2 if len(spc) else 1))
+    arrays = {name: _point_array(raw, name, size) for name, size in
+              (("P", 3), ("tangentu", 3), ("lock_axis", 3), ("lock_width", 1), ("lock_thick", 1), ("lock_twist", 1),
+               ("curveu", 1))}
+    pieces = _prim_values(raw, "piece", "i")
+    g0s, g1s = _prim_values(raw, "root_gap0", "f"), _prim_values(raw, "root_gap1", "f")
+    v0s, v1s = _prim_values(raw, "root_gap_v0", "v"), _prim_values(raw, "root_gap_v1", "v")
+    # each piece's own points (dist_from_root holds the hair mesh with `piece`): its point is one of them (pointed tips)
+    dg = _cooked(node, "dist_from_root")
+    DP = _point_array(dg, "P", 3).astype(float)
+    dpc = np.asarray(dg.pointIntAttribValues("piece"), dtype=np.int64)
+    dorder = np.argsort(dpc, kind="stable")
+    dstarts = np.searchsorted(dpc[dorder], np.arange(dpc.max() + 2 if len(dpc) else 1))
+    unit = float(node.evalParm("unit_cm")) if node.parm("unit_cm") is not None else 100.0
+    n_samples = int(node.evalParm("measure_samples")) if node.parm("measure_samples") is not None else 0
+    edges = _piece_edges(dg, DP, dpc)          # t164: the card's own cuts at the stations near its tip
+    # t199 OL16: the face lists of the measured locks' pieces only (every piece's took 0.36 s on Helen)
+    wanted = None if want is None else {int(pc) for lid, pc in zip(ids, pieces) if lid >= 0 and lid in want}
+    if cards is not None:
+        wanted = {int(pc) for lid, pc in zip(ids, pieces) if lid != -1}
+    faces = _piece_faces(dg, dpc, wanted) if method == config.MEASURE_LOOP else {}
+    dist = np.asarray(dg.pointFloatAttribValues("dist"), dtype=float) if faces and dg.findPointAttrib("dist") else None
+    round_section = float(node.evalParm("round_section")) if node.parm("round_section") is not None else 0.15
+    today = _dt.date.today().isoformat()
+    out: dict[int, model.Measured] = {}
+    for i, prim in enumerate(raw.iterPrims()):
+        lid = ids[i]
+        if lid == -1 or (cards is None and lid < 0) or (want is not None and lid not in want):
+            continue
+        pts = np.asarray([v.point().number() for v in prim.vertices()], dtype=np.int64)
+        pc = pieces[i]
+        sel = SP[order[starts[pc]:starts[pc + 1]]] if 0 <= pc < len(starts) - 1 else SP[:0]
+        P, T, A = arrays["P"][pts], arrays["tangentu"][pts], arrays["lock_axis"][pts]
+        W, D = arrays["lock_width"][pts], arrays["lock_thick"][pts]
+        U, Tw = arrays["curveu"][pts], arrays["lock_twist"][pts]
+        # pointed tips (2026-12-08): the record runs on past the spine's tip end to the card's own point
+        lk = data.lock(lid) if cards is None else None
+        flip = bool(lk is not None and lk.root_flip)
+        verts = DP[dorder[dstarts[pc]:dstarts[pc + 1]]] if 0 <= pc < len(dstarts) - 1 else DP[:0]
+        gaps = dict(root_gap=(g0s[i] if g0s else 0.0, g1s[i] if g1s else 0.0),
+                    root_gap_v=(v0s[i] if v0s else (0.0, 0.0, 0.0), v1s[i] if v1s else (0.0, 0.0, 0.0)),
+                    date=today, piece=names[i] or uniq[i], unit_cm=unit)
+        note = ""
+        if method == config.MEASURE_LOOP:
+            got = faces.get(int(pc))
+            if got is None:
+                note = "no faces"
+            else:
+                local, fcs = got
+                cr = logic.card_rings(fcs, DP[local], first=P[0])
+                note = cr.why
+                if not note:
+                    LP, LT, LA, LW, LD, LTw, LU, LR, LC = logic.loop_record(
+                        DP[local], cr, len(P), tip_at_start=flip, round_section=round_section, faces=fcs)
+                    # t165 round 3: the card's rails, strands run between them to the card's end edge (a lock whose
+                    # root is the mesh's other end keeps the spine path: its tip cap lies before the first loop)
+                    rails = None
+                    if not flip and dist is not None:
+                        got, nr = logic.card_rails(DP[local], fcs, cr, dist[local])
+                        if got is not None:
+                            rails = logic.rail_record(DP[local], got, nr, LP, LA, tangents=LT)
+                    if rails is None:
+                        # no rails (or rails whose strands would bend, `logic.rail_turn`): round 1's path, the loops'
+                        # centres and the tip kept by `tip_keep`; round 2's cut tip bent the Goat's tubes. The card's
+                        # cuts still give the sections near the tip where the loops lean (t218: leaning loops read
+                        # Helen's hair_back_20 11.4 cm wide at 0.86, its twin back_12 on rails 5.6)
+                        LP, LT, LA, LW, LD, LTw, LU, LR, LC = logic.loop_record(
+                            DP[local], cr, len(P), tip_at_start=flip, round_section=round_section, faces=fcs,
+                            cut_tip=False)
+                    # t245: a card that ends on a slant: the lock's last rings turn into its end edge
+                    tips = None
+                    if not flip and dist is not None:
+                        tips = logic.tip_rings(DP[local], fcs, cr, LP, LT, LA, LW, LD, LR, LC, dist[local])
+                        # t248: its guide and strands too: read again along rings that turn into that edge
+                        again = logic.slanted_record(DP[local], fcs, cr, dist[local], LP, LT, round_section) if tips else None
+                        if again is not None:
+                            (LP, LT, LA, LW, LD, LTw, LU, LR, LC), rails, tips = again
+                    out[lid] = model.Measured.make(u=LU, points=LP, tangent=LT, axis=LA, width=LW, depth=LD,
+                                                   twist=LTw, outline=LR, centre=LC, samples=0,
+                                                   method=config.MEASURE_LOOP, rails=rails, tip_rings=tips, **gaps)
+                    continue
+        tag = dict(method=config.MEASURE_SAMPLE, note=note) if method == config.MEASURE_LOOP else \
+            dict(method=config.MEASURE_SAMPLE)
+        P, T, A, W, D, Tw, Ux, added = logic.measured_tip(P, T, A, W, D, Tw, sel, at_start=flip, vertices=verts)
+        if added:
+            U = Ux
+        e0, e1 = edges.get(int(pc), (DP[:0], DP[:0]))
+        if len(e0):
+            P, T, A, W, D, Tw, U, R, C, _n = logic.measured_sliced(
+                P, T, A, W, D, Tw, sel, e0, e1, run_on=added, at_start=flip)   # its own smoothing inside
+            out[lid] = model.Measured.make(
+                u=U, points=P, tangent=T, axis=A, width=W, depth=D, twist=Tw,
+                outline=R, samples=n_samples, centre=C, **gaps, **tag)
+            continue
+        st, a, b = logic.spine_offsets(P, T, A, sel)
+        C = logic.measured_centre(a, b, st, W, D)
+        R = logic.measured_outline(a, b, st, W, D, centre=C)
+        if added:
+            # the run-on's stations keep the last spine station's outline and centre (in the half box, so the centre's
+            # offset shrinks with the width to the point): their width is near 0, where a few stray samples gave rays
+            # at the clip and the strands tangled; a centre of 0 there moved hair_base_03's hair 0.23 cm at once
+            tip = slice(0, added) if lk is not None and lk.root_flip else slice(len(R) - added, len(R))
+            last = added if lk is not None and lk.root_flip else len(R) - added - 1
+            R[tip], C[tip] = R[last], C[last]
+        R, C = logic.measured_smooth(R, C)     # round 3: sampling noise along the stations (config)
+        out[lid] = model.Measured.make(
+            u=U, points=P, tangent=T, axis=A, width=W, depth=D, twist=Tw,
+            outline=R, samples=n_samples, centre=C, **gaps, **tag)
+    return out
+
+
+def _piece_faces(geo, piece_of_point, only=None) -> dict:
+    """t165: {piece: (its points' numbers, its faces as lists of indices into them)} of the hair mesh as modelled
+    (`dist_from_root`), read in bulk (`grooming_masks._vertex_tables`); `only`: these pieces' (None: every one)."""
+    import numpy as np
+    from apps.houdini import grooming_masks
+    if not geo.intrinsicValue("primitivecount"):
+        return {}
+    vpr, vpt = grooming_masks._vertex_tables(geo)
+    if not len(vpr):
+        return {}
+    cut = np.flatnonzero(np.r_[True, vpr[1:] != vpr[:-1], True])
+    first = vpt[cut[:-1]]
+    pcs = np.asarray(piece_of_point)[first]
+    out: dict = {}
+    for pc in np.unique(pcs):
+        if only is not None and int(pc) not in only:
+            continue
+        prs = np.flatnonzero(pcs == pc)
+        pts = np.unique(np.concatenate([vpt[cut[r]:cut[r + 1]] for r in prs]))
+        index = {int(p): j for j, p in enumerate(pts)}
+        out[int(pc)] = (pts, [[index[int(p)] for p in vpt[cut[r]:cut[r + 1]]] for r in prs])
+    return out
+
+
+def _piece_edges(geo, points, piece_of_point) -> dict:
+    """t164: {piece: (e0, e1)} the polygon edges of each piece of the hair mesh as modelled (`dist_from_root`), as
+    (n, 3) arrays of their end points, read in bulk (`grooming_masks._vertex_tables`)."""
+    import numpy as np
+    from apps.houdini import grooming_masks
+    if not geo.intrinsicValue("primitivecount"):
+        return {}
+    vpr, vpt = grooming_masks._vertex_tables(geo)
+    n = len(vpr)
+    if n < 2:
+        return {}
+    first = np.r_[True, vpr[1:] != vpr[:-1]]
+    start = np.maximum.accumulate(np.where(first, np.arange(n), 0))
+    last = np.r_[vpr[1:] != vpr[:-1], True]
+    nxt = np.where(last, start, np.arange(n) + 1)
+    a, b = vpt, vpt[nxt]
+    keep = a != b
+    a, b = a[keep], b[keep]
+    pc = np.asarray(piece_of_point)[a]
+    order = np.argsort(pc, kind="stable")
+    a, b, pc = a[order], b[order], pc[order]
+    cut = np.flatnonzero(np.r_[True, pc[1:] != pc[:-1], True])
+    return {int(pc[i]): (points[a[i:j]], points[b[i:j]]) for i, j in zip(cut[:-1], cut[1:])}
+
+
+def unmeasured_ids(data: model.GroomData) -> list[int]:
+    """Pure: the mesh locks with no measured record (what "Measure locks" measures)."""
+    return [lk.id for lk in data.locks if not lk.drawn and lk.measured is None]
+
+
+MEASURE_OFFER = "{n} locks still follow the modelled mesh: Measure locks"
+
+
+def measure_offer(node) -> str:
+    """The panel's offer line (A5, plan P1 (a)): "" when every mesh lock is measured."""
+    n = len(unmeasured_ids(read_data(node)))
+    return MEASURE_OFFER.format(n=n) if n else ""
+
+
+def measured_by(m: model.Measured | None) -> str:
+    """How a record was measured, as the panel says it (`model.measured_by`)."""
+    return model.measured_by(m)
+
+
+def measure_summary(data: model.GroomData, ids: Iterable[int]) -> str:
+    """Pure (t165): how the locks just measured were read, for the result line: "3 by edge loops, 1 by samples
+    (hair_bang_18: it has triangles)"; "" when none."""
+    loop, sample, why = 0, 0, []
+    for i in ids:
+        lk = data.lock(int(i))
+        if lk is None or lk.measured is None:
+            continue
+        if lk.measured.method == config.MEASURE_LOOP:
+            loop += 1
+        else:
+            sample += 1
+            if lk.measured.note:
+                why.append(f"{lk.name}: {lk.measured.note}")
+    parts = ([f"{loop} by edge loops"] if loop else []) + ([f"{sample} by samples"] if sample else [])
+    text = ", ".join(parts)
+    if why:
+        text += " (" + "; ".join(why[:3]) + ("; ..." if len(why) > 3 else "") + ")"
+    return text
+
+
+def _measure_into(node, data: model.GroomData, lock_ids: Iterable[int] | None,
+                  method: str = config.MEASURE_DEFAULT) -> list[int]:
+    recs = measure_records(node, lock_ids, method)
+    got = []
+    for lid, rec in recs.items():
+        lk = data.lock(lid)
+        if lk is not None and not lk.drawn:
+            lk.measured = rec
+            got.append(lk.id)
+    if got:
+        # t205: a record gives the lock its card's root oval and moves its mesh, both split inputs: the measured locks
+        # are named for the split, so write_data updates the regions in Measure's own undo step. Unnamed, the next
+        # edit's split found every measured lock's key changed and re-split them all (the user's report 2026-12-13:
+        # the first root move of any lock changed all 61 locks' hair, 44 lost 10-30 % of their points)
+        who = data.lock(got[0]).name if len(got) == 1 else f"{len(got)} locks"
+        data.mark_stale(f"{who}: measured from the mesh", got)
+    return sorted(recs)
+
+
+def measure_locks(node, lock_ids: Iterable[int] | None = None, method: str = config.MEASURE_DEFAULT) -> dict:
+    """"Measure locks" (plan P1 (a)): the mesh locks not measured yet (or these) measured from the mesh by `method`
+    (t165: "loop", falling back to samples per card, or "sample"), one undo step (config.UNDO_MEASURE). Returns
+    {"measured": [ids], "missing": [ids the mesh has no piece for], "by": how they were read (`measure_summary`)}."""
+    data = read_data(node)
+    want = unmeasured_ids(data) if lock_ids is None else [int(i) for i in lock_ids]
+    if not want:
+        return {"measured": [], "missing": [], "by": ""}
+    got = _measure_into(node, data, want, method)
+    if got:
+        write_data(node, data, config.UNDO_MEASURE)
+    missing = sorted(set(want) - set(got))
+    by = measure_summary(data, got)
+    _status(f"{config.HDA_LABEL}: measured {len(got)} locks" + (f" ({by})" if by else "")
+            + (f", {len(missing)} not on the mesh" if missing else ""))
+    return {"measured": got, "missing": missing, "by": by}
+
+
+MEASURE_AGAIN_WARN = ("Measure again drops the Section edits of {names}: click Measure again from the mesh once more "
+                      "to go on")
+
+
+def section_edits(lk: model.Lock) -> bool:
+    """Pure: the lock has Section edits Measure again would drop: its own `section` setting, per-handle widths or
+    depths."""
+    return model.SECTION_SETTING in lk.overrides or bool(lk.widths) or bool(lk.depths)
+
+
+def measure_again(node, lock_ids: Iterable[int], drop_edits: bool = False,
+                  method: str = config.MEASURE_DEFAULT) -> dict:
+    """"Measure again from the mesh" (plan 5.1, lock row menu in A5): these mesh locks measured anew, one undo step
+    (config.UNDO_MEASURE_AGAIN). A lock with Section edits is measured only with `drop_edits` (the panel's second
+    click after the warn line), which drops them: {"needs_confirm": True, "warn": line} otherwise, nothing changed.
+    Returns {"measured": [ids], "missing": [ids], "needs_confirm": bool, "warn": str}."""
+    data = read_data(node)
+    ids = [int(i) for i in lock_ids if data.lock(int(i)) is not None and not data.lock(int(i)).drawn]
+    edited = [data.lock(i) for i in ids if section_edits(data.lock(i))]
+    if edited and not drop_edits:
+        return {"measured": [], "missing": [], "needs_confirm": True, "by": "",
+                "warn": MEASURE_AGAIN_WARN.format(names=", ".join(lk.name for lk in edited))}
+    got = _measure_into(node, data, ids, method)
+    for lid in got:
+        lk = data.lock(lid)
+        lk.overrides.pop(model.SECTION_SETTING, None)
+        lk.widths, lk.depths = [], []
+    if got:
+        write_data(node, data, config.UNDO_MEASURE_AGAIN)
+    return {"measured": got, "missing": sorted(set(ids) - set(got)), "needs_confirm": False, "warn": "",
+            "by": measure_summary(data, got)}
+
+
 def loaded_resets(ui: bool) -> tuple[tuple[str, Any], ...]:
     """(parm, value) OnLoaded puts back. View state always; Shot deform only in the UI: grooming is the
     main mode there, but hython / hbatch / a farm job opening a shot scene to cache output 1 must keep
     the deform it was saved with, else every frame of the cache is the rest groom (t56)."""
-    resets = ((PARM_ISOLATE, ""), (PARM_DRAG_PREVIEW, ""), (PARM_STRANDS, ""), (PARM_FOCUS, ""), (PARM_PLAYING, 0),
-              (config.PICKS_PARM, ""), (grooming_fx.SOLO_PARM, ""))
+    resets = ((PARM_ISOLATE, ""), (PARM_DRAG_PREVIEW, ""), (PARM_STRANDS, ""), (PARM_CARRIED, ""), (PARM_FOCUS, ""), (PARM_PLAYING, 0),
+              (config.PICKS_PARM, ""), (grooming_fx.SOLO_PARM, ""), (config.SHADE_PARM, 0))
     return resets + (("shot_deform", 0),) if ui else resets
 
 
@@ -2439,13 +3620,12 @@ def on_loaded(node) -> None:
         # the toggle first: mark_old_regions may write the data again, in today's schema (t66 N1)
         kept = keep_old_lookup(node)
         mark_old_regions(node)
+    ensure_split(node)        # t169f: a scene saved with a split left to catch up (a save hook that did not run)
+    if node.parm(config.SPLIT_PENDING_PARM) is not None and split_pending(node)["valid"]:
+        with hou.undos.disabler():
+            node.parm(config.SPLIT_PENDING_PARM).set("")
     if kept:
         _status(f"{config.HDA_LABEL}: {LOOKUP_KEPT_TEXT}")
-    # layers of an older test build's removed kinds are dropped on reading (model.migrate): said once, on
-    # the status bar, never in a dialog
-    dropped = grooming_masks.mask_dropped(node)
-    if dropped:
-        _status(f"{config.HDA_LABEL}: {dropped}")
     install_playbar_callback()
     register_points_state()
 
@@ -2598,6 +3778,7 @@ def on_created(node) -> None:
     except hou.Error:
         pass
     new_node_smoothing(node)
+    new_node_display(node)
     install_playbar_callback()
     register_points_state()
 
@@ -2607,7 +3788,18 @@ def new_node_smoothing(node) -> bool:
     stays Bilinear so a scene saved before (no value of the parm in its file) opens unchanged. A node pasted with a
     groom (its data already holds locks) keeps what it was copied with. Undo off: part of making the node. True when
     set."""
-    p = node.parm(grooming_scalp.PARM_METHOD)
+    return _set_on_new(node, grooming_scalp.PARM_METHOD, grooming_scalp.sc.METHODS.index(grooming_scalp.sc.METHOD_NEW))
+
+
+def new_node_display(node) -> bool:
+    """A node made now draws Hair (`config.DISPLAY_NEW`; the user, 2026-12-17). The parm's default stays Hair preview:
+    a scene saved at the default holds no value of the parm, so it opens as it was. As `new_node_smoothing`."""
+    return _set_on_new(node, PARM_DISPLAY, config.DISPLAY_MODES.index(config.DISPLAY_NEW))
+
+
+def _set_on_new(node, name: str, value: int) -> bool:
+    """Set a menu parm of a node just made, undo off; not on a node pasted with a groom (its data holds locks)."""
+    p = node.parm(name)
     if p is None:
         return False
     text = data_text(node)
@@ -2620,7 +3812,7 @@ def new_node_smoothing(node) -> bool:
             return False
     try:
         with hou.undos.disabler():
-            p.set(grooming_scalp.sc.METHODS.index(grooming_scalp.sc.METHOD_NEW))
+            p.set(value)
     except hou.Error:
         return False
     return True
@@ -2637,25 +3829,25 @@ def on_updated(node) -> None:
 OLD_REGIONS_WHY = "Regions were split by an older rule: Update regions"
 
 
-def region_rule(frozen) -> int:
+def root_area_rule(frozen) -> int:
     """The rule a stored split was made with (0: before the rule was recorded)."""
-    if frozen is None or frozen.findGlobalAttrib(ATTR_REGION_RULE) is None:
+    if frozen is None or frozen.findGlobalAttrib(ATTR_ROOT_AREA_RULE) is None:
         return 0
-    return int(frozen.attribValue(ATTR_REGION_RULE))
+    return int(frozen.attribValue(ATTR_ROOT_AREA_RULE))
 
 
 def mark_old_regions(node) -> bool:
-    """A scene whose regions were split by an older rule (config.REGION_RULE) shows them out of date,
+    """A scene whose regions were split by an older rule (config.ROOT_AREA_RULE) shows them out of date,
     with the reason, until Update regions. No undo step (called while loading). True when marked."""
     frozen = node.parm(PARM_REGIONS).evalAsGeometry() if node.parm(PARM_REGIONS) is not None else None
-    if frozen is None or not frozen.intrinsicValue("pointcount") or region_rule(frozen) >= config.REGION_RULE:
+    if frozen is None or not frozen.intrinsicValue("pointcount") or root_area_rule(frozen) >= config.ROOT_AREA_RULE:
         return False
     data = read_data(node)
     if data.regions_stale and OLD_REGIONS_WHY in data.stale_why:
         return False
     data.mark_stale(OLD_REGIONS_WHY)
     with hou.undos.disabler():
-        node.parm(config.DATA_PARM).set(data.to_json())
+        grooming_store.store(node, data)
     return True
 
 
@@ -2779,6 +3971,65 @@ def cache_mode(drag: bool, factor: float, capture: int) -> str:
     return mode + CAPTURE_MODE if capture else mode
 
 
+STALE_SPLIT_TEXT = "Regions are catching up with the last edit: the hair grows once they have"
+
+
+def _refuse_stale_split(top, geo, groom: bool) -> None:
+    """t169f: no hair grows from a split left to catch up. The keys' cook fails (the loop grows nothing) and the
+    catch-up runs from Houdini's loop, whose write cooks the node again; panel and adapter paths catch up first
+    (`ensure_split`), so this is for a reader they do not see (a node wired to output 1, the parm pane's Display)."""
+    parm = top.parm(config.SPLIT_PENDING_PARM)
+    if parm is None or not parm.eval():
+        return
+    st = split_pending(top)
+    if st["valid"]:
+        return
+    grows = geo.primIntAttribValues("grows") if geo.findPrimAttrib("grows") is not None else ()
+    if not groom and not any(grows):
+        return
+    err = split_error(top)
+    if err:       # it failed: say why, and do not try again on every cook
+        raise hou.NodeError(SPLIT_FAILED_TEXT.format(err=err))
+    if hou.isUIAvailable():
+        try:
+            import hdefereval
+            hdefereval.executeDeferred(lambda nid=top.sessionId(): _catch_up_id(nid))
+        except ImportError:
+            pass
+    raise hou.NodeError(STALE_SPLIT_TEXT)
+
+
+def _catch_up_id(nid: int) -> None:
+    node = hou.nodeBySessionId(nid)
+    if node is not None:
+        ensure_split(node)
+
+
+def _held_factors(geo, rk, mask_sets, mask_adds, lock_ids, excluded, disps, mode, light, dragged, drag_f,
+                  publishing, groom) -> list[float]:
+    """One strand factor a spine row, under the cook's strand limits (`limits.held_factors`): what the view asks
+    of the lock (preview / drag / full), lowered so no lock passes STRANDS_PER_LOCK_MAX and the groom
+    STRANDS_PER_GROOM_MAX. Asked at factor 1: density x the lock's skin (region_frame) plus its layers' roots;
+    a lock that grows nothing here asks none."""
+    n = len(lock_ids)
+    density = geo.primFloatAttribValues("density") if geo.findPrimAttrib("density") is not None else [0.0] * n
+    grows = geo.primIntAttribValues("grows") if geo.findPrimAttrib("grows") is not None else [1] * n
+    base, asked = [], []
+    for row, lid in enumerate(lock_ids):
+        disp = disps[row] if disps is not None else config.DISPLAY_MODES.index(mode) \
+            if mode in config.DISPLAY_MODES else len(config.DISPLAY_MODES) - 1
+        f = light if disp == config.DISPLAY_MODES.index("hair_preview") else 1.0
+        if lid in dragged and not publishing:
+            f = min(f, drag_f)
+        base.append(1.0 if publishing else f)
+        region = rk.get(lid)
+        adds = float(mask_adds[lid]) if 0 <= lid < len(mask_sets) and mask_sets[lid] >= 0 and lid < len(mask_adds) \
+            else 0.0
+        on = (not excluded[row]) if groom else grows[row]
+        asked.append(density[row] * region[1] + adds if region and on and lid >= 0 else 0.0)
+    return limits.held_factors(base, asked)
+
+
 def cook_lock_keys(sop, groom: bool = False) -> None:
     """Python SOP "lock_keys", hair modes only: per spine `cache_key` (a digest of everything the
     per-lock hair loop reads for that lock: its spine and settings, its region, its mesh piece, the
@@ -2795,6 +4046,7 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
 
     top = sop.parent()
     geo = sop.geometry()
+    _refuse_stale_split(top, geo, groom)
     ins = sop.inputs()
     preview = ins[1].geometry()
     surface = ins[2].geometry()
@@ -2822,31 +4074,93 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     shared = lock_key([CACHE_NET_VERSION, _definition_stamp(top), _key_parms(top)])
 
     pattrs = [a for a in geo.pointAttribs() if a.dataType() == hou.attribData.Float
-              and a.name() not in _KEY_SKIP_POINT_ATTRIBS]
+              and a.name() not in _KEY_SKIP_POINT_ATTRIBS and a.name() not in _KEY_MEASURED_POINT_ATTRIBS]
     parrays = [np.frombuffer(geo.pointFloatAttribValuesAsString(a.name()), dtype=np.float32).reshape(-1, a.size())
                for a in pattrs]
+    auto_parrays = [arr for a, arr in zip(pattrs, parrays) if a.name() in AUTO_POINT_ATTRIBS]
+    meas_arrays = [(a.name(), np.frombuffer(geo.pointFloatAttribValuesAsString(a.name()), dtype=np.float32)
+                    .reshape(-1, a.size())) for a in geo.pointAttribs()
+                   if a.dataType() == hou.attribData.Float and a.name() in _KEY_MEASURED_POINT_ATTRIBS]
     rattrs = sorted((a for a in geo.primAttribs() if a.name() not in _KEY_SKIP_ATTRIBS), key=lambda a: a.name())
     n_prims = geo.intrinsicValue("primitivecount")
     columns = []                    # per attribute its values by prim, read in one call
+    raws: list = []                 # t201 P47: per attribute, per prim, its raw value (_column_digests' memo key)
+    num_f, num_i = [], []           # numeric columns as float64 / int64, one row a prim
     for a in rattrs:
         name, size = a.name(), a.size()
+        if a.isArrayType() and a.dataType() in (hou.attribData.Float, hou.attribData.Int):
+            # t169: numeric arrays (a measured lock's records: rail_d ~2,000 floats a lock) as bytes, read in one call;
+            # repr'd three times a lock they were most of lock_keys (0.18 s on the dense Helen)
+            fl = a.dataType() == hou.attribData.Float
+            rows = geo.primFloatListAttribValues(name) if fl else geo.primIntListAttribValues(name)
+            col = [np.asarray(r, np.float64 if fl else np.int64).tobytes() for r in rows]
+            columns.append((name, col))
+            raws.append(col)
+            continue
         if a.isArrayType() or a.dataType() not in (hou.attribData.Float, hou.attribData.Int, hou.attribData.String):
-            columns.append((name, [prim.attribValue(a) for prim in geo.iterPrims()]))
+            col = [prim.attribValue(a) for prim in geo.iterPrims()]
+            columns.append((name, col))
+            raws.append([repr(v) for v in col])
             continue
         flat = (geo.primFloatAttribValues(name) if a.dataType() == hou.attribData.Float
                 else geo.primIntAttribValues(name) if a.dataType() == hou.attribData.Int
                 else geo.primStringAttribValues(name))
         columns.append((name, list(flat) if size == 1 else [tuple(flat[i * size:(i + 1) * size]) for i in range(n_prims)]))
+        if a.dataType() == hou.attribData.Float:
+            num_f.append(np.asarray(flat, np.float64).reshape(n_prims, size))
+        elif a.dataType() == hou.attribData.Int:
+            num_i.append(np.asarray(flat, np.int64).reshape(n_prims, size))
+        else:
+            raws.append(list(flat))
+    for parts_ in (num_f, num_i):
+        if parts_:
+            mat = np.ascontiguousarray(np.concatenate(parts_, axis=1))
+            raws.append([mat[i].tobytes() for i in range(n_prims)])
+    head = tuple((a.name(), str(a.dataType()), a.size(), a.isArrayType()) for a in rattrs)
+    col_digests = _column_digests((top.sessionId(), groom), head, columns, raws, n_prims)
+
+    # t169 round 2: the automatic roots' own columns (AUTO_PRIM_ATTRIBS), read whatever the skip list says
+    auto_columns = []
+    for name in AUTO_PRIM_ATTRIBS:
+        at = geo.findPrimAttrib(name) if name != ATTR_MEASURED else None    # t200 OL21: per row, below
+        if at is not None:
+            auto_columns.append((name, [prim.attribValue(at) for prim in geo.iterPrims()]
+                                 if at.isArrayType() or at.size() > 1 else
+                                 list(geo.primFloatAttribValues(name) if at.dataType() == hou.attribData.Float
+                                      else geo.primIntAttribValues(name) if at.dataType() == hou.attribData.Int
+                                      else geo.primStringAttribValues(name))))
+    auto_ovals = [(name, [prim.attribValue(name) for prim in geo.iterPrims()])
+                  for name in AUTO_OVAL_ATTRIBS if geo.findPrimAttrib(name) is not None]
 
     def column(name, default):
         return list(geo.primIntAttribValues(name)) if geo.findPrimAttrib(name) is not None else [default] * n_prims
+
+    # t200 OL21: a lock's measured record (prim `measured`, its rails `rail_d` / `rail_n`, its points' meas_cx /
+    # meas_cy) is in its key only when it has one, as take_ex below: the first Measure adds the attributes to every
+    # spine, 0 / empty where a lock has none, which the loop reads as no attribute (`prim()` 0, `rail_d` only under
+    # rail_n > 0, the section box moved by 0), so the other locks keep their hair
+    meas, rail_n = column(ATTR_MEASURED, 0), column(ATTR_RAIL_N, 0)
+    rails = ([np.asarray(r, np.float64).tobytes() for r in geo.primFloatListAttribValues(ATTR_RAILS)]
+             if geo.findPrimAttrib(ATTR_RAILS) is not None else [b""] * n_prims)
+    tips = ([np.asarray(r, np.float64).tobytes() for r in geo.primFloatListAttribValues(ATTR_TIP_RINGS)]
+            if geo.findPrimAttrib(ATTR_TIP_RINGS) is not None else [b""] * n_prims)      # t245: the same
 
     # the tilt (an array a prim) is in a lock's key only when it has one: an untilted lock's key stays what it was
     # before the attribute existed (no recook of the groom for a new, empty attribute)
     tilt_attr = geo.findPrimAttrib(config.ATTR_EDIT_TILT)
     tilts = [tuple(p.attribValue(tilt_attr)) for p in geo.iterPrims()] if tilt_attr is not None else [()] * n_prims
+    # t168: the Exclusive root ovals a lock's roots stay out of (whorl_tag's take_ex), in the key only when not empty
+    take_attr = geo.findPrimAttrib("take_ex")
+    take_ex = [tuple(p.attribValue(take_attr)) for p in geo.iterPrims()] if take_attr is not None else [()] * n_prims
+    # v0.4 Root area: a lock of Spread 0 keeps its roots inside its root oval (whorl_tag's oval_only, root_pick); in the
+    # key only when on, so the first such lock in a scene does not recook every other lock
+    ovals = column("oval_only", 0)
+    oval_cols = [(name, [prim.attribValue(name) for prim in geo.iterPrims()])
+                 for name in ("oval_c", "oval_a", "oval_b", "oval_sa", "oval_sb", "oval_ctx", "oval_bare")
+                 if geo.findPrimAttrib(name) is not None]
     sections = []           # B7': (attribute, values by prim) of the width / thickness multipliers, the same way
-    for name in (config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK, config.ATTR_EDIT_SHARE):
+    for name in (config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK, config.ATTR_EDIT_SHARE, config.ATTR_EDIT_TIP,
+                 config.ATTR_STRAND_RAMP):      # (and a lock's Thickness ramp)
         at = geo.findPrimAttrib(name)
         if at is not None:
             sections.append((name, [tuple(p.attribValue(at)) for p in geo.iterPrims()]))
@@ -2884,6 +4198,8 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     cache.set_limit(sid, undo_cache_limit(top))
     has_disp = geo.findPrimAttrib("disp") is not None
     preview_mode = config.DISPLAY_MODES.index("hair_preview")
+    strand_caps = _held_factors(geo, rk, mask_sets, mask_adds, lock_ids, excluded, disps if has_disp else None, mode,
+                         light, dragged, drag_f, publishing, groom)
     keys, flags, factors, modes, captures, drags, grows, msets, madds = [], [], [], [], [], [], [], [], []
     akeys, aflags = [], []
     has_excluded = geo.findPrimAttrib("excluded") is not None
@@ -2901,6 +4217,7 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
             f = min(f, drag_f)
         if publishing:
             f = 1.0
+        f = min(f, strand_caps[row])
         factors.append(f)
         drags.append(int(drag))
         # captured only where a deform reads it (capture_flag): the display while Shot deform is on,
@@ -2913,7 +4230,8 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
         modes.append(lock_mode)
         piece = pieces[row]
         idx = spine_points[row]
-        parts: list[Any] = [shared, [(name, values[row]) for name, values in columns]]
+        # the lock's prim attributes digested once (the three keys below share them)
+        parts: list[Any] = [shared, col_digests[row]]
         parts.extend(arr[idx].tobytes() for arr in parrays)
         parts.append(rk.get(lid, ()))
         parts.append(tuple(sk[piece * 9:piece * 9 + 9]) if piece >= 0 else ())
@@ -2922,14 +4240,41 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
         parts.append(int(drag))
         if tilts[row]:
             parts.append((config.ATTR_EDIT_TILT, tilts[row]))
+        if take_ex[row]:
+            parts.append(("take_ex", take_ex[row]))
+        if meas[row] or rail_n[row] or rails[row] or any(arr[idx].any() for _n, arr in meas_arrays):
+            parts.append((ATTR_MEASURED, lock_key([meas[row], rail_n[row], rails[row], tips[row]]
+                                                  + [x for n, arr in meas_arrays for x in (n, arr[idx].tobytes())])))
+        if ovals[row]:
+            parts.append(("oval_only", 1, tuple((name, values[row]) for name, values in oval_cols)))
         for name, values in sections:
             if values[row]:
                 parts.append((name, values[row]))
-        # the lock's automatic roots read everything above and no layer: their own key (cook_auto_store)
-        akey = lock_key(parts)
+        # the lock's automatic roots: their own key (cook_auto_store), of what their steps read (AUTO_PRIM_ATTRIBS) and
+        # no layer and no effect (t169 round 2: it was every prim attribute, so a twist laid out the roots again)
+        aparts: list[Any] = [AUTO_KEY_VERSION, shared, lock_key(x for name, values in auto_columns
+                                                                for x in (name, values[row]))]
+        aparts.extend(arr[idx].tobytes() for arr in auto_parrays)
+        aparts.append(rk.get(lid, ()))
+        aparts.append(tuple(sk[piece * 9:piece * 9 + 9]) if piece >= 0 else ())
+        aparts.extend((f, cap, int(drag)))
+        if meas[row]:       # t200 OL21: as in the lock's key, only a measured lock's
+            aparts.append((ATTR_MEASURED, meas[row]))
+        if ovals[row]:
+            aparts.append(("oval_only", 1, tuple((name, values[row]) for name, values in auto_ovals)))
+        akey = lock_key(aparts)
         akeys.append(akey)
         # 0 not kept, 1 kept, 2 kept with the order they are thinned in (thin_u: made the first time a layer
         # covers the lock, thin_store)
+        if drag:
+            # t169 round 2: a drag's ticks keep the automatic roots of its first tick (the release, not a drag, grows
+            # the lock in full and lays them out again); `set_drag_preview` forgets them when a drag starts or ends
+            hold = (sid, lid, AUTO_MODE + lock_mode)
+            kept = _DRAG_HOLD.get(hold)
+            if kept is not None and cache.get(sid, lid, AUTO_MODE + lock_mode, kept) is not None:
+                akey = akeys[-1] = kept
+            else:
+                _DRAG_HOLD[hold] = akey
         held = cache.get(sid, lid, AUTO_MODE + lock_mode, akey)
         aflags.append(0 if held is None else 2 if held.findPrimAttrib("thin_u") is not None else 1)
         mset = mask_sets[lid] if 0 <= lid < len(mask_sets) else -1
@@ -3088,6 +4433,44 @@ def _cached_hair(sop, with_prim: bool = False):
         sop.addWarning(f"{missing} locks have no hair in the cache: change Display and back to cook them")
 
 
+def outside_oval(node, lock_ids: Sequence[int], data: model.GroomData | None = None) -> dict[int, float]:
+    """t152 (the user's pick C): per lock, the share of its skin in the frozen split that lies outside its root oval
+    (`logic.share_outside_oval`, its root moved onto the skin as the split does). Locks owning no skin, or with no
+    split yet, are left out. Reads only: the spines and the fine scalp as cooked, the frozen split. `data`: the groom
+    when the caller has just read it."""
+    import numpy as np
+    frozen = node.parm(PARM_REGIONS).evalAsGeometry()
+    if frozen is None or not len(frozen.iterPoints()):
+        return {}
+    data = data or view_data(node)
+    want = {int(i) for i in lock_ids if data.lock(int(i)) is not None}
+    if not want:
+        return {}
+    spines = _cooked(node, NODE_SPINES)
+    scalp = _cooked(node, NODE_SCALP_FINE)
+    roots, frames = {}, {}
+    for prim in spines.iterPrims():
+        lid = prim.intAttribValue(config.ATTR_LOCK_ID)
+        if lid in want:
+            roots[lid] = tuple(prim.attribValue("root"))
+            frames[lid] = _root_frame(spines, prim)
+    if not roots:
+        return {}
+    sinfo = _scalp_info(node, scalp, scalp.findPointAttrib(config.ATTR_GROUP) is not None)
+    roots, normals = _roots_on_skin(roots, sinfo["centroids"], scalp, with_normals=True)
+    P = np.frombuffer(frozen.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3)
+    owners = frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS)
+    weights = frozen.pointFloatListAttribValues(ATTR_OWNER_WEIGHT) \
+        if frozen.findPointAttrib(ATTR_OWNER_WEIGHT) is not None else None
+    out = {}
+    for lid, (w, d, axis, tan) in frames.items():
+        fp = logic.root_oval(axis, tan, normals[lid], 0.0, w, d)
+        s = logic.share_outside_oval(P, owners, lid, roots[lid], fp, weights)
+        if s is not None:
+            out[lid] = s
+    return out
+
+
 def geo_stats(node, lock_ids: Sequence[int] | None = None) -> dict:
     """What the hair of these locks (None: every lock that grows) holds as the node shows it now: locks,
     prims (one strand each), points, and the attribute names by class. Read from the per-lock cache
@@ -3099,6 +4482,11 @@ def geo_stats(node, lock_ids: Sequence[int] | None = None) -> dict:
         if sop is None:
             return {}
         _HAIR_PACKED_PATHS[node.sessionId()] = sop.path()
+    shown = node.node("hair_in_use")
+    if shown is not None and not shown.evalParm("input"):
+        # t163: no shown lock is drawn as hair (Mesh, Guides): nothing of the hair is shown, and reading the keys cooked
+        # lock_keys, PREVIEW and SCALP_REGIONS on every edit in Mesh display (the panel's Properties after each one)
+        return {}
     want = None if lock_ids is None else {int(i) for i in lock_ids}
     cache = hair_cache()
     sid = node.sessionId()
@@ -3130,6 +4518,24 @@ def geo_stats(node, lock_ids: Sequence[int] | None = None) -> dict:
 
 
 _HAIR_PACKED_PATHS: dict[int, str] = {}
+
+
+def _stamp_names(geo, keyed, parts) -> None:
+    """t247: prim `name` of the merged strands says each lock's name now. A rename regrows nothing, so a kept lock's
+    strands still say the name they were grown with. `parts`: (keyed spine, its kept strands); read one strand a
+    lock, written only when some lock's differs."""
+    attr = config.ATTR_NAME
+    if keyed.findPrimAttrib(attr) is None or geo.findPrimAttrib(attr) is None:
+        return
+    for spine, g in parts:
+        if g.findPrimAttrib(attr) is not None and g.intrinsicValue("primitivecount") \
+                and g.prim(0).stringAttribValue(attr) != spine.stringAttribValue(attr):
+            break
+    else:
+        return
+    now = {p.intAttribValue(config.ATTR_LOCK_ID): p.stringAttribValue(attr) for p in keyed.iterPrims()}
+    ids = geo.primIntAttribValues(config.ATTR_LOCK_ID)
+    geo.setPrimStringAttribValues(attr, [now.get(i, was) for i, was in zip(ids, geo.primStringAttribValues(attr))])
 
 
 def cook_hair_cache(sop) -> None:
@@ -3165,6 +4571,7 @@ def cook_hair_cache(sop) -> None:
         cache.put_derived(sid, MERGED_LOCK, which, key, whole)
         _MERGE_LAYOUT[(sid, which)] = (key, items, geos)
     geo.merge(whole)
+    _stamp_names(geo, sop.inputs()[1].geometry(), [(p, g) for _lid, _name, g, p in parts])
 
 
 # W3: what each node's last merge (hair_cache / groom_cache) was made of: (key, [(lock, mode, cache key)], the
@@ -3470,6 +4877,7 @@ def cook_groom_captured(sop) -> None:
     sid = sop.parent().sessionId()
     grows = keyed.findPrimAttrib("grows") is not None
     missing = 0
+    parts = []
     for p in keyed.iterPrims():
         if grows and p.intAttribValue("grows") == 0:
             continue
@@ -3479,6 +4887,8 @@ def cook_groom_captured(sop) -> None:
             missing += 1
         else:
             geo.merge(got)
+            parts.append((p, got))
+    _stamp_names(geo, keyed, parts)
     if missing:
         sop.addWarning(f"{missing} locks have no capture in the cache: read output 1 again")
 
@@ -3490,28 +4900,41 @@ def cook_hair_packed(sop) -> None:
     Locks in `strand_ids` are drawn as strands (the viewport draws no width ramp inside a packed prim):
     their packed prim stays, empty, so every lock keeps prim number = its place among the packed prims
     and a viewport selection of packed locks still means the same locks; their strands come after.
-    A lock out of focus is drawn as its made mesh's outline (P7 D, the user's pick 2026-12-05): input 2 holds one
-    packed fragment a lock by name (`made_outline_pack`, already ghost-coloured), embedded as it is; a lock with no
-    outline there keeps the see-through copy of its strands."""
+    A lock out of focus is drawn as `others_mode` says (config.OTHERS_MODES, the user's pick 2026-12-09): input 2
+    holds one packed fragment a lock by name, the smooth Ghost (`made_ghost_pack`) or P7 D's outline
+    (`made_outline_pack`), embedded as it is; Nearby keeps only the locks input 3 names (`made_near`), Hidden none
+    (their packed prims stay, empty, so prim numbers keep their locks); a lock with no fragment keeps the
+    see-through copy of its strands. As displayed (t203) embeds no fragment: every lock out of focus keeps its own
+    display, its hair as that copy, its colour mixed further towards the grey (config.as_displayed_mix)."""
     geo = sop.geometry()
     geo.clear()
     lid_attr = geo.addAttrib(hou.attribType.Prim, config.ATTR_LOCK_ID, -1)
     name_attr = geo.addAttrib(hou.attribType.Prim, config.ATTR_NAME, "")
-    by_group = int(sop.parent().evalParm("color_by")) == 1
+    cd_attr = {1: "group_cd", 3: "whorl_cd"}.get(int(sop.parent().evalParm("color_by")), "lock_cd")
     cache = hair_cache()
     sid = sop.parent().sessionId()
-    every = strands_all(sop.parent())
+    # Quick shade (t166): every lock drawn as strands (ribbons at their width) but those out of focus, which keep
+    # the drawing others_mode gives them
+    shade = shade_on(sop.parent())
+    every = strands_all(sop.parent()) or shade
     strands = set(strand_ids(sop.parent()))
     focus = set(focus_ids(sop.parent()))
+    carried = set(carried_ids(sop.parent()))
     alpha = round(xray_opacity(sop.parent()), 4)
-    empty = hou.Geometry().freeze(read_only=True) if strands or every else None
+    empty = _EMPTY_FROZEN() if strands or every or carried else None
     outlines = _outline_fragments(sop) if focus else {}
+    others = others_mode(sop.parent()) if focus else "Outline"
+    near = _near_locks(sop) if others == "Nearby" else None
+    gmix = round(config.as_displayed_mix(alpha) if others == config.OTHERS_AS_DISPLAYED else config.GHOST_MIX, 4)
     unpacked = []
+    whole, rows = every and not shade, []       # the whole groom as strands: its merge is kept (`_whole_strands`)
+    if shade:
+        _drop_whole(sid)
     for lid, name, g, sp in _cached_hair(sop, with_prim=True):
         # The viewport does not tint embedded geometry with the packed prim's Cd (it drew Helen white):
         # the colour goes inside, on a copy of the lock's strands made once per colour and kept in the
         # cache, so a colour change copies, an edit copies one lock, and nothing regrows.
-        cd = tuple(round(c, 4) for c in sp.attribValue("group_cd" if by_group else "lock_cd"))
+        cd = tuple(round(c, 4) for c in sp.attribValue(cd_attr))
         mode, key = sp.stringAttribValue("cache_mode") + "#cd", f"{sp.stringAttribValue('cache_key')}|{cd}"
         coloured = cache.get(sid, lid, mode, key)
         if coloured is None:
@@ -3521,22 +4944,32 @@ def cook_hair_packed(sop) -> None:
             tinted.addAttrib(hou.attribType.Prim, "Cd", cd)
             coloured = tinted.freeze(read_only=True)
             cache.put_derived(sid, lid, mode, key, coloured)
-        prim = geo.createPacked("PackedGeometry")
-        gkey = f"{key}|ghost|{alpha}"
+        gkey = f"{key}|ghost|{alpha}|{gmix}"
         # only the copies of the hair shown now are kept: a copy is made in a few ms from the lock's cached
         # strands, so the copies of earlier states (as large as the hair itself, by the count) would only
         # halve what the undo cache holds
         cache.keep_only(sid, lid, mode, (key, gkey))
-        if every or lid in strands:   # hair_packed_color gives them their colour, or the see-through grey
+        rows.append((lid, name, key, coloured))
+        if whole:
+            continue
+        prim = geo.createPacked("PackedGeometry")
+        if lid in carried:
+            prim.setEmbeddedGeometry(empty)      # a drag draws this lock's hair on its new spine
+            if (every or lid in strands) and not (shade and focus and lid not in focus):
+                unpacked.append(_stand_in(coloured))
+        elif (every or lid in strands) and not (shade and focus and lid not in focus):
+            # hair_packed_color gives them their colour, or the see-through grey
             prim.setEmbeddedGeometry(empty)
             unpacked.append(coloured)
+        elif focus and lid not in focus and (others == "Hidden" or (near is not None and lid not in near)):
+            prim.setEmbeddedGeometry(_EMPTY_FROZEN())
         elif focus and lid not in focus and name in outlines:
             prim.setEmbeddedGeometry(outlines[name])
         elif focus and lid not in focus:
             # out of focus: see-through grey, a copy made once per colour and kept like the coloured one
             ghost = cache.get(sid, lid, mode, gkey)
             if ghost is None:
-                m = config.GHOST_MIX
+                m = gmix
                 gcd = tuple(c * (1 - m) + t * m for c, t in zip(cd, config.GHOST_TINT))
                 tinted = _display_copy(g)
                 tinted.addAttrib(hou.attribType.Prim, "Cd", gcd)
@@ -3550,6 +4983,259 @@ def cook_hair_packed(sop) -> None:
         prim.setAttribValue(name_attr, name)
     for g in unpacked:  # the cached strands carry lock_id and name
         geo.merge(g)
+    if whole:
+        _whole_strands(geo, rows, focus | carried, carried, cache, sid, empty)
+        _watch_whole(sop.parent())
+    elif not _whole_usable(rows, sid):
+        _drop_whole(sid)
+
+
+def _stand_in(strands):
+    """One strand of a carried lock, all its points on its root (nothing to see). With the only lock drawn as strands
+    left out whole, the display lost every open curve and their attributes (`gl_shadeopencurves`, `width` ...), and the
+    viewport drew the packed locks round it much fainter until the release (t235)."""
+    out = hou.Geometry()
+    if not strands.intrinsicValue("primitivecount"):
+        return out
+    verb = hou.sopNodeTypeCategory().nodeVerb("blast")
+    verb.setParms({"group": "0", "grouptype": 4, "negate": 1})
+    verb.execute(out, [strands])
+    n = out.intrinsicValue("pointcount")
+    if n:
+        out.setPointFloatAttribValues("P", tuple(out.iterPoints()[0].position()) * n)
+    return out
+
+
+OTHERS_MODE = "others#"
+
+
+def _drop_whole(sid: int) -> None:
+    hair_cache().drop(sid, MERGED_LOCK, OTHERS_MODE)
+    _drop_merge_layout(sid, OTHERS_MODE)
+
+
+def _whole_usable(rows, sid: int) -> bool:
+    """X off with locks picked: the whole groom's merge is not drawn but kept (the user, 2026-12-17: "Dung them RAM"), so
+    clearing the pick does not merge every lock again. Not once it could not be written over any more: more locks changed
+    than `_splice_strands` takes, a lock it does not hold, or a merge without the locks being edited (`_strands_apart`).
+    That also bounds the older strands its record holds to those few locks. Hidden locks may be missing here."""
+    rec = _MERGE_LAYOUT.get((sid, OTHERS_MODE))
+    if rec is None or not rows:
+        return False
+    was = {lid: key for lid, _mode, key in rec[1][1:]}
+    return all(lid in was and repr((lid, name)) in rec[1][0][2] for lid, name, _key, _g in rows) and \
+        sum(was[lid] != key for lid, _name, key, _g in rows) <= SPLICE_MAX_LOCKS
+
+
+def _watch_whole(node) -> None:
+    """The kept merge goes with its node or its scene: the cache itself only looks for deleted nodes when another MONO
+    Grooming node cooks. An undo of the delete merges again."""
+    watched = getattr(sys, "_mono_grooming_whole_watched", None)
+    if watched is None:
+        watched = sys._mono_grooming_whole_watched = set()
+        hou.hipFile.addEventCallback(_scene_gone)
+    sid = node.sessionId()
+    if sid not in watched:
+        watched.add(sid)
+        node.addEventCallback((hou.nodeEventType.BeingDeleted,), _node_gone)
+
+
+def _node_gone(event_type=None, node=None, **_kw) -> None:
+    sid = node.sessionId()
+    _drop_whole(sid)
+    getattr(sys, "_mono_grooming_whole_watched", set()).discard(sid)
+
+
+def _scene_gone(event_type) -> None:
+    if event_type not in (hou.hipFileEventType.BeforeClear, hou.hipFileEventType.BeforeLoad):
+        return
+    for sid in [k[0] for k in _MERGE_LAYOUT if k[1] == OTHERS_MODE] + list(hair_cache().nodes()):
+        _drop_whole(sid)
+    getattr(sys, "_mono_grooming_whole_watched", set()).clear()
+
+
+def _whole_strands(geo, rows, apart: set, carried: set, cache, sid: int, empty) -> None:
+    """Every lock as strands, Shade off: the packed prims, then the locks in their order. Merging them (6.5 M points on
+    Helen) takes 0.35-0.45 s, so ONE frozen merge of the groom is kept, whatever is picked and with X off too
+    (`_whole_usable`): a pick costs nothing, a few changed locks are written over it or cut out and added again at the
+    end (`_splice_strands`), and a drag folds its locks' strands on their roots. With X on, an edit that gives the
+    locks in focus other points keeps the rest merged without them instead (`_strands_apart`), so the edits after it cost those locks' own copy.
+    As large as the groom (~0.4 GB on Helen), outside the undo cache's count (`side_caches` shows it)."""
+    items = [(-1, "", repr([(lid, name) for lid, name, _key, _g in rows]))] + [(lid, "", key) for lid, _n, key, _g in rows]
+    key, rec = repr(items), _MERGE_LAYOUT.get((sid, OTHERS_MODE))
+    whole = cache.get(sid, MERGED_LOCK, OTHERS_MODE, key) if rec is not None and rec[0] == key else None
+    if whole is None:
+        base_key = _apart_key(rows, apart)
+        if apart and cache.has(sid, MERGED_LOCK, OTHERS_MODE, base_key):
+            _strands_apart(geo, rows, apart, carried, cache, sid, empty)
+            return
+        packs = rec[2][0] if rec is not None and rec[1][0] == items[0] else _empty_packs(rows, empty)
+        geos = [packs] + [g for _lid, _name, _key, g in rows]
+        # only locks in focus changed, X on: more edits of them follow, each cheaper without them in the merge than cut
+        editing = apart and rec is not None and len(rec[1]) == len(items) and \
+            set(items) - set(rec[1]) <= {it for it in items if it[0] in apart}
+        spliced = _splice_strands(cache, sid, items, geos, may_cut=not editing)
+        whole, order = spliced if spliced is not None else (None, list(range(len(items))))
+        if whole is None and editing:
+            _strands_apart(geo, rows, apart, carried, cache, sid, empty)
+            return
+        if whole is None:
+            cache.drop(sid, MERGED_LOCK, OTHERS_MODE)       # before the new one is made: never two
+            work = hou.Geometry()
+            for g in geos:
+                work.merge(g)
+            whole = work.freeze(read_only=True)
+        cache.drop(sid, MERGED_LOCK, OTHERS_MODE)
+        cache.put_derived(sid, MERGED_LOCK, OTHERS_MODE, key, whole, 0)
+        rec = _MERGE_LAYOUT[(sid, OTHERS_MODE)] = (key, [items[i] for i in order], [geos[i] for i in order])
+    geo.clear()
+    geo.merge(whole)
+    if carried:
+        _fold_strands(geo, [(it[0], g.intrinsicValue("pointcount")) for it, g in zip(rec[1][1:], rec[2][1:])], carried)
+
+
+def _wrangle_range(geo, code: str, cls: str, first: int, count: int, other=None):
+    """`geo` with a snippet run on one range of its points ("pt") or prims ("prim"); `other` is input 1. A few ms on 6.5 M
+    points, where reading and writing P through Python took 85."""
+    verb = hou.sopNodeTypeCategory().nodeVerb("attribvop")      # an Attribute Wrangle is this verb with a snippet
+    verb.setParms({"bindclass": 2 if cls == "pt" else 1, "bindgrouptype": 3 if cls == "pt" else 4, "vexsrc": 3,
+                   "bindgroup": f"{first}-{first + count - 1}", "vexsnippet": code})
+    out = hou.Geometry()
+    verb.execute(out, [geo] if other is None else [geo, other])
+    return out
+
+
+def _fold_strands(geo, counts: list, lids: set) -> None:
+    """The strands of `lids` on one place each, their first root: nothing to see, and the display keeps its curves and
+    their attributes (as `_stand_in`). counts: (lock, its points) in the geometry's order, after the packed prims' own."""
+    at = geo.intrinsicValue("pointcount") - sum(n for _lid, n in counts)
+    for lid, n in counts:
+        if lid in lids and n:
+            out = _wrangle_range(geo, f'v@P = point(0, "P", {at});', "pt", at, n)
+            geo.clear()
+            geo.merge(out)
+        at += n
+
+
+_VEX_BIND = {("Float", 1): "f", ("Float", 2): "u", ("Float", 3): "v", ("Float", 4): "p", ("Int", 1): "i", ("String", 1): "s"}
+
+
+def _splice_strands(cache, sid: int, items: list, geos: list, may_cut: bool = True):
+    """The whole groom's merge with a few locks changed, from the last one: (geometry, the parts' order in it, as places
+    in `items`), or None (other locks, too many changed, another attribute, a kind VEX does not bind here). A lock with the
+    same strands and counts gets its new values by VEX on its own range (10 ms); one with other strands (its width, its
+    density, a longer shape) is cut out and merged again at the end (0.15-0.3 s on Helen, where all of them take 0.35-0.45);
+    not `may_cut`: None then."""
+    import numpy as np
+    from apps.houdini import grooming_masks
+    rec = _MERGE_LAYOUT.get((sid, OTHERS_MODE))
+    if rec is None or rec[1][0] != items[0]:
+        return None
+    old_key, old_items, old_geos = rec
+    place = {it[0]: i for i, it in enumerate(items)}
+    if len(old_items) != len(items) or {it[0] for it in old_items} != set(place):
+        return None
+    order = [place[it[0]] for it in old_items]              # where each part of the last merge is in `items`
+    changed = [k for k, i in enumerate(order) if old_items[k] != items[i]]
+    last = cache.get(sid, MERGED_LOCK, OTHERS_MODE, old_key)
+    if last is None or not changed or len(changed) > SPLICE_MAX_LOCKS:
+        return None
+
+    def first(cls: str, k: int) -> int:
+        return sum(g.intrinsicValue(cls) for g in old_geos[:k])
+
+    work, cut = [], []
+    for k in changed:
+        was, now = old_geos[k], geos[order[k]]
+        if _part_schema(was) != _part_schema(now) or now.vertexAttribs():
+            return None
+        if any(was.intrinsicValue(n) != now.intrinsicValue(n) for n in ("pointcount", "vertexcount", "primitivecount")) \
+                or not all(np.array_equal(a, b) for a, b in zip(grooming_masks._vertex_tables(was),
+                                                                grooming_masks._vertex_tables(now))):
+            if not may_cut:
+                return None
+            cut.append(k)
+            continue
+        for cls, count, attribs in (("pt", "pointcount", now.pointAttribs()), ("prim", "primitivecount", now.primAttribs())):
+            at, code = first(count, k), []
+            for a in attribs:
+                kind = str(a.dataType()).split(".")[-1]
+                spec = None if kind == "String" else _SPLICE_TYPES.get(str(a.numericDataType()).split(".")[-1])
+                if a.isArrayType() or (kind != "String" and spec is None):
+                    return None
+                ntype = spec[0] if spec else None
+                if _part_values(was, cls, a.name(), ntype) == _part_values(now, cls, a.name(), ntype):
+                    continue
+                bind = _VEX_BIND.get((kind, a.size()))
+                if bind is None or a.name() == "group":
+                    return None
+                code.append(f'{bind}@{a.name()} = {"point" if cls == "pt" else "prim"}(1, "{a.name()}", '
+                            f'@{"ptnum" if cls == "pt" else "primnum"} - {at});')
+            if code:
+                work.append(("\n".join(code), cls, at, now.intrinsicValue(count), now))
+    out = last
+    for code, cls, at, count, now in work:
+        out = _wrangle_range(out, code, cls, at, count, now)
+    if cut:
+        ranges = [(first("pointcount", k), old_geos[k].intrinsicValue("pointcount")) for k in cut]
+        out = _without_points(out, [(at, n) for at, n in ranges if n])
+        for k in cut:
+            out.merge(geos[order[k]])
+        order = [i for k, i in enumerate(order) if k not in cut] + [order[k] for k in cut]
+    return out.freeze(read_only=True), order
+
+
+def _without_points(geo, ranges: list):
+    """A copy of `geo` without these ranges of points (first, count) and the strands on them. By points: cutting the
+    same strands by their primitives took ten times as long (0.5 s on 6.5 M points)."""
+    out = hou.Geometry()
+    if not ranges:
+        out.merge(geo)
+        return out
+    verb = hou.sopNodeTypeCategory().nodeVerb("blast")
+    verb.setParms({"group": " ".join(f"{at}-{at + n - 1}" for at, n in ranges), "grouptype": 3})
+    verb.execute(out, [geo])
+    return out
+
+
+def _empty_packs(rows, empty):
+    """A packed prim a lock, with nothing inside: prim number = the lock's place among them (cook_hair_packed)."""
+    work = hou.Geometry()
+    lid_attr = work.addAttrib(hou.attribType.Prim, config.ATTR_LOCK_ID, -1)
+    name_attr = work.addAttrib(hou.attribType.Prim, config.ATTR_NAME, "")
+    for lid, name, _key, _g in rows:
+        prim = work.createPacked("PackedGeometry")
+        prim.setEmbeddedGeometry(empty)
+        prim.setAttribValue(lid_attr, lid)
+        prim.setAttribValue(name_attr, name)
+    return work.freeze(read_only=True)
+
+
+def _apart_key(rows, apart: set) -> str:
+    return repr([(lid, name, None if lid in apart else key) for lid, name, key, _g in rows])
+
+
+def _strands_apart(geo, rows, apart: set, carried: set, cache, sid: int, empty) -> None:
+    """The locks in focus are being edited (`_whole_strands`): every lock as strands, those in focus last. The packed
+    prims and the other locks' strands are merged once and kept frozen in place of the whole merge, so an edit costs the
+    focused locks' own copy and a drag's hide a few ms."""
+    key = _apart_key(rows, apart)
+    base = cache.get(sid, MERGED_LOCK, OTHERS_MODE, key)
+    if base is None:
+        cache.drop(sid, MERGED_LOCK, OTHERS_MODE)
+        _drop_merge_layout(sid, OTHERS_MODE)
+        work = hou.Geometry()
+        work.merge(_empty_packs(rows, empty))
+        for lid, _name, _key, g in rows:
+            if lid not in apart:
+                work.merge(g)
+        base = work.freeze(read_only=True)
+        cache.put_derived(sid, MERGED_LOCK, OTHERS_MODE, key, base, 0)
+    geo.clear()
+    geo.merge(base)
+    for lid, _name, _key, g in rows:
+        if lid in apart:
+            geo.merge(_stand_in(g) if lid in carried else g)
 
 
 _OUTLINE_ATTR = "_monofx_grooming_outline_keep"
@@ -3602,7 +5288,7 @@ def outline_key(geos, names, parm_values, tag: str = "") -> str:
     return h.hexdigest()
 
 
-def cook_outline_keep(sop, names, parms, tag: str = "") -> None:
+def cook_outline_keep(sop, names, parms, tag: str = "", source: str = "made_outline_pack") -> None:
     """Python SOP "made_outline_keep" (W4, t122 item 1): made_outline_pack as it is, kept by what the made mesh
     and its outline read (`build_hda.outline_reads`) of its inputs (SPINES, fx_stack) and the node's parms. An edit
     that changes none of it gives the kept outline back and MADE_MESH is not cooked; the pack is read (and cooked)
@@ -3620,7 +5306,7 @@ def cook_outline_keep(sop, names, parms, tag: str = "") -> None:
     store = _outline_store().setdefault(top.sessionId(), OrderedDict())
     got = store.get(key)
     if got is None:
-        src = sop.node("../made_outline_pack")
+        src = sop.node("../" + source)
         g = src.geometry() if src is not None else None
         got = g.freeze(read_only=True) if g is not None else hou.Geometry().freeze(read_only=True)
         store[key] = got
@@ -3629,6 +5315,615 @@ def cook_outline_keep(sop, names, parms, tag: str = "") -> None:
     else:
         store.move_to_end(key)
     geo.merge(got)
+
+
+_MADE_ATTR = "_monofx_grooming_made_mesh"
+MADE_KEEP_LOCKS = 4000      # lock meshes kept a node (each a few hundred points): every lock's now, the rest for undo
+# t169e (the lead's review): and at most this many bytes a node (`memoryusage`, an upper bound) beyond what the cook uses
+# now: Helen's 62 locks are ~50 MB a state of the whole mesh (~0.8 MB a lock), so 4000 entries could hold 3 GB outside
+# "Undo cache, GB"
+MADE_KEEP_BYTES = 256 * 2 ** 20
+MADE_VEX_NODE = "made_mesh_vex"     # the made mesh's VEX (build_hda.VEX_DRAWN_CARDS), kept on a wrangle never cooked
+_MADE_LOOP = "for (int pr = 0; pr < nprimitives(1); pr++) {"
+
+
+def made_store_bytes(node) -> int:
+    """What the node's kept made meshes hold, by Houdini's `memoryusage` intrinsic (shared attribute data counted in
+    each, so an upper bound)."""
+    return sum(int(g.intrinsicValue("memoryusage")) for g in _made_store().get(node.sessionId(), {}).values())
+
+
+def _made_sizes(node_id: int) -> dict:
+    """{lock key: bytes} of the node's kept made meshes (`MADE_KEEP_BYTES`), beside `_made_store`."""
+    every = getattr(sys, _MADE_ATTR + "_bytes", None)
+    if every is None:
+        every = {}
+        setattr(sys, _MADE_ATTR + "_bytes", every)
+    return every.setdefault(node_id, {})
+
+
+# t169f: a merge of many parts kept whole, and an edit that changes some parts' values but not their topology written
+# into a copy of it. Merging the 62 made meshes of Helen cost 57 ms an edit; merging one frozen geometry into an empty
+# one shares its data (~1 ms), and the values of the parts that changed are written over in bulk.
+_WHOLE_ATTR = "_monofx_grooming_whole_merges"
+_SIG_ATTR = "_monofx_grooming_part_sigs"
+SPLICE_MAX_SHARE = 0.25     # more parts changed than this share: a plain merge
+
+
+def _wholes() -> dict:
+    got = getattr(sys, _WHOLE_ATTR, None)
+    if got is None:
+        got = {}
+        setattr(sys, _WHOLE_ATTR, got)
+    return got
+
+
+def _part_sigs(slot) -> dict:
+    every = getattr(sys, _SIG_ATTR, None)
+    if every is None:
+        every = {}
+        setattr(sys, _SIG_ATTR, every)
+    return every.setdefault(slot, {})
+
+
+def _schema(g) -> tuple:
+    out = []
+    for kind, attribs in (("pt", g.pointAttribs()), ("pr", g.primAttribs()), ("vx", g.vertexAttribs()),
+                          ("dt", g.globalAttribs())):
+        for a in attribs:
+            out.append((kind, a.name(), str(a.dataType()), a.size(), a.isArrayType(), repr(a.defaultValue())))
+    return tuple(out) + tuple(("grp", gr.name()) for gr in (*g.pointGroups(), *g.primGroups(), *g.vertexGroups()))
+
+
+def part_signature(g) -> str:
+    """A part's topology and attribute set: two parts with the same signature lay out the same in a merge."""
+    vprim, vpoint = grooming_masks._vertex_tables(g)
+    h = hashlib.sha1(repr((g.intrinsicValue("pointcount"), g.intrinsicValue("primitivecount"),
+                           g.intrinsicValue("vertexcount"), _schema(g))).encode())
+    h.update(vprim.tobytes())
+    h.update(vpoint.tobytes())
+    return h.hexdigest()
+
+
+_SPLICE_IO = {
+    ("pt", "f"): ("pointFloatAttribValuesAsString", "setPointFloatAttribValuesFromString", "float_type"),
+    ("pt", "i"): ("pointIntAttribValuesAsString", "setPointIntAttribValuesFromString", "int_type"),
+    ("pr", "f"): ("primFloatAttribValuesAsString", "setPrimFloatAttribValuesFromString", "float_type"),
+    ("pr", "i"): ("primIntAttribValuesAsString", "setPrimIntAttribValuesFromString", "int_type"),
+    ("vx", "f"): ("vertexFloatAttribValuesAsString", "setVertexFloatAttribValuesFromString", "float_type"),
+    ("vx", "i"): ("vertexIntAttribValuesAsString", "setVertexIntAttribValuesFromString", "int_type"),
+}
+
+
+def _splice(geo, offs: list, rows: list, news: list, olds: list) -> bool:
+    """Writes each new part's values over its range of `geo` (a copy of the whole merge); the parts have the old
+    parts' (`olds`) signatures, and an attribute whose values no new part changed is not read at all. False (geo left
+    as it is) when an attribute cannot be written in bulk, or the geometry has a group (the parts' signatures hold
+    attribute names, not group members, which a splice would leave as the old parts had them)."""
+    import numpy as np
+    if geo.pointGroups() or geo.primGroups() or geo.vertexGroups() or geo.edgeGroups():
+        return False
+    plan = []
+    for kind, attribs in (("pt", geo.pointAttribs()), ("pr", geo.primAttribs()), ("vx", geo.vertexAttribs())):
+        col = {"pt": 0, "pr": 2, "vx": 4}[kind]
+        for a in attribs:
+            if a.isArrayType():
+                return False
+            n, dt = a.name(), a.dataType()
+            if dt == hou.attribData.String:
+                if kind != "pr":
+                    return False
+                plan.append((kind, n, "s", None, col, a.size()))
+                continue
+            if dt not in (hou.attribData.Float, hou.attribData.Int):
+                return False
+            plan.append((kind, n, "f" if dt == hou.attribData.Float else "i", a.numericDataType(), col, a.size()))
+    find = {"pt": "findPointAttrib", "pr": "findPrimAttrib", "vx": "findVertexAttrib"}
+    for kind, n, t, ndt, col, size in plan:
+        # the merge holds the union of every part's attributes: a changed part can lack one (same signature, so its old
+        # part too); its range keeps the merge's default there, as a plain merge gives. Only one of the two having it
+        # cannot happen with the same signature: a plain merge then
+        has = [(getattr(g, find[kind])(n) is not None, getattr(og, find[kind])(n) is not None)
+               for g, og in zip(news, olds)]
+        if any(a != b for a, b in has):
+            return False
+        news_n = [x for x, (a, _) in zip(zip(rows, news, olds), has) if a]
+        if t == "s":
+            moved = [(r, nv) for r, g, og in news_n
+                     for nv in (g.primStringAttribValues(n),) if tuple(nv) != tuple(og.primStringAttribValues(n))]
+            if moved:
+                vals = list(geo.primStringAttribValues(n))
+                for r, nv in moved:
+                    o, c = offs[r][col], offs[r][col + 1]
+                    vals[o:o + c] = nv
+                geo.setPrimStringAttribValues(n, vals)
+            continue
+        get, put, kw = _SPLICE_IO[(kind, t)]
+        npdt = {hou.numericData.Float32: np.float32, hou.numericData.Float64: np.float64,
+                hou.numericData.Float16: np.float16, hou.numericData.Int32: np.int32, hou.numericData.Int64: np.int64,
+                hou.numericData.Int16: np.int16, hou.numericData.Int8: np.int8}.get(ndt)
+        if npdt is None:
+            return False
+        arr = None
+        for r, g, og in news_n:
+            o, c = offs[r][col], offs[r][col + 1]
+            raw = getattr(g, get)(n, **{kw: ndt})
+            if raw == getattr(og, get)(n, **{kw: ndt}):
+                continue
+            if arr is None:
+                arr = np.frombuffer(getattr(geo, get)(n, **{kw: ndt}), npdt).copy()
+            arr[o * size:(o + c) * size] = np.frombuffer(raw, npdt)
+        if arr is not None:
+            getattr(geo, put)(n, arr.tobytes(), **{kw: ndt})
+    return True
+
+
+def merge_parts(geo, slot, seq: list, part_of) -> str:
+    """`geo` += the parts `part_of(key)` for the keys of `seq`, in order: what one merge each gives, made from the last
+    whole merge of `slot` when only some parts changed (their values, not their layout). Returns "whole" (the same
+    parts), "splice" or "merge"."""
+    wholes = _wholes()
+    rec = wholes.get(slot)
+    sigs = _part_sigs(slot)
+
+    def sig(k):
+        s = sigs.get(k)
+        if s is None:
+            s = sigs[k] = part_signature(part_of(k))
+        return s
+
+    def old_sig(r, i):          # the last merge's part i, from the part it kept (its key may be gone from the store)
+        k = r["seq"][i]
+        s = sigs.get(k)
+        if s is None:
+            s = sigs[k] = part_signature(r["parts"][i])
+        return s
+    if rec is not None and rec["seq"] == seq:
+        geo.merge(rec["geo"])
+        return "whole"
+    mode = "merge"
+    if rec is not None and len(rec["seq"]) == len(seq) and not geo.intrinsicValue("pointcount"):
+        rows = [i for i, (a, b) in enumerate(zip(rec["seq"], seq)) if a != b]
+        if rows and len(rows) <= max(1, int(len(seq) * SPLICE_MAX_SHARE)) and all(
+                old_sig(rec, i) == sig(seq[i]) for i in rows):
+            geo.merge(rec["geo"])
+            if _splice(geo, rec["offs"], rows, [part_of(seq[i]) for i in rows], [rec["parts"][i] for i in rows]):
+                mode = "splice"
+            else:
+                geo.clear()
+    if mode == "merge":
+        for k in seq:
+            geo.merge(part_of(k))
+    offs, at = [], [0, 0, 0]
+    for k in seq:
+        g = part_of(k)
+        c = (g.intrinsicValue("pointcount"), g.intrinsicValue("primitivecount"), g.intrinsicValue("vertexcount"))
+        offs.append((at[0], c[0], at[1], c[1], at[2], c[2]))
+        at = [at[0] + c[0], at[1] + c[1], at[2] + c[2]]
+    # signatures are made only for the parts a later splice compares (old and new of a changed row): every part's on a
+    # full merge cost ~90 ms on the cold made mesh, which Edit points' Enter waits for (t173 d1)
+    wholes[slot] = {"seq": list(seq), "geo": geo.freeze(read_only=True), "offs": offs,
+                    "parts": [part_of(k) for k in seq]}     # frozen: a reference each, kept for the next splice
+    keep = set(seq)
+    for k in [k for k in sigs if k not in keep and len(sigs) > 4 * len(seq) + 64]:
+        del sigs[k]
+    return mode
+
+
+MESH_COLOR_NODE = "mesh_color"       # the mesh display's colour wrangle: run per lock as a verb (cook_mesh_color)
+MESH_COLOR_KEEP_BYTES = 128 * 2 ** 20
+_COLOR_ATTR = "_monofx_grooming_mesh_color_parts"
+# what the colour VEX reads of a lock's spine row (input 1) are all its prim attributes (`_prim_rows`); of input 2 the
+# detail `focus`, which reaches a lock only as whether it is drawn see-through (`_ghosted`); its channels are put in
+# the code as values (`_made_code`), so the code's digest holds them
+MESH_COLOR_KEY_NOTE = {"focus": "ghosted: len(focus) > 0 and the lock not in it"}
+
+
+def _color_store(node_id: int) -> "OrderedDict":
+    every = getattr(sys, _COLOR_ATTR, None)
+    if every is None:
+        every = {}
+        setattr(sys, _COLOR_ATTR, every)
+    for nid in [n for n in every if n != node_id and hou.nodeBySessionId(n) is None]:
+        del every[nid]
+    return every.setdefault(node_id, OrderedDict())
+
+
+COLOR_STATS = {"hit": 0, "miss": 0}     # the last cook_mesh_color: parts kept / coloured again (tests)
+
+
+def _part_ids() -> dict:
+    """made part key -> (card locks, pieces) its prims name; the key holds the part, so this never goes stale."""
+    got = getattr(sys, "_monofx_grooming_part_ids", None)
+    if got is None or len(got) > 20000:
+        got = {}
+        setattr(sys, "_monofx_grooming_part_ids", got)
+    return got
+
+
+def _prim_rows(g) -> tuple:
+    """(column names, per prim a digest of every prim attribute's value) of `g`, read in bulk."""
+    names = sorted(a.name() for a in g.primAttribs())
+    cols = _made_columns(g, set(names), "pr")
+    n = g.intrinsicValue("primitivecount")
+    out = []
+    for row in range(n):
+        h = hashlib.sha1()
+        for name, vals in cols:
+            v = vals[row]
+            h.update(name.encode() + b"=" + (v if isinstance(v, bytes) else v.tobytes()))
+        out.append(h.digest())
+    return tuple(names), out
+
+
+def cook_mesh_color(sop) -> None:
+    """Python SOP "mesh_color_parts" (t169f): the mesh display's colour (`mesh_color`'s VEX) a lock at a time on the
+    made mesh's parts (`made_mesh`), each kept by what the VEX reads of it: the part, its spine rows (every prim
+    attribute of the input-1 prims whose piece / lock the part's prims name), whether it is see-through, the code
+    with the node's channels. The output is the parts merged in order (`merge_parts`), the wrangle's own output on
+    the whole made mesh without uv. Without the made mesh's parts (another cook path) the VEX runs on the whole."""
+    import numpy as np
+    geo = sop.geometry()
+    geo.clear()
+    top = sop.parent()
+    ins = list(sop.inputs()) + [None, None, None]
+    made = ins[0].geometry() if ins[0] is not None else None
+    shown = ins[1].geometry() if ins[1] is not None else hou.Geometry()
+    focus = ins[2].geometry() if ins[2] is not None else hou.Geometry()
+    code = _made_code_plain(top, sop.node("../" + MESH_COLOR_NODE).parm("snippet").unexpandedString())
+    rec = _wholes().get((top.sessionId(), "made"))
+    store = _made_store().get(top.sessionId(), {})
+    verb = hou.sopNodeTypeCategory().nodeVerb("attribvop")
+    verb.setParms({"bindclass": 1, "vexsrc": 3, "vexsnippet": code})
+
+    def run(part):           # made_mesh_view: the made mesh without uv (Attribute Delete has no verb)
+        out = hou.Geometry()
+        bare = hou.Geometry(part)
+        uv = bare.findVertexAttrib("uv")
+        if uv is not None:
+            uv.destroy()
+        verb.execute(out, [bare, shown, focus])
+        return out
+    if (made is None or rec is None or any(k not in store for k in rec["seq"])
+            or rec["offs"][-1][0] + rec["offs"][-1][1] != made.intrinsicValue("pointcount")):
+        if made is not None:
+            geo.merge(run(made))
+        return
+    fo = focus.attribValue("focus") if focus.findGlobalAttrib("focus") is not None else ()
+    fo = set(int(x) for x in (fo or ()))
+    names, rows = _prim_rows(shown)
+    lid_of = shown.primIntAttribValues(config.ATTR_LOCK_ID) if shown.findPrimAttrib(config.ATTR_LOCK_ID) else ()
+    by_piece: dict = {}
+    pa = "mesh_piece" if shown.findPrimAttrib("mesh_piece") is not None else "piece"
+    if shown.findPrimAttrib(pa) is not None:
+        for i, k in enumerate(shown.primIntAttribValues(pa)):
+            by_piece.setdefault(int(k), i)          # findattribval: the first prim with that value
+    by_lock: dict = {}
+    for i, l in enumerate(lid_of):
+        by_lock.setdefault(int(l), i)
+    base = hashlib.sha1(code.encode() + repr((names, pa, bool(fo), -1 in fo)).encode())
+    cstore = _color_store(top.sessionId())
+    seq = []
+    parts = {}
+    ids = _part_ids()
+    COLOR_STATS["hit"] = COLOR_STATS["miss"] = 0
+    for k in rec["seq"]:
+        part = store[k]
+        got = ids.get(k)
+        if got is None:          # what the part's prims name: card locks and the piece of each prim's first point
+            cards, pieces = set(), set()
+            if part.findPrimAttrib("card_lock") is not None:
+                cards = set(np.unique(np.frombuffer(part.primIntAttribValuesAsString("card_lock"), np.int32)).tolist())
+            if part.findPointAttrib("piece") is not None and part.intrinsicValue("primitivecount"):
+                vprim, vpoint = grooming_masks._vertex_tables(part)
+                first = np.full(part.intrinsicValue("primitivecount"), -1, np.int64)
+                first[vprim[::-1]] = vpoint[::-1]
+                pv = np.frombuffer(part.pointIntAttribValuesAsString("piece"), np.int32)
+                pieces = set(np.unique(pv[first[first >= 0]]).tolist())
+            got = ids[k] = (cards, pieces)
+        cards, pieces = got
+        sp = sorted({by_lock[c] for c in cards if c >= 0 and c in by_lock}
+                    | {by_piece[p] for p in pieces if p in by_piece})
+        h = base.copy()
+        h.update(k.encode())
+        h.update(repr(sorted(cards)).encode() + repr(sorted(pieces)).encode())
+        for i in sp:
+            ghost = bool(fo) and int(lid_of[i]) not in fo
+            h.update(b"%d:" % i + rows[i] + (b"g" if ghost else b"-"))
+        ck = h.hexdigest()
+        if ck not in cstore:
+            cstore[ck] = run(part).freeze(read_only=True)
+            COLOR_STATS["miss"] += 1
+        else:
+            COLOR_STATS["hit"] += 1
+        cstore.move_to_end(ck)
+        seq.append(ck)
+        parts[ck] = cstore[ck]
+    merge_parts(geo, (top.sessionId(), "mesh_color"), seq, parts.__getitem__)
+    used, total = set(seq), sum(int(g.intrinsicValue("memoryusage")) for g in cstore.values())
+    for k in list(cstore):
+        if total <= MESH_COLOR_KEEP_BYTES:
+            break
+        if k not in used:
+            total -= int(cstore[k].intrinsicValue("memoryusage"))
+            del cstore[k]
+
+
+def _made_code_plain(top, code: str) -> str:
+    """A wrangle's VEX as a verb's snippet: the node's channels (`ch("../x")`) read now, as `_made_code` does."""
+    import re
+
+    def chan(m):
+        fn, name = m.group(1), m.group(2)
+        p = top.parm(name)
+        if fn == "chs":
+            return json.dumps(p.evalAsString() if p is not None else "")
+        v = p.eval() if p is not None else 0
+        return repr(float(v)) if fn in ("ch", "chf") else str(int(v))
+    return re.sub(r'\b(chs|chf|chi|ch)\("\.\./(\w+)"\)', chan, code)
+
+
+def drop_merges(node_id: int) -> None:
+    """A deleted node's whole merges and part signatures."""
+    for slot in [s for s in _wholes() if s[0] == node_id]:
+        del _wholes()[slot]
+    every = getattr(sys, _SIG_ATTR, {})
+    for slot in [s for s in every if s[0] == node_id]:
+        del every[slot]
+
+
+def _made_store() -> dict:
+    """{node session id: OrderedDict(lock key -> frozen made mesh of that lock)}, on `sys` (survives a reload)."""
+    store = getattr(sys, _MADE_ATTR, None)
+    if store is None:
+        store = {}
+        setattr(sys, _MADE_ATTR, store)
+    return store
+
+
+def _made_code(top, code: str) -> str:
+    """The made mesh's detail wrangle as a verb's snippet: the node's channels read now (a verb has no node to read
+    `ch("../x")` from) and the loop over the spines turned into one over the prims the detail array `mm_only` names."""
+    import re
+
+    def chan(m):
+        fn, name = m.group(1), m.group(2)
+        p = top.parm(name)
+        if fn == "chs":
+            return json.dumps(p.evalAsString() if p is not None else "")
+        v = p.eval() if p is not None else 0
+        return repr(float(v)) if fn in ("ch", "chf") else str(int(v))
+    code = re.sub(r'\b(chs|chf|chi|ch)\("\.\./(\w+)"\)', chan, code)
+    if _MADE_LOOP not in code:
+        raise RuntimeError("made mesh: the VEX has no loop over the spines to restrict")
+    return code.replace(_MADE_LOOP, 'int mm_only[] = detail(0, "mm_only");\nforeach (int pr; mm_only) {', 1)
+
+
+def _made_run(code: str, spines, fx, prims) -> "hou.Geometry":
+    """The made mesh of the spine prims `prims` (in that order), by the wrangle's own VEX run as a SOP verb."""
+    g0 = hou.Geometry()
+    g0.addArrayAttrib(hou.attribType.Global, "mm_only", hou.attribData.Int)
+    g0.setGlobalAttribValue("mm_only", [int(p) for p in prims])
+    verb = hou.sopNodeTypeCategory().nodeVerb("attribvop")
+    verb.setParms({"bindclass": 0, "vexsrc": 3, "vexsnippet": code})
+    out = hou.Geometry()
+    verb.execute(out, [g0, spines, fx if fx is not None else hou.Geometry()])
+    a = out.findGlobalAttrib("mm_only")
+    if a is not None:
+        a.destroy()
+    return out
+
+
+def _made_columns(g, names, kind: str) -> list:
+    """[(name, per row bytes)] of the attributes in `names` of class `kind` ("pr" / "pt") of `g`, read in bulk."""
+    import numpy as np
+    out = []
+    attribs = g.primAttribs() if kind == "pr" else g.pointAttribs()
+    for a in sorted(attribs, key=lambda x: x.name()):
+        n = a.name()
+        if n not in names:
+            continue
+        dt = a.dataType()
+        if a.isArrayType():
+            if kind != "pr":
+                vals = [repr(p.attribValue(a)).encode() for p in g.iterPoints()]
+            elif dt in (hou.attribData.Float, hou.attribData.Int):
+                fl = dt == hou.attribData.Float
+                rows = g.primFloatListAttribValues(n) if fl else g.primIntListAttribValues(n)
+                vals = [np.asarray(r, np.float64 if fl else np.int64).tobytes() for r in rows]
+            else:
+                vals = [repr(v).encode() for v in g.primStringListAttribValues(n)]
+            out.append((n, vals))
+            continue
+        if dt == hou.attribData.String:
+            vals = g.primStringAttribValues(n) if kind == "pr" else g.pointStringAttribValues(n)
+            out.append((n, [v.encode() for v in vals]))
+            continue
+        if dt == hou.attribData.Float:
+            raw = g.primFloatAttribValuesAsString(n) if kind == "pr" else g.pointFloatAttribValuesAsString(n)
+        else:
+            raw = g.primIntAttribValuesAsString(n) if kind == "pr" else g.pointIntAttribValuesAsString(n)
+        rows = g.intrinsicValue("primitivecount" if kind == "pr" else "pointcount")
+        out.append((n, np.frombuffer(raw, np.uint8).reshape(rows, -1) if rows else np.zeros((0, 1), np.uint8)))
+    return out
+
+
+# t200 OL5 (t199 P38): attributes that appear on every spine the first time one lock needs them, at a default the made
+# mesh's VEX reads as it reads no attribute: edit_wf / edit_tf (edit_section adds both, 1 on a lock without a Width or
+# Depth handle; read only as `hw ? point(1, "edit_wf", p) : 1.0`) and edit_share (cook_assign, [] on a lock with even
+# handles; read only as `prim(1, "edit_share", pr)`, [] when missing; input 2's never). Their existence is left out of
+# made_shared_key and a lock's values out of made_lock_keys while they are that default, so the scene's first Width /
+# Depth handle or uneven handle builds the made mesh of the locks it changed, not of every lock
+_MADE_ONE_F32 = b"\x00\x00\x80\x3f"         # float32 1.0, as pointFloatAttribValuesAsString gives it
+
+
+def _made_quiet(g) -> set:
+    """(kind, name) of the t200 OL5 attributes `g` has in the form the VEX reads (edit_wf and edit_tf both, floats)."""
+    out = set()
+    fs = [g.findPointAttrib(n) for n in (config.ATTR_EDIT_WF, config.ATTR_EDIT_TF)]
+    if all(a is not None and a.dataType() == hou.attribData.Float and a.size() == 1 and not a.isArrayType()
+           for a in fs):
+        out |= {("pt", config.ATTR_EDIT_WF), ("pt", config.ATTR_EDIT_TF)}
+    sh = g.findPrimAttrib(config.ATTR_EDIT_SHARE)
+    if sh is not None and sh.isArrayType() and sh.dataType() == hou.attribData.Float:
+        out.add(("pr", config.ATTR_EDIT_SHARE))
+    return out
+
+
+def made_lock_keys(spines, fx, names, shared: str) -> tuple:
+    """(per spine prim its key, the prims' lock ids) for the made mesh: what VEX_DRAWN_CARDS reads of that lock only,
+    the spine prim's attributes, its points', the effects stack's prim of its lock id, on top of `shared` (the code,
+    the node's channels, which attributes exist and the detail values the code reads)."""
+    import numpy as np
+    from apps.houdini import grooming_masks
+    names = set(names)
+    n_prims = spines.intrinsicValue("primitivecount")
+    if not n_prims:
+        return [], []
+    lids = np.frombuffer(spines.primIntAttribValuesAsString(config.ATTR_LOCK_ID), np.int32)
+    vprim, vpoint = grooming_masks._vertex_tables(spines)
+    order = np.argsort(vprim, kind="stable")
+    pts = np.split(vpoint[order], np.cumsum(np.bincount(vprim, minlength=n_prims))[:-1])
+    pr_cols = _made_columns(spines, names, "pr")
+    pt_cols = _made_columns(spines, names, "pt")
+    quiet, fx_quiet = _made_quiet(spines), set()      # t200 OL5: their defaults hash as no attribute
+    one = np.frombuffer(_MADE_ONE_F32, np.uint8)
+    fx_row: dict = {}
+    fx_cols: list = []
+    if fx is not None and fx.findPrimAttrib(config.ATTR_LOCK_ID) is not None:
+        for i, l in enumerate(np.frombuffer(fx.primIntAttribValuesAsString(config.ATTR_LOCK_ID), np.int32)):
+            fx_row.setdefault(int(l), i)
+        fx_cols = _made_columns(fx, names, "pr")
+        fx_quiet = _made_quiet(fx)
+    keys = []
+    for row in range(n_prims):
+        h = hashlib.sha1(shared.encode())
+        for n, vals in pr_cols:
+            v = vals[row]
+            if ("pr", n) in quiet and v == b"":
+                continue
+            h.update(n.encode())
+            h.update(v if isinstance(v, bytes) else v.tobytes())
+        idx = pts[row]
+        h.update(b"|pt%d|" % len(idx))
+        for n, vals in pt_cols:
+            if ("pt", n) in quiet and (vals[idx] == one).all():
+                continue
+            h.update(n.encode())
+            if isinstance(vals, list):
+                for i in idx:
+                    h.update(vals[int(i)])
+            else:
+                h.update(vals[idx].tobytes())
+        f = fx_row.get(int(lids[row]))
+        h.update(b"|fx|" if f is not None else b"|no fx|")
+        if f is not None:
+            for n, vals in fx_cols:
+                v = vals[f]
+                if ("pr", n) in fx_quiet and v == b"":
+                    continue
+                h.update(n.encode())
+                h.update(v if isinstance(v, bytes) else v.tobytes())
+        keys.append(h.hexdigest())
+    return keys, [int(x) for x in lids]
+
+
+def made_shared_key(top, code: str, spines, fx, names) -> str:
+    """What every lock's made mesh shares: the verb's code (channels read in), which attributes exist on both inputs
+    (`has*attrib` branches), and the detail values the code reads (the effects' tables)."""
+    h = hashlib.sha1(code.encode())
+    for i, g in enumerate((spines, fx)):
+        h.update(b"|in%d|" % i)
+        if g is None:
+            continue
+        quiet = _made_quiet(g)          # t200 OL5: hashed as missing (made_lock_keys hashes a lock's when not default)
+        for kind, attribs in (("pt", g.pointAttribs()), ("pr", g.primAttribs()), ("dt", g.globalAttribs())):
+            for a in sorted(attribs, key=lambda x: x.name()):
+                if (kind, a.name()) in quiet:
+                    continue
+                h.update(f"{kind}:{a.name()}:{a.dataType()}:{a.size()}:{a.isArrayType()};".encode())
+                if kind == "dt" and a.name() in names:
+                    h.update(_attrib_bytes(g, kind, a))
+    return h.hexdigest()
+
+
+def cook_made_mesh(sop, names) -> None:
+    """Python SOP "made_mesh" (t169 round 4): the made mesh (B7' items 11 / 14) a lock at a time, each lock's kept by
+    what the VEX reads of it (`made_lock_keys`), so an edit builds only the locks it changed: the detail wrangle built
+    every lock's tube on each cook (650 ms on the dense Helen, single-threaded). The VEX is the wrangle's, run as a
+    verb on the locks not kept; the output is those meshes merged in spine order, byte for byte the wrangle's."""
+    geo = sop.geometry()
+    geo.clear()
+    top = sop.parent()
+    ins = list(sop.inputs()) + [None, None, None]
+    spines = ins[1].geometry() if ins[1] is not None else None
+    fx = ins[2].geometry() if ins[2] is not None else None
+    code = _made_code(top, sop.node("../" + MADE_VEX_NODE).parm("snippet").unexpandedString())
+    every = _made_store()
+    for nid in [n for n in every if n != top.sessionId()]:     # nodes deleted, or from a scene loaded before
+        if hou.nodeBySessionId(nid) is None:
+            del every[nid]
+            _made_sizes(nid).clear()
+            drop_merges(nid)
+    store = every.setdefault(top.sessionId(), OrderedDict())
+    tkey = "template:" + hashlib.sha1(code.encode()).hexdigest()
+    tmpl = store.get(tkey)
+    if tmpl is None:
+        tmpl = _made_run(code, spines if spines is not None else hou.Geometry(), fx, []).freeze(read_only=True)
+        store[tkey] = tmpl
+    store.move_to_end(tkey)
+    if spines is None:
+        geo.merge(tmpl)
+        return
+    shared = made_shared_key(top, code, spines, fx, set(names))
+    keys, _lids = made_lock_keys(spines, fx, names, shared)
+    miss = [row for row, k in enumerate(keys) if k not in store]
+    if miss:
+        built = {row: _made_run(code, spines, fx, [row]).freeze(read_only=True) for row in miss}
+        for row, g in built.items():
+            store[keys[row]] = g
+    for k in keys:
+        store.move_to_end(k)
+    # t169f: the last whole merge with the changed locks written over it (`merge_parts`), when their layout is the same
+    merge_parts(geo, (top.sessionId(), "made"), [tkey] + list(keys), store.__getitem__)
+    sizes = _made_sizes(top.sessionId())
+    for k in list(sizes):
+        if k not in store:
+            del sizes[k]
+    for k in store:
+        if k not in sizes:
+            sizes[k] = int(store[k].intrinsicValue("memoryusage"))
+    used = set(keys) | {tkey}
+    total = sum(sizes.values())
+    for k in list(store):           # oldest first; never what this cook merged
+        if len(store) <= MADE_KEEP_LOCKS + 1 and total <= MADE_KEEP_BYTES:
+            break
+        if k in used:
+            continue
+        total -= sizes.pop(k, 0)
+        del store[k]
+
+
+def _EMPTY_FROZEN():
+    g = getattr(sys, "_monofx_grooming_empty_geo", None)
+    if g is None:
+        g = hou.Geometry().freeze(read_only=True)
+        setattr(sys, "_monofx_grooming_empty_geo", g)
+    return g
+
+
+def _near_locks(sop) -> set:
+    """Nearby: the lock ids input 3 (`made_near`) names, every lock with an outline point within NEARBY_CM of a lock
+    in focus."""
+    ins = sop.inputs()
+    if len(ins) < 4 or ins[3] is None:
+        return set()
+    g = ins[3].geometry()
+    if g is None or g.findPointAttrib("near_lock") is None:
+        return set()
+    import numpy as np
+    v = np.frombuffer(g.pointIntAttribValuesAsString("near_lock"), dtype=np.int32)
+    return set(int(x) for x in np.unique(v) if x >= 0)
 
 
 def _outline_fragments(sop) -> dict:
@@ -3668,7 +5963,7 @@ def cook_frozen_regions(sop) -> None:
 def drawn_spine_arrays(curve, n_points: int, unit_cm: float, width_cm: float, thick_cm: float,
                        taper: float = config.DRAWN_TAPER_DEFAULT, width_mult: float = 1.0, thick_mult: float = 1.0,
                        twist_add: float = 0.0, root_on_skin=None, skin_normal=None, width_ramp=None,
-                       depth_ramp=None) -> dict:
+                       depth_ramp=None, kind=None, arms=None) -> dict:
     """Pure (numpy): a drawn lock's spine as the network writes it (`cook_drawn_locks`). Its curve through the
     handles at `n_points` equal lengths (`logic.drawn_spine`); the root moved onto the skin (`root_on_skin`), the
     move fading over the first quarter (the spike's drawn lock); the frame from "across the lock, lying on the
@@ -3677,7 +5972,7 @@ def drawn_spine_arrays(curve, n_points: int, unit_cm: float, width_cm: float, th
     thick_mult, in scene units. Returns P, tangent, axis, minor, curveu, width, thick, twist (per point) and root,
     direction, length."""
     import numpy as np
-    P = np.asarray(logic.drawn_spine(curve, int(n_points)), dtype=float)
+    P = np.asarray(lock_curve.spine(curve, int(n_points), kind, arms), dtype=float)   # t250: its curve kind
     S = logic.arc_lengths(P)
     U = S / S[-1] if S[-1] > 0 else np.zeros(len(P))
     if root_on_skin is not None:
@@ -3781,7 +6076,7 @@ def scalp_text(drawn: int, wired: bool, anim_points: int, rest_points: int, bad_
 
 
 def _spine_rows(geo) -> dict[int, dict]:
-    """{lock id: P, tangent, axis (numpy, scene units), prim number} of a spine geometry, read in bulk."""
+    """{lock id: P, tangent, axis (numpy, scene units), prim number, depth_min} of a spine geometry, read in bulk."""
     import numpy as np
     if geo.findPrimAttrib(config.ATTR_LOCK_ID) is None:
         return {}
@@ -3794,11 +6089,15 @@ def _spine_rows(geo) -> dict[int, dict]:
     order = np.argsort(vprim, kind="stable")
     n = geo.intrinsicValue("primitivecount")
     rows = np.split(vpoint[order], np.cumsum(np.bincount(vprim, minlength=n))[:-1]) if n else []
+    sizes = {k: np.frombuffer(geo.pointFloatAttribValuesAsString(a), np.float32).astype(np.float64)
+             for k, a in (("width", "lock_width"), ("thick", "lock_thick")) if geo.findPointAttrib(a) is not None}
+    dmin = geo.primFloatAttribValues("depth_min") if geo.findPrimAttrib("depth_min") is not None else [0.0] * n
     out = {}
     for k, lid in enumerate(geo.primIntAttribValues(config.ATTR_LOCK_ID)):
         if lid >= 0:
             idx = rows[k]
-            out[int(lid)] = {"P": P[idx], "tangent": T[idx], "axis": A[idx], "prim": k}
+            out[int(lid)] = {"P": P[idx], "tangent": T[idx], "axis": A[idx], "prim": k, "depth_min": dmin[k],
+                             **{name: v[idx] for name, v in sizes.items()}}
     return out
 
 
@@ -3988,7 +6287,7 @@ def lock_handles(node, lock_ids: Sequence[int] | None = None) -> dict[int, dict]
     (radians, one a handle of `count`: `logic.lock_tilts`, zeros when the lock has none; positive turns the width axis
     towards the thickness axis about the spine's tangent, root -> tip), `tilted`."""
     import numpy as np
-    data = read_data(node)
+    data = view_data(node)      # t199 OL4: read only, no copy
     unit = _unit(node)
     measured = _spine_rows(_cooked(node, NODE_SPINES_MEASURED))
     after = _spine_rows(_cooked(node, NODE_SPINES))
@@ -4027,7 +6326,19 @@ def lock_handles(node, lock_ids: Sequence[int] | None = None) -> dict[int, dict]
             "tilt": [float(t) for t in logic.lock_tilts(lk.tilt, len(H))], "tilted": bool(lk.tilted),
             "width": [float(v) for v in logic.lock_sections(lk.widths, len(H))],
             "thick": [float(v) for v in logic.lock_sections(lk.depths, len(H))], "sectioned": bool(lk.sectioned),
-            "shares": [float(v) for v in logic.lock_shares(lk.shares, len(H))], "uneven": bool(lk.shares)}
+            # t225: a measured lock's last handle sets its tip: its shares of the width / depth before it (the card's own
+            # while not set), None on any other lock
+            "tip": {"width": lk.tip_share("width"), "thick": lk.tip_share("depth"), "set": bool(lk.tipped)}
+            if lk.is_measured else None,
+            "depth_min": float(cooked.get("depth_min", 0.0)),     # Minimum depth, as resolved
+            "shares": [float(v) for v in logic.lock_shares(lk.shares, len(H))], "uneven": bool(lk.shares),
+            # t250: a drawn lock's curve kind, its Bezier arms (offsets from each handle, node space) and where each
+            # handle's place lies on its curve (a Smooth lock's handles are off it)
+            "kind": lk.curve_args()[0] if lk.drawn else lock_curve.THROUGH,
+            "arms": [list(map(float, a)) for a in lk.arms] if lk.drawn and lk.curve_kind == lock_curve.BEZIER else [],
+            "on_curve": (np.asarray(lock_curve.on_curve(world, *lk.curve_args())).tolist() if lk.drawn
+                         else [tuple(map(float, p)) for p in world]),
+            "card": lk.card}
     return out
 
 
@@ -4045,7 +6356,7 @@ def lock_spines(node, lock_ids: Sequence[int] | None = None) -> dict[int, dict]:
         if lid not in after:
             continue
         m = measured.get(lid)
-        out[lid] = {"spine": {k: after[lid][k] for k in keep},
+        out[lid] = {"spine": {k: after[lid][k] for k in keep + ("width", "thick") if k in after[lid]},
                     "measured": None if m is None else {k: m[k] for k in keep}, "drawn": m is None}
     return out
 
@@ -4082,6 +6393,8 @@ def _store_points(lk: model.Lock, row: dict | None, points, space: str, unit: fl
         if len(old) == len(new) and float(np.abs(old - new).max()) <= config.SPINE_STILL:
             return False, False
         _recount(lk, len(new))                                     # kept by share (redraw, another count)
+        if lk.curve_kind == lock_curve.BEZIER and len(lk.arms) != len(new):
+            lk.arms = lock_curve.through_arms(new).reshape(len(new), 6).tolist()   # t250: a redraw's own arms
         lk.curve = [tuple(map(float, p)) for p in new]
         lk.root = lk.curve[0]
         lk.length = float(logic.arc_lengths(new)[-1])
@@ -4109,6 +6422,209 @@ def _store_points(lk: model.Lock, row: dict | None, points, space: str, unit: fl
     return True, root_moved
 
 
+def _store_arms(lk: model.Lock, arms, unit: float) -> bool:
+    """t250: a Bezier drawn lock's arms, checked (finite, one a handle, each within config.LOCK_REACH_MAX_CM) before
+    anything is stored. True when they changed."""
+    import numpy as np
+    if not lk.drawn or lk.curve_kind != lock_curve.BEZIER:
+        raise ValueError(f"{lk.name}: arms are a Bezier lock's (its curve is {lk.curve_args()[0]})")
+    A = lock_curve.clean_arms(arms, len(lk.curve))
+    if A and float(np.abs(np.asarray(A)).max()) * unit > config.LOCK_REACH_MAX_CM:
+        raise ValueError(f"{lk.name}: an arm longer than {config.LOCK_REACH_MAX_CM:g} cm")
+    if len(A) == len(lk.arms) and (not A or float(np.abs(np.asarray(A) - np.asarray(lk.arms)).max())
+                                   <= config.SPINE_STILL):
+        return False
+    lk.arms = A
+    return True
+
+
+def set_curve_kind(node, lock_ids: Iterable[int], kind: str) -> dict:
+    """t250: the curve kind of these drawn locks (Through points / Smooth / Bezier, `lock_curve`), ONE undo step
+    "Curve kind". Each keeps its shape as closely as the kind can (`lock_curve.convert`: through -> Bezier exactly,
+    other ways by its handles' places on the curve), its handle count, root, tilts and sections; its curve as drawn
+    (Reset shape) is made the same kind. Locks of the mesh are left alone. Returns {"locks", "gap_cm": {id: cm},
+    "message"}."""
+    import numpy as np
+    kind = lock_curve.clean_kind(kind)
+    data = read_data(node)
+    unit = _unit(node)
+    changed, gaps = [], {}
+    for lid in _lock_ids(lock_ids):
+        lk = _lock_or_raise(data, lid)
+        if not lk.drawn or lk.curve_args()[0] == kind:
+            continue
+        old_kind = lk.curve_args()[0]
+        new, A, gaps[lk.id] = lock_curve.convert(lk.curve, old_kind, kind, lk.arms, unit)
+        new = np.asarray(new, dtype=float)
+        new[0] = lk.curve[0]
+        if len(lk.drawn_curve):
+            dn, dA, _g = lock_curve.convert(lk.drawn_curve, old_kind, kind, lk.drawn_arms or None, unit)
+            dn = np.asarray(dn, dtype=float)
+            dn[0] = lk.drawn_curve[0]
+            same = list(lk.curve) == list(lk.drawn_curve) and list(lk.arms) == list(lk.drawn_arms)
+            lk.drawn_curve = [tuple(map(float, p)) for p in (new if same else dn)]
+            lk.drawn_arms = [list(a) for a in (A if same else dA)]
+        lk.curve = [tuple(map(float, p)) for p in new]
+        lk.arms = [list(a) for a in A]
+        lk.curve_kind = "" if kind == lock_curve.THROUGH else kind
+        changed.append(lk.id)
+    if changed:
+        write_data(node, data, config.UNDO_SPINE["curve_kind"])
+    res = _spine_result(changed, [], data, f"Curve {lock_curve.LABELS[kind]}")
+    far = {i: g for i, g in gaps.items() if g > config.RESAMPLE_TOL_CM}
+    if far:
+        res["message"] += "; the guide moved " + ", ".join(f"{data.lock(i).name} {g:.2f} cm" for i, g in far.items())
+    res["gap_cm"] = gaps
+    return res
+
+
+def _card_shapes(node, keys) -> dict:
+    """t250: {card key: card_draw.CardShape} of these pieces of the hair mesh (`measure_records(cards=)`, the root end
+    as Detect took it). A key the mesh does not hold is left out."""
+    from tools.fx.grooming import card_draw
+    keys = [k for k in keys if k]
+    if not keys:
+        return {}
+    return {key: _shape_of(m) for key, m in measure_records(node, cards=keys).items()}
+
+
+def _shape_of(m):
+    return card_draw.CardShape(m.rows("points"), m.values("width"), m.values("depth"), m.rows("axis"))
+
+
+def _card_keys(node, data) -> dict:
+    """t250: {lock id: card key} of the mesh locks whose piece the hair mesh holds (`card_draw.card_key`: the piece's
+    unique name, else its root), and "pieces": the keys of every piece."""
+    raw = _cooked(node, NODE_SPINES_RAW)
+    names = _prim_values(raw, "mesh_name", "s") or [""] * len(raw.iterPrims())
+    uniq = unique_names(names)
+    roots = _prim_values(raw, "root", "v")
+    ids = assign_pieces(list(zip(uniq, roots, _prim_values(raw, "length", "f"))), mesh_locks(data))
+    keys = [card_draw.card_key(n, r) for n, r in zip(uniq, roots)]
+    out = {int(i): k for i, k in zip(ids, keys) if i >= 0}
+    out["pieces"] = keys
+    return out
+
+
+def convert_cards(node, lock_ids: Iterable[int], kind: str | None = None) -> dict:
+    """t250 (the user, 2026-12-21: "chọn 1 lọn, convert lọn đó thành các guide có các handle"): these locks of the mesh
+    become DRAWN locks in place, ONE undo step "Lock from card": same id, name, group, settings, layers and effects;
+    their guide the card's middle line through the fewest handles within config.STROKE_TOL_CM
+    (`card_draw.guide_handles`), root on the skin, Width / Depth the card's at its root, no taper, no tilt (Measure
+    puts the card's width, depth and twist on the handles). `kind` the curve kind (None: Through points). The lock
+    remembers its card (`Lock.card`, `card_draw.card_key`): Detect does not bring the card back as a new lock. Returns {"locks",
+    "gap_cm", "message"}."""
+    import numpy as np
+    from tools.fx.grooming import card_draw
+    kind = lock_curve.clean_kind(kind)
+    data = read_data(node)
+    unit = _unit(node)
+    snap = _skin_snap(node)[0]
+    locks = [_lock_or_raise(data, lid) for lid in _lock_ids(lock_ids)]
+    locks = [lk for lk in locks if not lk.drawn]
+    keys = _card_keys(node, data)
+    shapes = {lid: _shape_of(m) for lid, m in measure_records(node, [lk.id for lk in locks]).items()}
+    changed, gaps, skipped = [], {}, []
+    lo_w, hi_w = config.DRAWN_WIDTH_RANGE_CM
+    lo_d, hi_d = config.DRAWN_THICK_RANGE_CM
+    for lk in locks:
+        card = shapes.get(lk.id)
+        if card is None or lk.id not in keys or len(card.P) < 2 or card.length() <= 0:
+            skipped.append(lk.name)
+            continue
+        card = card.reversed() if lk.root_flip else card
+        root = np.asarray(snap(card.P[0]), dtype=float)
+        H, gaps[lk.id] = card_draw.guide_handles(card, root, unit)
+        A = None
+        if kind != lock_curve.THROUGH:
+            H, A, _g = lock_curve.convert(H, lock_curve.THROUGH, kind, None, unit)
+            H = np.asarray(H, dtype=float)
+            H[0] = root
+        pts = [tuple(map(float, p)) for p in H]
+        lk.card = keys[lk.id]
+        lk.source = config.SOURCE_DRAWN
+        lk.curve, lk.drawn_curve = pts, list(pts)
+        lk.curve_kind = "" if kind == lock_curve.THROUGH else kind
+        lk.arms = [list(map(float, a)) for a in A] if A is not None else []
+        lk.drawn_arms = [list(a) for a in lk.arms]
+        lk.width_cm = min(max(card_draw.root_size(card.W) * unit, lo_w), hi_w)
+        lk.depth_cm = min(max(card_draw.root_size(card.D) * unit, lo_d), hi_d)
+        lk.taper = config.DRAWN_TAPER_NEW
+        lk.width_ramp, lk.depth_ramp = [], []
+        lk.tilt, lk.widths, lk.depths, lk.shares = [], [], [], []
+        lk.spine, lk.handles = [], None
+        lk.measured, lk.shell = None, None
+        lk.tip_width = lk.tip_depth = None
+        lk.root_flip, lk.match = False, "ok"
+        lk.root = tuple(map(float, root))
+        changed.append(lk.id)
+    if changed:
+        data.mark_stale("locks drawn from their cards", changed)
+        write_data(node, data, config.UNDO_SPINE["card"])
+    res = _spine_result(changed, [], data, "Drawn from card")
+    if skipped:
+        res["message"] += "; no card found for " + ", ".join(skipped)
+    far = {i: g for i, g in gaps.items() if g > config.STROKE_TOL_CM}
+    if far:
+        res["message"] += "; the guide misses its card by " + ", ".join(
+            f"{data.lock(i).name} {g:.2f} cm" for i, g in far.items())
+    res["gap_cm"] = gaps
+    return res
+
+
+def measure_from_card(node, lock_ids: Iterable[int], card: str | None = None) -> dict:
+    """t250 (the user: "user bấm vào đo, tool sẽ áp các số đo đc cho width depth twist"): these drawn locks read
+    their card again at each handle as the lock is now (`card_draw.measure`), ONE undo step "Measure from card":
+    Width / Depth the card's at the root, each handle's Width x / Depth x and tilt (the card's twist against the
+    lock's own frame). The card: `card` when given, else the lock's own (`Lock.card`), else the card whose middle line
+    lies nearest its guide (`card_draw.nearest_card`, within 2 cm). Returns {"locks", "off_cm": {id: worst handle
+    off its card, cm}, "message"}."""
+    import numpy as np
+    from tools.fx.grooming import card_draw
+    data = read_data(node)
+    unit = _unit(node)
+    snap, normal = _skin_snap(node)
+    locks = [lk for lk in (_lock_or_raise(data, lid) for lid in _lock_ids(lock_ids)) if lk.drawn]
+    want = {card} if card else {lk.card for lk in locks if lk.card}
+    if not card and any(not lk.card for lk in locks):
+        taken = {x.card for x in data.locks if x.drawn and x.card}
+        want |= {k for k in _card_keys(node, data)["pieces"] if k not in taken}
+    shapes = _card_shapes(node, sorted(want))
+    changed, offs, skipped = [], {}, []
+    n = 48
+    for lk in locks:
+        name = card or lk.card or card_draw.nearest_card(lk.curve, shapes, unit)
+        shape = shapes.get(name)
+        if shape is None:
+            skipped.append(lk.name)
+            continue
+        root = np.asarray(snap(lk.curve[0]), dtype=float)
+        a = drawn_spine_arrays(lk.curve, n, unit, 1.0, 1.0, 1.0, root_on_skin=root, skin_normal=normal(lk.curve[0]),
+                               kind=lk.curve_args()[0], arms=lk.curve_args()[1])
+        K = len(lk.curve)
+        shares = logic.lock_shares(lk.shares, K)     # where the network puts a handle's tilt and sections
+        m = card_draw.measure(shape.rooted_at(root), a["P"], a["tangent"], a["axis"], shares, unit)
+        lk.width_cm, lk.depth_cm = m.width_cm, m.depth_cm
+        lk.taper = 1.0
+        lk.width_ramp, lk.depth_ramp = [], []
+        lk.widths, lk.depths, lk.tilt = m.widths, m.depths, m.tilt
+        lk.card = name
+        offs[lk.id] = max(m.off_cm) if m.off_cm else 0.0
+        changed.append(lk.id)
+    if changed:
+        data.mark_stale("locks measured from their cards", changed)
+        write_data(node, data, config.UNDO_SPINE["measure_card"])
+    res = _spine_result(changed, [], data, "Measured from card")
+    if skipped:
+        res["message"] += "; no card found for " + ", ".join(skipped)
+    far = {i: o for i, o in offs.items() if o > 1.0}
+    if far:
+        res["message"] += "; handles off their card: " + ", ".join(f"{data.lock(i).name} {o:.1f} cm"
+                                                                     for i, o in far.items())
+    res["off_cm"] = offs
+    return res
+
+
 def _spine_result(changed: list[int], roots: list[int], data: model.GroomData, what: str) -> dict:
     names = [(data.lock(i).name if data.lock(i) else str(i)) for i in changed]
     msg = f"{what}: {', '.join(names)}" if names else f"{what}: nothing changed"
@@ -4117,11 +6633,12 @@ def _spine_result(changed: list[int], roots: list[int], data: model.GroomData, w
     return {"locks": changed, "roots_moved": roots, "message": msg}
 
 
-def set_points(node, points: dict, space: str = "points", step: str = "move") -> dict:
+def set_points(node, points: dict, space: str = "points", step: str = "move", arms: dict | None = None) -> dict:
     """Set the handles of one or several locks in ONE undo step (config.UNDO_SPINE[step], "move" by default: a
     viewer-state drag writes once on release). `points`: {lock id: K places}, in the node's space ("points") or the
     lock's root frame ("frame"; locks of the mesh only). A different K re-counts the handles. Returns {"locks":
-    ids changed, "roots_moved": ids, "message"}."""
+    ids changed, "roots_moved": ids, "message"}. `arms` (t250): {lock id: arms} of Bezier drawn locks, set in the same
+    step (one [in xyz, out xyz] a handle, offsets in the node's space)."""
     if space not in ("points", "frame"):
         raise ValueError(f"space {space!r}")
     given: dict[int, object] = {}
@@ -4141,6 +6658,8 @@ def set_points(node, points: dict, space: str = "points", step: str = "move") ->
         lk = _lock_or_raise(data, lid)
         row = drawn_rows.get(lk.id) if lk.drawn else rows.get(lk.id)
         ch, rm = _store_points(lk, row, pts, space, unit, data, snap)
+        if arms and lid in {_lock_id(k) for k in arms}:
+            ch = _store_arms(lk, next(v for k, v in arms.items() if _lock_id(k) == lid), unit) or ch
         if ch:
             changed.append(lk.id)
         if rm:
@@ -4170,6 +6689,7 @@ def reset_points(node, lock_ids: Iterable[int]) -> dict:
 
 
 def _transform(node, lock_ids, fn, step: str) -> dict:
+    import numpy as np
     data = read_data(node)
     unit = _unit(node)
     rows = _measured_rows(node)
@@ -4178,7 +6698,10 @@ def _transform(node, lock_ids, fn, step: str) -> dict:
         lk = _lock_or_raise(data, lid)
         if lk.drawn:
             new = fn(logic._arr(lk.curve), None)
+            arms = lock_curve.transform_arms(lk.arms, lambda A: fn(np.vstack([np.zeros(3), A]), None)[1:])
             ch, _ = _store_points(lk, None, new, "points", unit, data)
+            if arms != lk.arms:
+                lk.arms, ch = arms, True
         else:
             row = rows.get(lk.id)
             if row is None:
@@ -4237,11 +6760,14 @@ def set_handle_count(node, lock_ids: Iterable[int], count: int | None) -> dict:
     for lid in ids:
         lk = _lock_or_raise(data, lid)
         if lk.drawn:
-            length_cm = float(logic.arc_lengths(logic.curve_points(lk.curve))[-1]) * unit
+            length_cm = float(logic.arc_lengths(lock_curve.points(lk.curve, *lk.curve_args()))[-1]) * unit
             K = logic.handle_count(length_cm, count)
             if K == len(lk.curve) and lk.handles == count and not lk.shares:
                 continue
-            new, gaps[lk.id] = logic.drawn_handle_count(lk.curve, K, unit)      # t80 N6: the public refit
+            if lk.curve_kind:       # t250: the same curve of its kind on K handles
+                new, lk.arms, gaps[lk.id] = lock_curve.resample(lk.curve, K, *lk.curve_args(), unit_cm=unit)
+            else:
+                new, gaps[lk.id] = logic.drawn_handle_count(lk.curve, K, unit)      # t80 N6: the public refit
             lk.curve = [tuple(map(float, p)) for p in new]
             _recount(lk, K, force=True)                     # note 28: even handles again
         else:
@@ -4317,8 +6843,9 @@ def insert_handle(node, lock_id: int, share: float | None = None, point=None) ->
     lk = _lock_or_raise(data, lid)
     unit = _unit(node)
     if lk.drawn:
-        ch = logic.insert_drawn_handle(lk.curve, lk.shares, share, unit, lk.tilt, lk.widths, lk.depths)
+        ch = _insert_drawn(lk, share, unit)
         lk.curve = [tuple(map(float, p)) for p in ch.spine]
+        lk.arms = getattr(ch, "arms", lk.arms)
     else:
         row = _measured_rows(node).get(lid)
         if row is None:
@@ -4334,6 +6861,48 @@ def insert_handle(node, lock_id: int, share: float | None = None, point=None) ->
     if ch.gap_cm > config.RESAMPLE_TOL_CM:
         msg += f"; the guide moved {ch.gap_cm:.2f} cm"
     return {"locks": [lid], "index": ch.index, "gap_cm": ch.gap_cm, "message": msg}
+
+
+class _KindChange:
+    """A logic.HandleChange with the drawn lock's new arms (t250)."""
+
+    def __init__(self, ch, spine, arms):
+        self.__dict__.update(ch._asdict() if hasattr(ch, "_asdict") else dict(ch.__dict__))
+        self.spine, self.arms = spine, arms
+
+
+def _insert_drawn(lk: model.Lock, share: float, unit: float):
+    """A handle inserted on a drawn lock of any curve kind (t250). Through: `logic.insert_drawn_handle` as before.
+    Tilts, widths, depths and shares come from the same call on the handles' places on the curve; the new handles:
+    a Bezier lock split exactly there (de Casteljau), a Smooth lock's places with the new one fitted again."""
+    import numpy as np
+    kind, arms = lk.curve_args()
+    if kind == lock_curve.THROUGH:
+        return logic.insert_drawn_handle(lk.curve, lk.shares, share, unit, lk.tilt, lk.widths, lk.depths)
+    on = lock_curve.on_curve(lk.curve, kind, arms)
+    ch = logic.insert_drawn_handle(on, lk.shares, share, unit, lk.tilt, lk.widths, lk.depths)
+    if kind == lock_curve.BEZIER:
+        H, A, _j = lock_curve.split_bezier(lk.curve, arms, share)
+        H[0] = np.asarray(lk.curve[0], dtype=float)
+        return _KindChange(ch, [tuple(map(float, p)) for p in H], A)
+    S = lock_curve.smooth_through(ch.spine)
+    S[0] = np.asarray(lk.curve[0], dtype=float)
+    return _KindChange(ch, [tuple(map(float, p)) for p in S], [])
+
+
+def _delete_drawn(lk: model.Lock, ks):
+    """Handles removed from a drawn lock of any curve kind (t250): the neighbours keep their places on the curve."""
+    kind, arms = lk.curve_args()
+    if kind == lock_curve.THROUGH:
+        return logic.delete_drawn_handles(lk.curve, lk.shares, ks, lk.tilt, lk.widths, lk.depths)
+    on = lock_curve.on_curve(lk.curve, kind, arms)
+    ch = logic.delete_drawn_handles(on, lk.shares, ks, lk.tilt, lk.widths, lk.depths)
+    keep = [k for k in range(len(lk.curve)) if k not in set(int(x) for x in ks)]
+    if kind == lock_curve.BEZIER:
+        return _KindChange(ch, [tuple(map(float, lk.curve[k])) for k in keep], [list(arms[k]) for k in keep])
+    S = lock_curve.smooth_through(ch.spine)
+    S[0] = lk.curve[0]
+    return _KindChange(ch, [tuple(map(float, p)) for p in S], [])
 
 
 def remove_handles(node, picks: dict) -> dict:
@@ -4354,7 +6923,7 @@ def remove_handles(node, picks: dict) -> dict:
         lk = _lock_or_raise(data, lid)
         try:
             if lk.drawn:
-                ch = logic.delete_drawn_handles(lk.curve, lk.shares, ks, lk.tilt, lk.widths, lk.depths)
+                ch = _delete_drawn(lk, ks)
                 K = len(lk.curve)
             else:
                 rows = _measured_rows(node) if rows is None else rows
@@ -4371,6 +6940,7 @@ def remove_handles(node, picks: dict) -> dict:
         lk = data.lock(lid)
         if lk.drawn:
             lk.curve = [tuple(map(float, p)) for p in ch.spine]
+            lk.arms = getattr(ch, "arms", lk.arms)
         else:
             lk.spine = ch.spine
         lk.shares, lk.tilt, lk.widths, lk.depths = ch.shares, ch.tilt, ch.widths, ch.depths
@@ -4420,7 +6990,8 @@ def set_tilt(node, tilts: dict, add: bool = False) -> dict:
             if row is None:
                 raise KeyError(f"lock {lid} has no spine (not detected)")
             K = len(_handles_now(lk, row, unit)[0])
-        new_tilts[lid] = logic.set_tilts(lk.tilt, K, changes, add=add)     # ValueError for a handle outside 0..K-1
+        new_tilts[lid] = [limits.clamp_tilt(t) for t in
+                          logic.set_tilts(lk.tilt, K, changes, add=add)]     # ValueError for a handle outside 0..K-1
     for lid, new in new_tilts.items():
         lk = data.lock(lid)
         if new != list(lk.tilt):
@@ -4489,6 +7060,7 @@ def set_section(node, values: dict, which: str, mul: bool = False) -> dict:
     unit = _unit(node)
     rows = None
     new_values: dict[int, list[float]] = {}
+    tips: list[str] = []
     for lid, changes in given.items():
         lk = _lock_or_raise(data, lid)
         if lk.drawn:
@@ -4499,7 +7071,13 @@ def set_section(node, values: dict, which: str, mul: bool = False) -> dict:
             if row is None:
                 raise KeyError(f"lock {lid} has no spine (not detected)")
             K = len(_handles_now(lk, row, unit)[0])
-        new_values[lid] = logic.set_sections(getattr(lk, field_name), K, changes, mul=mul)
+        if lk.is_measured and K - 1 in changes:        # t225: its last handle is the tip (`set_tip`)
+            tips.append(lk.name)
+            changes = {k: v for k, v in changes.items() if k != K - 1}
+            if not changes:
+                continue
+        new = logic.set_sections(getattr(lk, field_name), K, changes, mul=mul)
+        new_values[lid] = logic.follow_tip(new) if lk.is_measured else new
     changed: list[int] = []
     for lid, new in new_values.items():
         lk = data.lock(lid)
@@ -4513,7 +7091,42 @@ def set_section(node, values: dict, which: str, mul: bool = False) -> dict:
         write_data(node, data, config.UNDO_SPINE[which])
     names = [data.lock(i).name for i in changed]
     word = "Width" if which == "width" else "Depth"
-    return {"locks": changed, "message": f"{word}: {', '.join(names)}" if names else f"{word}: nothing changed"}
+    said = f"{word}: {', '.join(names)}" if names else f"{word}: nothing changed"
+    if tips:
+        said += "; the tip is set apart (pick the last handle alone)"
+    return {"locks": changed, "message": said}
+
+
+def set_tip(node, values: dict, which: str, add: bool = False) -> dict:
+    """t225: how open the tip of measured locks is (their last handle), ONE undo step config.UNDO_SPINE["width" |
+    "thick"]. `values`: {lock id: share}, the share of the lock's width / depth (`which` "width" / "thick") left at its
+    end: 0 the hair meets in a point, 1 as wide as the lock before its tip, None back to the card's own tip. `add` adds it
+    to what the tip has (a viewport drag). Clamped to config.TIP_RANGE. Raises ValueError (nothing written) for a value
+    that is no number or a lock that is not measured (a drawn lock's tip is its Tip taper). Roots and regions are not
+    touched. Returns {"locks": ids changed, "message"}."""
+    if which not in ("width", "thick"):
+        raise ValueError(f"which {which!r}: 'width' or 'thick'")
+    side = "width" if which == "width" else "depth"
+    given = {}
+    for key, v in dict(values).items():
+        lid = _lock_id(key)
+        if isinstance(v, bool) or (v is None and add):
+            raise ValueError(f"lock {lid}: tip {side}: a number")
+        given[lid] = None if v is None else float(_finite(v, f"lock {lid}: tip {side}").reshape(-1)[0])
+    data = read_data(node)
+    changed = []
+    for lid, v in given.items():
+        lk = _lock_or_raise(data, lid)
+        if not lk.is_measured:
+            raise ValueError(f"{lk.name} is not a measured lock: its last handle has a Width and Depth \u00d7")
+        new = logic.clean_tip(v if v is None or not add else lk.tip_share(side) + v)
+        if new != getattr(lk, "tip_" + side):
+            setattr(lk, "tip_" + side, new)
+            changed.append(lid)
+    if changed:
+        write_data(node, data, config.UNDO_SPINE[which])
+    names = [data.lock(i).name for i in changed]
+    return {"locks": changed, "message": f"Tip {side}: {', '.join(names)}" if names else f"Tip {side}: nothing changed"}
 
 
 def picks(node):
@@ -4593,7 +7206,7 @@ def _default_group(data: model.GroomData, frozen, root) -> str:
     return data.groups[0].id if data.groups else DEFAULT_GROUP
 
 
-DRAWN_PREFIX = "drawn"     # a drawn lock's name: drawn_NN (the user, 2026-11-20)
+DRAWN_PREFIX = "drawn"     # a drawn lock with no group: drawn_NN; in a group <group>_NN (t147)
 
 
 def most_skin_group(data: model.GroomData, owners: Sequence[Sequence[int]]) -> str:
@@ -4611,14 +7224,20 @@ def most_skin_group(data: model.GroomData, owners: Sequence[Sequence[int]]) -> s
 
 
 def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: float = config.DRAWN_THICK_CM,
-              taper: float = config.DRAWN_TAPER_DEFAULT, group: str | None = None, name: str = "",
-              tol_cm: float = config.STROKE_TOL_CM) -> dict:
+              taper: float = config.DRAWN_TAPER_NEW, group: str | None = None, name: str = "",
+              tol_cm: float = config.STROKE_TOL_CM, handles: int | None = None, exact: bool = False,
+              label: str = "draw", kind: str | None = None, arms=None) -> dict:
     """A new lock drawn on bare skin along `stroke` (node space, root first; the root goes onto the skin), with
     its width, thickness and tip taper. ONE undo step "Draw lock" that also gives it its footprint (U3: the frozen
     region points within `logic.drawn_footprint_cm(width)` of its root, taken from the locks that owned them), so
     it has hair at once and only the locks that gave skin recook. Returns {"id", "name", "gave": [names of the
-    locks that gave skin], "gave_ids", "gap_cm", "count", "message"}."""
+    locks that gave skin], "gave_ids", "gap_cm", "count", "message"}. `exact` (the Pen, P3): `stroke` IS the
+    handles, kept as given (2 to config.HANDLES_MAX; under HANDLES_MIN the same curve at HANDLES_MIN equal lengths).
+    `kind` (t250, `lock_curve.KINDS`, None = through): a stroke's handles are fitted as today, then made that kind with
+    the same shape; the Pen's handles are that kind's own (Smooth: control points; Bezier: anchors with `arms`, one
+    [in xyz, out xyz] a handle, none = the Catmull-Rom's)."""
     import numpy as np
+    kind = lock_curve.clean_kind(kind)
     data = read_data(node)
     unit = _unit(node)
     width_cm = _in_range(width_cm, config.DRAWN_WIDTH_RANGE_CM, "width (cm)")
@@ -4638,16 +7257,65 @@ def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: f
     snap = _skin_snap(node)[0]
     Q = _stroke_on_skin(node, stroke, unit, snap)
     Q[0] = snap(Q[0])
-    H, gap = logic.stroke_handles(Q, unit, tol_cm)
+    if exact:
+        if len(Q) > config.HANDLES_MAX:
+            raise ValueError(f"handles: {len(Q)}, at most {config.HANDLES_MAX}")
+        H, gap = (Q, 0.0) if len(Q) >= config.HANDLES_MIN else logic.drawn_handle_count(Q, config.HANDLES_MIN, unit)
+    elif handles:
+        # D4 (P3): the Draw strip's Handles, a count at equal lengths (0 / None = Auto, the fewest within tol_cm)
+        if isinstance(handles, bool) or int(handles) != handles \
+                or not config.HANDLES_MIN <= int(handles) <= config.HANDLES_MAX:
+            raise ValueError(f"handles {handles!r}: a whole number {config.HANDLES_MIN} to {config.HANDLES_MAX}")
+        H = np.asarray(logic._fit_stroke(Q, int(handles)), dtype=float)
+        gap = logic.curve_gap(logic.curve_points(H), Q) * unit
+    else:
+        H, gap = logic.stroke_handles(Q, unit, tol_cm)
     H = np.asarray(H, dtype=float)
     H[0] = Q[0]
+    A: list = []
+    if kind != lock_curve.THROUGH:
+        if exact:
+            given = arms is not None and len(arms) == len(Q) == len(H)
+            if kind == lock_curve.BEZIER:
+                A = lock_curve.clean_arms(arms, len(H)) if given else \
+                    lock_curve.through_arms(H).reshape(len(H), 6).tolist()
+        else:
+            H, A, _g = lock_curve.convert(H, lock_curve.THROUGH, kind, unit_cm=unit)
+            H = np.asarray(H, dtype=float)
+            H[0] = Q[0]
+            gap = logic.curve_gap(lock_curve.points(H, kind, A), Q) * unit
+
+    def edit(lk):
+        if kind != lock_curve.THROUGH:
+            lk.curve_kind = kind
+            lk.arms = [list(a) for a in A]
+            lk.drawn_arms = [list(a) for a in A]
     lk, gave, gave_ids, no_regions = _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name,
-                                                config.UNDO_SPINE["draw"])
-    msg = f"Drew {lk.name}" + (f"; skin from {', '.join(gave)}" if gave else "") + _gap_text(gap, len(H), tol_cm)
+                                                config.UNDO_SPINE[label], edit)
+    took = "shares skin with" if _regions_by_older_rule(node) else "skin from"     # older rule: nobody loses skin
+    msg = f"Drew {lk.name}" + (f"; {took} {', '.join(gave)}" if gave else "") + _gap_text(gap, len(H), tol_cm)
     if no_regions:
         msg += "; no regions yet: Update regions gives it skin"
     return {"id": lk.id, "name": lk.name, "gave": gave, "gave_ids": gave_ids, "gap_cm": float(gap),
             "count": int(len(H)), "message": msg}
+
+
+def pen_lock(node, handles, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: float = config.DRAWN_THICK_CM,
+             taper: float = config.DRAWN_TAPER_NEW, twin=None, group: str | None = None, name: str = "",
+             kind: str | None = None, arms=None, twin_arms=None) -> dict:
+    """The Pen's lock (P3): a drawn lock with exactly `handles` (node space, root first, the root snapped onto the
+    skin; `draw_lock(exact=True)`), and with `twin` (the Mirror X twin's handles) a second one, both in ONE undo step
+    "Pen lock". Returns draw_lock's result, with "twin" (the twin's) when one was drawn."""
+    with hou.undos.group(config.UNDO_SPINE["pen"]):
+        res = draw_lock(node, handles, width_cm, thick_cm, taper, group, name, exact=True, label="pen", kind=kind,
+                        arms=arms)
+        if twin is not None:
+            if twin_arms is None and arms is not None:
+                twin_arms = lock_curve.mirror_arms(arms)
+            res["twin"] = draw_lock(node, twin, width_cm, thick_cm, taper, group, exact=True, label="pen", kind=kind,
+                                    arms=twin_arms)
+            res["message"] += f"; its Mirror X twin {res['twin']['name']}"
+    return res
 
 
 def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edit=None):
@@ -4668,25 +7336,39 @@ def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edi
         owners = frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS)
         sel, gave_ids = footprint_owners(P, owners, Q0, drawn_root_oval(P, H, _unit(node), width_cm, thick_cm))
     # its group: the group of the lock that gave it most skin (the user, 2026-11-20; it resolves that group's
-    # settings); named drawn_NN
+    # settings); named after that group (<group>_NN, t147), drawn_NN without one
     if group is None:
         group = most_skin_group(data, [owners[i] for i in sel]) or _default_group(data, frozen, Q0)
     if not name:
-        name = logic.lock_name(DRAWN_PREFIX, [x.name for x in data.locks] + [o.name for o in data.orphans])
+        g = data.group(group)   # t147: named after its group (hair_top_NN), drawn_NN only without one
+        prefix = logic.drawn_lock_prefix(group, g.name if g is not None else None, DRAWN_PREFIX)
+        name = logic.lock_name(prefix, [x.name for x in data.locks] + [o.name for o in data.orphans])
     lk = data.add_drawn_lock(group, H.tolist(), width_cm, thick_cm, taper, name)
+    # t152 (the user's pick C), t168: the nearest lock's Exclusive and Root spread (its group first), not All locks'
+    # (`logic.NEIGHBOUR_SETTINGS`)
+    nb = logic.drawn_neighbour(Q0, group, [(x.id, x.group, x.root) for x in data.locks if x.id != lk.id])
+    lk.overrides.update(logic.new_drawn_overrides(data.resolve(lk.id), data.resolve(nb) if nb is not None else None))
     if edit is not None:
         edit(lk)
     data.pending_split(take=True)
     has_regions = frozen is not None and len(frozen.iterPoints()) > 0
     with hou.undos.group(label):
-        node.parm(config.DATA_PARM).set(data.to_json())
+        grooming_store.store(node, data)
         res = update_regions(node, data, {lk.id}) if has_regions else {"mode": "none"}
         if res["mode"] == "none":
             data.regions_stale, data.stale_why = stale_before
-            node.parm(config.DATA_PARM).set(data.to_json())
+            grooming_store.store(node, data)
+            if not has_regions and not hair_wired(node):
+                # t151: with no hair mesh there is no Detect to make the first split, so the first drawn lock makes
+                # it, in the same undo step (as Detect does); with a mesh wired nothing changes
+                split_regions(node)
+                has_regions = True
+            elif has_regions and _regions_by_older_rule(node):
+                # F5 (W8): the local update leaves an older rule's split alone, so the lock had no skin and no hair
+                _edit_old_split(node, sel, add=lk.id)
     if res["mode"] != "none":
-        # note 30: the new lock takes skin by the split rule (its oval, then Influence where its mesh lies over the
-        # skin), the skin near it split again; who gave skin = the locks that left a prim it now holds
+        # note 30: the new lock takes skin by the split rule (its root area), the skin near it split again; who gave
+        # skin = the locks that left a prim it now holds
         after = node.parm(PARM_REGIONS).evalAsGeometry().pointIntListAttribValues(ATTR_LOCK_OWNERS)
         gave_set: set[int] = set()
         if len(after) == len(owners):
@@ -4716,16 +7398,23 @@ def lock_record(node, lock_id: int) -> dict:
     rec = {"source": lk.name, "group": lk.group, "points": h["points"], "frame": h["frame"], "tilt": list(h["tilt"]),
            "widths": list(h["width"]), "depths": list(h["thick"]), "drawn": bool(lk.drawn),
            "shares": list(lk.shares)}
+    if lk.is_measured:
+        rec["tip"] = [lk.tip_width, lk.tip_depth]          # t225 (Paste shape on a measured lock)
     if lk.drawn:
         rec.update(width_cm=lk.width_cm, depth_cm=lk.depth_cm, taper=lk.taper, width_ramp=list(lk.width_ramp),
                    depth_ramp=list(lk.depth_ramp), card_widths=list(rec["widths"]),
-                   card_depths=list(rec["depths"]))
+                   card_depths=list(rec["depths"]), kind=lk.curve_args()[0], arms=[list(a) for a in lk.arms])
         return rec
     geo = _cooked(node, NODE_SPINES)
     row = _spine_rows(geo).get(lk.id)
     pr = geo.prim(row["prim"])
     W = np.array([v.point().floatAttribValue("lock_width") for v in pr.vertices()]) * unit
     T = np.array([v.point().floatAttribValue("lock_thick") for v in pr.vertices()]) * unit
+    if lk.tipped and geo.findPrimAttrib(config.ATTR_TIP_QW) is not None:    # t225: a drawn copy keeps the open tip
+        qw, qd = (np.array(pr.attribValue(a)) for a in (config.ATTR_TIP_QW, config.ATTR_TIP_QD))
+        if len(qw) == len(W) and len(qd) == len(T):
+            iw, it = pr.attribValue(config.ATTR_TIP_REF)
+            W, T = np.maximum(W + W[iw] * qw, 0.0), np.maximum(T + T[it] * qd, 0.0)
     S = logic.arc_lengths(row["P"])
     S = S / max(float(S[-1]), 1e-12)
     shares = logic.handle_shares(K) if K > 1 else np.array([0.0])
@@ -4767,6 +7456,8 @@ def _lock_from_record(node, rec: dict, root, label: str, verb: str) -> dict:
 
     def edit(lk):
         K = len(H)
+        if rec.get("effects_of") is not None:      # Duplicate: the effects lying on the lock itself come along
+            data.copy_lock_effects(int(rec["effects_of"]), lk.id)
         lk.tilt = logic.clean_tilts(logic.resample_tilts(rec.get("tilt") or [], K) if logic.tilted(rec.get("tilt"))
                                     else [])
         lk.widths = logic.resample_sections(rec.get("card_widths", rec.get("widths")) or [], K)
@@ -4775,6 +7466,14 @@ def _lock_from_record(node, rec: dict, root, label: str, verb: str) -> dict:
         lk.depths = logic.resample_sections(_rec_get(rec, "card_depths", "card_thicks",
                                                      _rec_get(rec, "depths", "thicks")) or [], K)
         lk.shares = _rec_shares(rec, K)
+        kind = rec.get("kind") or lock_curve.THROUGH         # t250: a copy keeps its curve kind and arms
+        if kind in lock_curve.KINDS and kind != lock_curve.THROUGH:
+            A = rec.get("arms") or []
+            if kind == lock_curve.BEZIER and len(A) != K:
+                A = lock_curve.through_arms(H).reshape(K, 6).tolist()
+            lk.curve_kind = kind
+            lk.arms = [list(map(float, a)) for a in A] if kind == lock_curve.BEZIER else []
+            lk.drawn_arms = [list(a) for a in lk.arms]
     group = rec.get("group") if rec.get("group") in {g.id for g in data.groups} else None
     lk, gave, gave_ids, no_regions = _new_drawn(
         node, data, H, _in_range(rec["width_cm"], config.DRAWN_WIDTH_RANGE_CM, "width (cm)"),
@@ -4791,7 +7490,7 @@ def duplicate_lock(node, lock_id: int) -> dict:
     its root beside the source's on the skin (1.2 x its width along the root's width axis), ONE undo step
     "Duplicate lock" with its footprint. Returns as draw_lock."""
     import numpy as np
-    rec = lock_record(node, lock_id)
+    rec = dict(lock_record(node, lock_id), effects_of=_lock_id(lock_id))
     unit = _unit(node)
     h = lock_handles(node, [_lock_id(lock_id)])[_lock_id(lock_id)]
     axis = np.asarray(h["axes"][1], dtype=float)
@@ -4835,6 +7534,8 @@ def paste_shape(node, rec: dict, lock_ids: Iterable[int]) -> dict:
         lk.widths = logic.resample_sections(rec.get("widths") or [], K)
         lk.depths = logic.resample_sections(_rec_get(rec, "depths", "thicks") or [], K)
         lk.shares = _rec_shares(rec, K)
+        if lk.is_measured and rec.get("tip"):
+            lk.tip_width, lk.tip_depth = rec["tip"]
         changed.append(lid)
     if changed:
         write_data(node, data, config.UNDO_SPINE["paste_shape"])
@@ -4941,6 +7642,68 @@ def give_back(owners: Sequence[Sequence[int]], gone: set[int]) -> tuple[list[int
     return freed, kept
 
 
+def add_owner(owners: Sequence[int], values: dict, lock_id: int) -> tuple[list[int], dict]:
+    """Pure: one frozen region point with `lock_id` added as a co-owner that takes nothing from the others (an older
+    rule's split). `owner_div`, what each owner's density is divided by, keeps every old owner's divisor (its own,
+    else by `owner_weight`, else the number of owners) and gives the new one 1: their strands do not change and the
+    new lock grows at full density. `owner_dist` gets -1 (not measured); `owner_weight` is left as it is."""
+    out = dict(values)
+    n = len(owners)
+    if lock_id in owners:
+        return list(owners), out
+    if len(out.get("owner_dist", ())) == n and "owner_dist" in out:
+        out["owner_dist"] = list(out["owner_dist"]) + [-1.0]
+    if n:
+        div, w = list(out.get("owner_div") or ()), list(out.get("owner_weight") or ())
+        if len(div) != n:
+            div = [sum(w) / max(x, 1e-6) for x in w] if len(w) == n else [float(n)] * n
+        out["owner_div"] = div + [1.0]
+    return list(owners) + [lock_id], out
+
+
+def drop_owners(owners: Sequence[int], values: dict, gone: set[int]) -> tuple[list[int], dict]:
+    """Pure: one frozen region point without the `gone` locks, its per-owner arrays cut alike. An `owner_div` that
+    only says the number of owners is emptied again (as before `add_owner`)."""
+    keep = [k for k, o in enumerate(owners) if o not in gone]
+    out = {n: [v[k] for k in keep] if len(v) == len(owners) else list(v) for n, v in values.items()}
+    if out.get("owner_div") and all(x == len(keep) for x in out["owner_div"]):
+        out["owner_div"] = []
+    return [owners[k] for k in keep], out
+
+
+def _edit_old_split(node, points=(), add: int | None = None, gone: set[int] | None = None) -> int:
+    """A split made by an older rule is never split again piece by piece (`update_regions` leaves it until Update
+    regions), so a drawn lock's skin is written into it directly: `add` joins the owners of `points` (nobody loses a
+    prim or a strand), and `gone` (a deleted drawn lock) leaves every point it is in, which puts those points back as they were.
+    Call inside the edit's undo step. Returns how many points changed."""
+    parm = node.parm(PARM_REGIONS)
+    frozen = hou.Geometry(parm.evalAsGeometry())
+    if add is not None and frozen.findPointAttrib(ATTR_OWNER_DIV) is None:
+        frozen.addArrayAttrib(hou.attribType.Point, ATTR_OWNER_DIV, hou.attribData.Float)
+    pts = frozen.points()
+    owners = frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS)
+    arrays = {n: frozen.pointFloatListAttribValues(n) for n in (ATTR_OWNER_DIST, ATTR_OWNER_DIV, ATTR_OWNER_WEIGHT)
+              if frozen.findPointAttrib(n) is not None}
+    primary = frozen.findPointAttrib(config.ATTR_LOCK_OWNER) is not None
+    rows = points if add is not None else [i for i, own in enumerate(owners) if set(own) & gone]
+    changed = 0
+    for i in rows:
+        values = {n: list(a[i]) for n, a in arrays.items()}
+        own, new = (add_owner(list(owners[i]), values, add) if add is not None
+                    else drop_owners(list(owners[i]), values, gone))
+        if own == list(owners[i]):
+            continue
+        pts[i].setAttribValue(ATTR_LOCK_OWNERS, own)
+        if primary:
+            pts[i].setAttribValue(config.ATTR_LOCK_OWNER, own[0] if own else config.NO_OWNER)
+        for n, v in new.items():
+            pts[i].setAttribValue(n, v)
+        changed += 1
+    if changed:
+        parm.set(frozen)
+    return changed
+
+
 def delete_drawn_locks(node, lock_ids: Iterable[int]) -> dict:
     """Delete drawn locks, ONE undo step "Delete drawn lock" that also gives their skin back (the user,
     2026-11-20): the regions are split again where their going can change them (note 30, `update_regions`: the
@@ -4964,12 +7727,14 @@ def delete_drawn_locks(node, lock_ids: Iterable[int]) -> dict:
     took: set[int] = set()
     data.pending_split(take=True)
     with hou.undos.group(config.UNDO_SPINE["delete"]):
-        node.parm(config.DATA_PARM).set(data.to_json())
+        grooming_store.store(node, data)
         # note 30: the skin they held, and only what their going can change, split again (the full split's owners)
         res = update_regions(node, data, set(done)) if before is not None else {"mode": "none"}
         if res["mode"] == "none":
             data.regions_stale, data.stale_why = stale_before
-            node.parm(config.DATA_PARM).set(data.to_json())
+            grooming_store.store(node, data)
+            if before is not None and _regions_by_older_rule(node):
+                _edit_old_split(node, gone=set(done))
     if before is not None and res["mode"] != "none":
         after = node.parm(PARM_REGIONS).evalAsGeometry().pointIntListAttribValues(ATTR_LOCK_OWNERS)
         if len(after) == len(before):
@@ -4991,6 +7756,13 @@ def edited_ids(node) -> list[int]:
 def drawn_ids(node) -> list[int]:
     """Locks drawn on the skin."""
     return [lk.id for lk in read_data(node).locks if lk.drawn]
+
+
+def hair_wired(node) -> bool:
+    """A rest hair mesh is wired into input "Hair mesh (rest)" (index 1). Optional since t151: without it the node
+    grooms drawn locks on the scalp alone (the HDA's `hair_mesh_wired` switch feeds an empty geometry)."""
+    ins = node.inputs()
+    return len(ins) > 1 and ins[1] is not None
 
 
 def scalp_wired(node) -> bool:
@@ -5063,6 +7835,33 @@ def set_overlays(node, scalp: bool, source: str) -> None:
     _OVERLAYS[node.path()] = made
 
 
+def overlays_lost(node) -> bool:
+    """t164 (the user's report: Display > Scalp gone after Esc left Edit points, and not back on entering again): a
+    viewer state change (ours, Paint, Houdini's own tools) disables every SimpleDrawable of the viewer made before it,
+    entering and leaving alike, and nothing enables them again. True when one of this node's overlays is so (or its
+    viewer went), so the panel's poll draws them again."""
+    for d in _OVERLAYS.get(node.path(), []):
+        try:
+            if not d.enabled():
+                return True
+        except (hou.Error, RuntimeError):
+            return True
+    return False
+
+
+def viewer_states() -> tuple:
+    """t172c: the state each Scene Viewer is in, in pane order: the panel redraws lost overlays again only when this
+    changes, never in a loop (`GroomController.poll_overlays`)."""
+    out = []
+    for pane in hou.ui.paneTabs() if hou.isUIAvailable() else ():
+        if pane.type() == hou.paneTabType.SceneViewer:
+            try:
+                out.append(str(pane.currentState()))
+            except hou.Error:
+                out.append("")
+    return tuple(out)
+
+
 def show_help(node) -> None:
     """The node's help page in Houdini's help browser (W1, note 59)."""
     hou.ui.displayNodeHelp(node.type())
@@ -5119,11 +7918,12 @@ def spines_from_publish(data: model.GroomData, published: model.GroomData) -> tu
     here ever had that id (the id seeds its scatter: the same hair), else a new one. Regions are marked out of date.
     Returns (new data, {"edited": names, "drawn": names, "not_found": names})."""
     out = model.GroomData.from_json(data.to_json())
-    by_name = {lk.name: lk for lk in out.locks if not lk.drawn}
+    by_name = {lk.mesh_name or lk.name: lk for lk in out.locks if not lk.drawn}   # t247: a renamed lock: its piece
     got = {"edited": [], "drawn": [], "not_found": []}
     for p in published.locks:
         if p.drawn:
-            same = next((lk for lk in out.locks if lk.drawn and lk.name == p.name and lk.curve == p.curve), None)
+            same = next((lk for lk in out.locks if lk.drawn and lk.curve == p.curve
+                         and (lk.name == p.name or lk.id == p.id)), None)      # t247: renamed since
             if same is not None:
                 # the same drawn lock is here already: the publish's tilt still comes in, as a mesh lock's does
                 # (t97 should-fix 2: it was dropped silently); a publish without one keeps the scene's
@@ -5138,14 +7938,16 @@ def spines_from_publish(data: model.GroomData, published: model.GroomData) -> tu
                 lk.group = out.groups[0].id if out.groups else DEFAULT_GROUP
             out.locks.append(lk)
             out.note_ids()
+            out.copy_lock_effects(p.id, lk.id, published)
             got["drawn"].append(lk.name)
         elif p.edited or p.handles is not None:
-            lk = by_name.get(p.name)
+            lk = by_name.get(p.mesh_name or p.name)
             if lk is None:
                 got["not_found"].append(p.name)
                 continue
             lk.spine, lk.handles, lk.tilt = list(p.spine), p.handles, list(p.tilt)
             lk.shares = list(p.shares)          # note 28: uneven handles go with the edit
+            lk.tip_width, lk.tip_depth = p.tip_width, p.tip_depth      # t225
             if p.edited:
                 got["edited"].append(p.name)
     if got["drawn"] or got["edited"]:
@@ -5165,6 +7967,9 @@ def import_spines(node, tool_dir: str) -> dict:
     return got
 
 
+_DRAWN_MEMO: dict[int, dict] = {}   # node session id -> {inputs of a drawn lock's spine: drawn_spine_arrays' result}
+
+
 def cook_drawn_locks(sop) -> None:
     """Python SOP "drawn_locks" (after spine_edit): every lock drawn on the skin (v0.2b) becomes one more spine,
     shaped like the measured ones (the same point count and attributes), piece -1 (no mesh), `drawn` 1, with its
@@ -5174,7 +7979,7 @@ def cook_drawn_locks(sop) -> None:
     import numpy as np
     top = sop.parent()
     geo = sop.geometry()
-    data = read_data(top)
+    data = view_data(top)     # t169 round 4: read only, no copy
     drawn = [lk for lk in data.locks if lk.drawn and len(lk.curve) >= 2]
     flags = geo.primIntAttribValues(config.ATTR_EDITED) if geo.findPrimAttrib(config.ATTR_EDITED) else ()
     edited_ids = [lid for lid, e in zip(geo.primIntAttribValues(config.ATTR_LOCK_ID), flags) if e] if flags else []
@@ -5196,6 +8001,7 @@ def cook_drawn_locks(sop) -> None:
         if geo.findPrimAttrib(name) is None:
             geo.addAttrib(hou.attribType.Prim, name, default)
     tilt_attr = geo.findPrimAttrib(config.ATTR_EDIT_TILT)
+    ramp_attr = geo.findPrimAttrib(config.ATTR_STRAND_RAMP)
     share_attr = geo.findPrimAttrib(config.ATTR_EDIT_SHARE)
     section_attrs = {name: geo.findPrimAttrib(name) for name in (config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK)}
     for name, default in (("curveu", 0.0), ("tangentu", (0.0, 0.0, 0.0)), ("lock_axis", (0.0, 0.0, 0.0)),
@@ -5203,25 +8009,33 @@ def cook_drawn_locks(sop) -> None:
                           ("lock_twist", 0.0)):
         if geo.findPointAttrib(name) is None:
             geo.addAttrib(hou.attribType.Point, name, default)
+    # t148: each drawn lock's arrays kept by everything they are made from (its curve, section, settings, the rest
+    # scalp's cook): a density or frizz edit recooked this node and remade them all (Goat, 11 drawn locks: ~40 of its
+    # ~45 ms, catmull_rom and nearestPrim)
+    scalp_in = sop.inputs()[1] if len(sop.inputs()) > 1 else None
+    scalp_key = (scalp_in.sessionId(), scalp_in.cookCount()) if scalp_in is not None else None
+    memo = _DRAWN_MEMO.setdefault(top.sessionId(), {})
+    used: dict = {}
+    first_new = geo.intrinsicValue("pointcount")
+    made = []           # t201 P47: each drawn lock's arrays, their point attributes written in one call each below
     for k, lk in enumerate(drawn):
         s = data.resolve(lk.id)
-        on = nrm = None
-        if scalp is not None and len(scalp.iterPrims()):
-            hit = scalp.nearestPrim(hou.Vector3(*lk.curve[0]))
-            if hit[0] is not None:
-                on, nrm = tuple(hit[0].positionAtInterior(hit[1], hit[2])), tuple(hit[0].normal())
-        a = drawn_spine_arrays(lk.curve, n, unit, lk.width_cm, lk.depth_cm, lk.taper, s.get("width_mult", 1.0),
-                               s.get("depth_mult", 1.0), s.get("twist_add", 0.0), on, nrm,
-                               lk.width_ramp, lk.depth_ramp)
+        key = (scalp_key, repr(lk.curve), n, unit, lk.width_cm, lk.depth_cm, lk.taper, s.get("width_mult", 1.0),
+               s.get("depth_mult", 1.0), s.get("twist_add", 0.0), repr(lk.width_ramp), repr(lk.depth_ramp),
+               lk.curve_kind, repr(lk.arms))
+        a = memo.get(key)
+        if a is None:
+            on = nrm = None
+            if scalp is not None and len(scalp.iterPrims()):
+                hit = scalp.nearestPrim(hou.Vector3(*lk.curve[0]))
+                if hit[0] is not None:
+                    on, nrm = tuple(hit[0].positionAtInterior(hit[1], hit[2])), tuple(hit[0].normal())
+            a = drawn_spine_arrays(lk.curve, n, unit, lk.width_cm, lk.depth_cm, lk.taper, s.get("width_mult", 1.0),
+                                   s.get("depth_mult", 1.0), s.get("twist_add", 0.0), on, nrm,
+                                   lk.width_ramp, lk.depth_ramp, *lk.curve_args())
+        used[key] = a
         pts = geo.createPoints([tuple(p) for p in a["P"]])
-        for i, pt in enumerate(pts):
-            pt.setAttribValue("curveu", float(a["curveu"][i]))
-            pt.setAttribValue("tangentu", tuple(a["tangent"][i]))
-            pt.setAttribValue("lock_axis", tuple(a["axis"][i]))
-            pt.setAttribValue("lock_minor", tuple(a["minor"][i]))
-            pt.setAttribValue("lock_width", float(a["width"][i]))
-            pt.setAttribValue("lock_thick", float(a["thick"][i]))
-            pt.setAttribValue("lock_twist", float(a["twist"][i]))
+        made.append(a)
         poly = geo.createPolygon(is_closed=False)
         for pt in pts:
             poly.addVertex(pt)
@@ -5235,6 +8049,8 @@ def cook_drawn_locks(sop) -> None:
             if isinstance(value, (list, tuple)) and attr.size() != len(value):
                 continue
             poly.setAttribValue(attr, value)
+        if attrs[config.ATTR_STRAND_RAMP][k] and ramp_attr is not None:
+            poly.setAttribValue(ramp_attr, attrs[config.ATTR_STRAND_RAMP][k])
         tilt = logic.flat_tilts(lk.tilt)
         if tilt and tilt_attr is not None:
             poly.setAttribValue(tilt_attr, tilt)       # the strands turn after strand_smooth as a mesh lock's do
@@ -5244,6 +8060,16 @@ def cook_drawn_locks(sop) -> None:
                 poly.setAttribValue(section_attrs[name], flat)     # B7': as a mesh lock's (edit_section)
         if lk.shares and share_attr is not None:
             poly.setAttribValue(share_attr, logic.flat_shares(lk.shares))   # note 28: where its tilts / sections sit
+    _DRAWN_MEMO[top.sessionId()] = used      # only this cook's: an undo's state is cheap to make again
+    # the new points are the last ones, in the order made: each attribute's values for them in one write (a
+    # setAttribValue a point was ~3,700 calls on the Goat's 11 drawn locks, 14 ms of every edit's cook)
+    for name, src, size in (("curveu", "curveu", 1), ("tangentu", "tangent", 3), ("lock_axis", "axis", 3),
+                            ("lock_minor", "minor", 3), ("lock_width", "width", 1), ("lock_thick", "thick", 1),
+                            ("lock_twist", "twist", 1)):
+        values = list(geo.pointFloatAttribValues(name))
+        new = [float(x) for a in made for x in np.asarray(a[src], dtype=np.float64).reshape(-1)[:len(a["P"]) * size]]
+        values[first_new * size:] = new
+        geo.setPointFloatAttribValues(name, values)
 
 
 def radial_on() -> bool:
@@ -5259,37 +8085,45 @@ def radial_off() -> bool:
 
 
 
-def rig_bone_info(node, lock_id: int) -> str:
-    """v0.4 W3: Guide Properties' "Bones" meta ("6, frozen at v003"; "" before the lock's first rig publish)."""
+def rig_bone_info(node, lock_id: int, data: model.GroomData | None = None) -> str:
+    """v0.4 W3: Guide Properties' "Bones" meta ("6, frozen at v003"; "" before the lock's first rig publish). `data`:
+    the groom when the caller has just read it."""
     from apps.houdini import grooming_rig
-    return grooming_rig.bone_info(read_data(node), lock_id)
+    return grooming_rig.bone_info(data or view_data(node), lock_id)
 
 
 __all__ = [
     "radial_on", "radial_off",
     "undo_cache_usage",
-    "find_nodes", "create_node", "read_data", "write_data", "write_data_live", "lock_infos", "detect", "split_regions",
+    "find_nodes", "selected_groom_nodes", "select_node", "show_in_network", "create_node", "read_data", "outside_stamp", "write_data", "write_data_live", "lock_infos", "detect", "split_regions",
     "set_display", "display_state", "selected_lock_ids", "select_locks", "publish_context", "publish",
-    "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
+    "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "outside_oval", "inject_measured", "measure_again", "measure_locks", "measure_offer", "measure_records", "measured_by", "measure_summary", "section_edits", "unmeasured_ids", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "set_carried", "carried_ids", "xray_opacity", "set_xray_opacity", "others_mode", "set_others_mode", "edit_xray", "set_edit_xray", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlays_lost", "viewer_states", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
     "set_excluded",
+    "edit_whorls",
     # v0.2a density masks (apps/houdini/grooming_masks.py)
     "mask_add", "mask_remove", "mask_move", "mask_set", "mask_fill", "mask_clear", "mask_invert", "mask_values",
-    "mask_cover", "mask_dropped",
+    "mask_cover",
     "mask_stroke", "mask_problem", "mask_rebake", "set_brush", "brush", "paint_enter", "paint_exit", "paint_layer",
     "import_masks", "masks_from_publish",
     # v0.2b control points and drawn locks (the viewer state B3 and the panel B4)
-    "lock_handles", "lock_spines", "set_points", "reset_points", "rotate_points", "scale_points", "set_handle_count", "insert_handle", "remove_handles",
+    "lock_handles", "lock_spines", "set_points", "set_curve_kind", "convert_cards", "measure_from_card", "reset_points", "rotate_points", "scale_points", "set_handle_count", "insert_handle", "remove_handles",
     "handle_share_at", "redraw_lock",
-    "set_tilt", "picks", "set_picks", "edit_tilt_values", "set_section", "edit_section_values", "lock_shapes",
+    "set_tilt", "picks", "set_picks", "edit_tilt_values", "set_section", "set_tip", "edit_tip_values", "edit_section_values", "lock_shapes",
     "lock_record", "duplicate_lock", "paste_lock", "paste_shape", "remove_locks", "shown_as_mesh",
-    "draw_lock", "set_drawn", "drawn_ramp", "set_drawn_ramp", "delete_drawn_locks", "edited_ids", "drawn_ids", "scalp_wired", "animated_scalp", "current_frame",
+    "draw_lock", "pen_lock", "set_drawn", "drawn_ramp", "set_drawn_ramp", "delete_drawn_locks", "edited_ids", "drawn_ids", "hair_wired", "scalp_wired", "animated_scalp", "current_frame",
     "import_spines", "spines_from_publish", "spine_record", "NODE_SPINES_MEASURED", "NODE_MESH_CARRIED",
     # v0.3 effects stack, the panel's part (B3; apps/houdini/grooming_effects.py)
-    "effects_add", "effects_remove", "effects_move", "effects_set", "effects_mask_add", "effects_mask_move",
+    "effects_add", "effects_copy", "effects_put", "effects_rehome", "effects_step", "effects_remove", "effects_move",
+    "effects_set", "effects_mask_add", "effects_mask_move",
     "effects_section", "effects_outline_add", "effects_outline_set", "effects_outline_remove",
     "effects_solo", "effects_solo_ids", "effects_view", "effects_view_id", "effects_network",
     # v0.3 W2C: the scalp's grid and a new scalp (apps/houdini/grooming_scalp.py; notes 33 / 36 / 37)
     "grid_info", "set_grid", "scalp_change", "fit_to_new_scalp",
+    # v0.4: the setting rows' node settings
+    "set_node_setting",
     # v0.4 W3: the hair rig (apps/houdini/grooming_rig.py)
     "rig_review", "rename_bones", "set_bones_overlay", "bones_shown", "joint_near", "rig_bone_info",
+    "rig_auto_sides", "adopt_rig", "rename_check",
+    # v0.4 W5: the shot from the animated rig mesh (apps/houdini/grooming_shot.py)
+    "shot_status",
 ]

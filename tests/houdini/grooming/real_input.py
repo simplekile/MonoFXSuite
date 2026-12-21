@@ -19,7 +19,7 @@ user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
 INPUT_MOUSE, INPUT_KEYBOARD = 0, 1
-KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP = 0x0001, 0x0002
+KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE = 0x0001, 0x0002, 0x0008
 MOUSEEVENTF_MOVE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x0001, 0x0002, 0x0004
 MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_VIRTUALDESK = 0x8000, 0x4000
 
@@ -100,9 +100,19 @@ def _send(*inputs) -> None:
         raise Abort(f"SendInput sent {n} of {len(inputs)} (error {ctypes.get_last_error()})")
 
 
+# t175: how a key goes out. "vk" (virtual key + its scan code, as before) or "scan" (KEYEVENTF_SCANCODE, wVk 0: Windows
+# turns the scan code into the key, as a keyboard does). `ime_guard.probe` keeps the first one an IME hook leaves alone,
+# or stops the run. A VK_PACKET (KEYEVENTF_UNICODE) passes UniKey, but Houdini's own hotkeys ignore it (t175: R and E
+# left the handle in Move while the HUD, which reads Qt's key, said Rotate / Scale), so it is not a mode.
+KEY_MODE = ["vk"]
+
+
 def _key_input(vk: int, up: bool) -> INPUT:
     scan = user32.MapVirtualKeyW(vk, 0)
     flags = (KEYEVENTF_KEYUP if up else 0) | (KEYEVENTF_EXTENDEDKEY if vk in EXTENDED else 0)
+    if KEY_MODE[0] == "scan":
+        flags |= KEYEVENTF_SCANCODE
+        vk = 0
     return INPUT(type=INPUT_KEYBOARD, u=_U(ki=KEYBDINPUT(wVk=vk, wScan=scan, dwFlags=flags, time=0, dwExtraInfo=0)))
 
 
@@ -172,6 +182,8 @@ def type_text(text: str) -> None:
             tap("minus")
         elif ch == ".":
             tap("period")
+        elif ch == " ":
+            tap("space")
         else:
             tap(ch.lower())
 
@@ -209,7 +221,8 @@ def move(gx: float, gy: float, check_user: bool = True) -> None:
     move_phys(*to_phys(gx, gy), check_user=check_user)
 
 
-def button(down: bool) -> None:
+def button(down: bool, right: bool = False) -> None:
+    """The left (or, t147, the right) mouse button at the cursor."""
     px, py = cursor()
     if down:
         _need_foreground("press")
@@ -219,9 +232,10 @@ def button(down: bool) -> None:
         # still release (a held button must not stay down), it goes where the press went
         pass
     _send(INPUT(type=INPUT_MOUSE, u=_U(mi=MOUSEINPUT(dx=0, dy=0, mouseData=0,
-                                                     dwFlags=MOUSEEVENTF_LEFTDOWN if down else MOUSEEVENTF_LEFTUP,
+                                                     dwFlags=(0x0008 if down else 0x0010) if right else
+                                                     MOUSEEVENTF_LEFTDOWN if down else MOUSEEVENTF_LEFTUP,
                                                      time=0, dwExtraInfo=0))))
-    LOG.append((time.perf_counter(), "down" if down else "up", (px, py)))
+    LOG.append((time.perf_counter(), ("r" if right else "") + ("down" if down else "up"), (px, py)))
 
 
 def _describe(hwnd) -> str:

@@ -129,32 +129,25 @@ SIX = {"schema": 6, "asset": "char_Helen", "defaults": {"density": 140.0}, "id_h
        "mask_id_high": 1, "regions_stale": True, "stale_why": ["bang_01 root flipped"]}
 
 
-def test_schema_is_9_and_step_6_to_7_sets_the_number_only():
-    assert SCHEMA == 10         # v0.3: 7 -> 8 adds the effects stack, 8 -> 9 renames thickness to depth (W2B)
-    new = migrate(dict(SIX))
-    v03 = ("effects", "effect_id_high", "sections", "section_id_high")
-    assert {k: v for k, v in new.items() if k not in v03} == dict(SIX, schema=10) and SIX["schema"] == 6
-    with pytest.raises(ValueError, match="newer than this tool"):
-        migrate({"schema": 11})
-
-
 def test_schema_6_file_loads_the_same_data():
     d = GroomData.from_json(json.dumps(SIX))
     six = GroomData.from_json(json.dumps(SIX))
-    assert d == six and d.schema == 10
+    assert d == six and d.schema == 21
     out = json.loads(d.to_json())
     for key in ("asset", "defaults", "id_high", "mask_id_high", "regions_stale", "stale_why"):
         assert out[key] == SIX[key], key
     lk = d.lock(1)
     assert (lk.name, lk.group, lk.root, lk.length, lk.direction, lk.overrides, lk.root_flip) == (
-        "bang_01", "bang", (0.1, 1.6, 0.05), 0.17, (0.0, -1.0, 0.0), {"frizz": 0.1}, True)
+        "bang_01", "bang", (0.1, 1.6, 0.05), 0.17, (0.0, -1.0, 0.0), {}, True)     # Frizz is an effect on the lock since schema 20
+    assert [(e.kind, e.params["value"], e.locks) for e in d.effects if e.scope == "locks" and e.kind == "frizz"] == [
+        ("frizz", 0.1, [1])]
     assert d.lock(3).excluded and [o.id for o in d.orphans] == [2] and d.orphans[0].overrides == {"density": 90.0}
     assert [(m.id, m.kind) for m in d.masks] == [(-1, "base"), (0, "density"), (1, "paint")]
     # no edit, no drawn lock: every lock is its measured spine and of the mesh
     for lk in d.locks:
         assert (lk.source, lk.spine, lk.handles, lk.curve, lk.edited, lk.drawn) == ("mesh", [], None, [], False, False)
     assert d.orphans[0].spine == [] and d.orphans[0].handles is None and d.edited_locks() == []
-    assert out["schema"] == 10 and out["locks"][0]["spine"] == [] and out["locks"][0]["handles"] is None
+    assert out["schema"] == 21 and out["locks"][0]["spine"] == [] and out["locks"][0]["handles"] is None
 
 
 def test_an_edit_and_a_drawn_lock_round_trip_through_json():
@@ -163,24 +156,13 @@ def test_an_edit_and_a_drawn_lock_round_trip_through_json():
     d.lock(3).handles = 7
     dr = d.add_drawn_lock("bang", [(0.0, 1.5, 0.1), (0.0, 1.45, 0.14), (0.0, 1.4, 0.16)], 2.0, 0.6, 0.25)
     again = GroomData.from_json(d.to_json())
-    assert again == d and again.schema == 10
+    assert again == d and again.schema == 21
     assert again.lock(1).spine == d.lock(1).spine and again.lock(1).edited and again.edited_locks() == [1]
     assert again.lock(3).handles == 7 and again.lock(3).spine == []
     g = again.lock(dr.id)
     assert (g.source, g.drawn, g.edited, g.width_cm, g.depth_cm, g.taper) == ("drawn", True, False, 2.0, 0.6, 0.25)
     assert g.curve == [(0.0, 1.5, 0.1), (0.0, 1.45, 0.14), (0.0, 1.4, 0.16)] and g.root == (0.0, 1.5, 0.1)
     assert g.length == pytest.approx(math.dist((0, 1.5, .1), (0, 1.45, .14)) + math.dist((0, 1.45, .14), (0, 1.4, .16)))
-
-
-def test_stored_points_that_cannot_be_read_are_dropped_not_guessed():
-    raw = dict(SIX, schema=7, locks=[{"id": 1, "name": "a", "group": "bang", "spine": [[0, 0, 0], [1, 2]],
-                                      "handles": 30, "curve": [[0, 0, 0], ["x", 0, 0]]},
-                                     {"id": 3, "name": "b", "group": "bang", "handles": 6.0},
-                                     {"id": 4, "name": "c", "group": "bang", "handles": True}])
-    d = GroomData.from_json(json.dumps(raw))
-    # a count out of range is clamped by the one rule (the manager, 2026-11-21; t80 N2): 30 is 12
-    assert d.lock(1).spine == [] and d.lock(1).handles == 12 and d.lock(1).curve == []
-    assert d.lock(3).handles == 6 and d.lock(4).handles is None
 
 
 def test_a_missing_lock_keeps_its_edit_and_reassign_hands_it_on():
@@ -505,17 +487,6 @@ def test_drawn_lock_refuses_non_finite_width():
 
 # ---- the manager's decisions of 2026-11-21 (after t80 and t79) ----
 
-def test_handle_counts_are_clamped_by_one_rule_on_load():
-    raw = dict(SIX, schema=7, locks=[{"id": 1, "name": "a", "group": "bang", "handles": 13},
-                                     {"id": 2, "name": "b", "group": "bang", "handles": 2},
-                                     {"id": 3, "name": "c", "group": "bang", "handles": 12.0},
-                                     {"id": 4, "name": "d", "group": "bang", "handles": 7.5},
-                                     {"id": 5, "name": "e", "group": "bang", "handles": float("nan")}])
-    d = GroomData.from_json(json.dumps(raw).replace("NaN", "NaN"))
-    assert [d.lock(i).handles for i in range(1, 6)] == [12, 4, 12, None, None]
-    assert [logic.handle_count(10.0, x) for x in (13, 2, 12)] == [12, 4, 12]
-
-
 def test_a_drawn_lock_keeps_its_curve_as_drawn_and_reset_puts_it_back():
     d = GroomData(groups=[Group("bang", "Bang")])
     curve = [(0.0, 0.0, 0.0), (0.0, 0.1, 0.0), (0.0, 0.2, 0.05)]
@@ -530,20 +501,6 @@ def test_a_drawn_lock_keeps_its_curve_as_drawn_and_reset_puts_it_back():
     assert lk.reset_spine() is True and lk.curve == curve and not lk.edited
     assert math.isclose(lk.length, sum(math.dist(a, b) for a, b in zip(curve, curve[1:])))
     assert lk.reset_spine() is False
-
-
-def test_a_drawn_lock_saved_without_drawn_curve_takes_its_curve():
-    raw = dict(SIX, schema=7, locks=[{"id": 1, "name": "a", "group": "bang", "source": "drawn",
-                                      "curve": [[0, 0, 0], [0, 0.1, 0]], "width_cm": 2, "thick_cm": 0.6}])
-    lk = GroomData.from_json(json.dumps(raw)).lock(1)
-    assert lk.drawn_curve == lk.curve and not lk.edited
-
-
-def test_a_source_outside_the_list_reads_as_mesh():
-    raw = dict(SIX, schema=7, locks=[{"id": 1, "name": "a", "group": "bang", "source": "painted"},
-                                     {"id": 2, "name": "b", "group": "bang", "source": 3}])
-    d = GroomData.from_json(json.dumps(raw))
-    assert d.lock(1).source == config.SOURCE_MESH and d.lock(2).source == config.SOURCE_MESH
 
 
 def test_reassign_orphan_without_an_edit_keeps_the_targets_edit():

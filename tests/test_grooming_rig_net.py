@@ -18,7 +18,7 @@ def _src(*parts) -> str:
 
 def _net() -> str:
     src = _src("tools", "fx", "grooming", "build_hda.py")
-    return src[src.index("def _rig_bones_net"):src.index("def _copy_loop")]
+    return src[src.index("def _rig_bones_net"):src.index("def _shot_net")]   # W6: the shot net after it feeds output 4
 
 
 def test_the_rig_net_feeds_no_output_and_reads_the_rig_mesh_and_slots():

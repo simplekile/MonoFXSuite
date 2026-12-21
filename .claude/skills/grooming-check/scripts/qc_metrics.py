@@ -55,7 +55,7 @@ int own = -1, drawn = 0;
 if (haspointattrib(0, "P") && hasprimattrib(0, "lock_id") && npoints(2) > 0) {
     int sp = findattribval(2, "prim", "lock_id", i@lock_id);
     if (sp >= 0) {
-        own = prim(2, "piece", sp);
+        own = hasprimattrib(2, "mesh_piece") && prim(2, "measured", sp) ? prim(2, "mesh_piece", sp) : prim(2, "piece", sp);   // v0.4 W1
         if (hasprimattrib(2, "drawn")) drawn = prim(2, "drawn", sp);   // v0.2b: a lock drawn on the skin, no mesh
     }
 }
@@ -120,7 +120,7 @@ int lid = prim(0, "lock_id", pr);        // typed: an untyped prim() picks the w
 int sp = findattribval(2, "prim", "lock_id", lid);
 int drawn = 0;
 if (sp >= 0) {
-    own = prim(2, "piece", sp);
+    own = hasprimattrib(2, "mesh_piece") && prim(2, "measured", sp) ? prim(2, "mesh_piece", sp) : prim(2, "piece", sp);   // v0.4 W1
     if (hasprimattrib(2, "drawn")) drawn = prim(2, "drawn", sp);
 }
 i@qc_drawn = drawn;
@@ -229,6 +229,13 @@ LIMITS = {
     "lock_fill_d_low": {"abs": None, "min": 0.50, "ref_x": None, "v006": None,
                         "why": "the same in depth, lowest lock: a flat sheet of hair in a thick mesh (Helen 0.62: thin "
                                "caps whose mesh is thicker than Lock thickness min lets the hair be)"},
+    # t202 (2026-12-13, the user's report: hair_base_17's strands sit inside the made mesh's outline on both sides): the
+    # hair's outer edge against its mesh's, which fill_w (p5-p95 over an even fill) does not see. Helen before the fix:
+    # hair_base_17 0.82 (fill_w 1.15)
+    "lock_edge_reach_low": {"abs": None, "min": 0.90, "ref_x": None, "v006": None,
+                            "why": "hair p1-p99 across the width over the same of an even fill of its mesh section, body "
+                                   "(0.15-0.9), lowest lock: the outer strands stop short of the mesh's edges, the "
+                                   "lock reads narrower than its card (fill_w reads the spread, not the edge)"},
     "lock_fill_d_high": {"abs": None, "max": 1.50, "ref_x": None, "v006": None,
                          "why": "the same in depth, highest lock: hair thicker than its mesh (Helen 1.29, back ribbons "
                                 "whose mesh is thinner than depth_min x width)"},
@@ -242,6 +249,14 @@ LIMITS = {
                              "why": "the thinnest lock region's thin share"},
 }
 
+
+
+def _mesh_piece(pr) -> int:
+    """v0.4 W1: the modelled piece of a spine: a measured lock's spine has piece -1 and keeps it as `mesh_piece`."""
+    g = pr.geometry()
+    if g.findPrimAttrib("mesh_piece") is not None and g.findPrimAttrib("measured") is not None             and pr.attribValue("measured"):
+        return int(pr.attribValue("mesh_piece"))
+    return int(pr.attribValue("piece"))
 
 def log(*a):
     print(*a, flush=True)
@@ -455,7 +470,7 @@ def spine_arrays(sg):
         cu = np.array([q.attribValue("curveu") for q in pts])
         t = np.gradient(P, axis=0)
         t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
-        out[int(p.attribValue("lock_id"))] = (P, cu, t, int(p.attribValue("piece")))
+        out[int(p.attribValue("lock_id"))] = (P, cu, t, _mesh_piece(p))
     return out
 
 
@@ -548,7 +563,7 @@ def roots_and_density(pos, starts, counts, lock_of_strand, infos, unit_cm, whorl
         n = int(sel.sum())
         if n < 3:
             continue
-        area = max(info.region_area_cm2, 1e-6)
+        area = grow_area(info)
         spacing = 1.0 / np.sqrt(n / area)                    # cm, if the roots sat evenly on the area
         d = nn_dist(roots[sel]) * unit_cm
         spacing_ratio, clumped = float(np.median(d) / spacing), float(np.mean(d < 0.3 * spacing))
@@ -587,7 +602,8 @@ foreach (int o; own) {
     int sp = findattribval(2, "prim", "lock_id", o);
     if (sp < 0) { i@qc_arch = 0; break; }
     int hp; vector uv;
-    float d = xyzdist(1, "@piece=" + itoa(prim(2, "piece", sp)), c, hp, uv) * uc;
+    int mpc = hasprimattrib(2, "mesh_piece") && prim(2, "measured", sp) ? prim(2, "mesh_piece", sp) : prim(2, "piece", sp);
+    float d = xyzdist(1, "@piece=" + itoa(mpc), c, hp, uv) * uc;
     if (d <= %(far)s) { i@qc_arch = 0; break; }
 }
 """
@@ -600,6 +616,12 @@ i@qc_rprim = rp;
 int w = prim(0, "whorl_root", @primnum), e = prim(0, "start_extra", @primnum);
 i@qc_extra = w || e;
 """
+
+
+def grow_area(info) -> float:
+    """The skin a lock's count is for, cm2: what `lock_infos` counted it on (a lock held to its root oval: the oval's
+    skin), so count / area is its set density; the prims it owns for a suite that does not say."""
+    return max(getattr(info, "grow_cm2", 0.0) or info.region_area_cm2, 1e-6)
 
 
 def skin_density(hair, regions, mesh, spines, infos, unit_cm, radius_cm=0.5, far_cm=ROOT_FAR_CM, cover=None):
@@ -644,7 +666,7 @@ def skin_density(hair, regions, mesh, spines, infos, unit_cm, radius_cm=0.5, far
     cen = np.array([P[[v.point().number() for v in pr.vertices()]].mean(0) for pr in rg.prims()]) * unit_cm
     # each owner's automatic density (its count without layers over its skin); under layers a prim asks
     # automatic x keep + the layers' density of each owner (logic.layer_density), without layers the automatic
-    dens = {i.id: (getattr(i, "auto_strands", 0) or i.strands) / max(i.region_area_cm2, 1e-6) for i in infos}
+    dens = {i.id: (getattr(i, "auto_strands", 0) or i.strands) / grow_area(i) for i in infos}
     keep_of, add_of = {}, {}
     for lock_id, (prims, keep, add) in (cover or {}).items():
         k = np.ones(len(area))
@@ -1125,6 +1147,8 @@ FILL_MESH_MIN = 40            # fewer mesh samples on a ring: the ring is not ju
 FILL_HAIR_MIN = 16            # fewer strands crossing a ring: the ring is not judged
 FILL_EVEN_N = 6000            # points of the even fill a ring
 FILL_BODY = (0.15, 0.9)       # the body rings (root and tip zones apart, as phase A)
+EDGE_REACH_PCT = (1, 99)      # the hair's edge across the width: these percentiles of its ring crossings, over the same of
+                              # an even fill of the section (a lens is thin at its ends: an even fill reaches ~0.85 of it)
 FILL_FACE_SAMPLES = 60000     # face samples a piece (phase A's density: 4000 left rings under FILL_MESH_MIN)
 
 
@@ -1185,7 +1209,9 @@ def ring_fill(hx, hy, mx, my, grow):
     ew, ed = pc(ex, 95) - pc(ex, 5), pc(ey, 95) - pc(ey, 5)
     return {"inside": float(np.mean(in_hull(H, hx, hy, grow))),
             "fill_w": float((pc(hx, 95) - pc(hx, 5)) / max(ew, 1e-9)),
-            "fill_d": float((pc(hy, 95) - pc(hy, 5)) / max(ed, 1e-9))}
+            "fill_d": float((pc(hy, 95) - pc(hy, 5)) / max(ed, 1e-9)),
+            "reach_w": float((pc(hx, EDGE_REACH_PCT[1]) - pc(hx, EDGE_REACH_PCT[0]))
+                             / max(float(pc(ex, EDGE_REACH_PCT[1]) - pc(ex, EDGE_REACH_PCT[0])), 1e-9))}
 
 
 def plane_crossings(hp, starts_l, counts_l, c, t_, reach):
@@ -1244,6 +1270,7 @@ def lock_fill(hp, starts_l, counts_l, P, A, W, TH, mesh, unit_cm):
     return {"inside": float(np.mean([r["inside"] for r in rows])),
             "fill_w": float(np.mean([r["fill_w"] for r in body])),
             "fill_d": float(np.mean([r["fill_d"] for r in body])),
+            "reach_w": float(np.mean([r["reach_w"] for r in body])),
             "rings": len(rows), "worst_inside": [round(worst["inside"], 3), round(worst["u"], 3)]}
 
 
@@ -1254,7 +1281,7 @@ def mesh_fill(pos, starts, counts, lock_of_strand, sg, faces, unit_cm, skip=froz
     out = {}
     for pr in sg.prims():
         lid = int(pr.attribValue("lock_id"))
-        piece = int(pr.attribValue("piece"))
+        piece = _mesh_piece(pr)
         if lid in skip or piece < 0:
             continue
         sel = np.nonzero(lock_of_strand == lid)[0]
@@ -1852,8 +1879,12 @@ def judge_section(stations, ring_off=None):
     if not st:
         return [effect_check("section_outside_p95", None, "no station with 30 strands"),
                 effect_check("section_bare_over_even", None, "no station with 30 strands")]
-    out = [effect_check("section_outside_p95", max(s["outside_p95"] for s in st), f"{len(st)} stations"),
-           effect_check("section_bare_over_even", max(s["bare_over_even"] for s in st), f"{len(st)} stations")]
+    def worst(key):
+        s = max(st, key=lambda s_: s_[key])
+        where = f", worst lock {s['lock']} at {s['station']}" if "lock" in s else ""
+        return s[key], f"{len(st)} stations{where}"
+    out = [effect_check("section_outside_p95", *worst("outside_p95")),
+           effect_check("section_bare_over_even", *worst("bare_over_even"))]
     if ring_off is not None:
         out.append(effect_check("section_ring_off", ring_off))
     return out
@@ -1861,12 +1892,18 @@ def judge_section(stations, ring_off=None):
 
 def _with_effects_on(data, on_ids):
     """A copy of the groom data whose effects are on only where their id is in `on_ids` (and were on); Lock tilt is
-    the lock's edit and always runs."""
+    the lock's edit and always runs. An effect that replaces the one of its kind above it (schema 20) goes to opacity 0
+    instead: off, it would bring the one above back on those locks."""
     from tools.fx.grooming import model
     d = model.GroomData.from_json(data.to_json())
+    replacing = {by for lk in data.locks for by in data.replaced_on(lk.id).values()}
     for e in d.effects:
-        if e.kind != "tilt":
-            e.on = bool(e.on and e.id in on_ids)
+        if e.kind == "tilt" or e.id in on_ids:
+            continue
+        if e.on and e.id in replacing:
+            e.opacity = 0.0
+        else:
+            e.on = False
     return d
 
 
@@ -2121,19 +2158,26 @@ def _spine_tangents(P):
     return t / np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
 
 
-def _made_rings(made_node, lid, n_ring):
-    """The made mesh's points of a lock as rings (n_ring, K, 3), when it is made ring by ring along the spine; else
-    None (the section's size and frame then cannot be read)."""
-    if made_node is None:
-        return None
-    g = made_node.geometry()
+def _made_points(made_node):
+    """The made mesh's points by lock, {lock id: P (n, 3) in point order}, read in one pass over its prims: one pass a
+    lock took minutes on Helen's 61 locks."""
+    g = made_node.geometry() if made_node is not None else None
     if g is None or g.findPrimAttrib("card_lock") is None:
+        return {}
+    by_lock = {}
+    for pr, lid in zip(g.prims(), g.primIntAttribValues("card_lock")):
+        by_lock.setdefault(lid, set()).update(v.point().number() for v in pr.vertices())
+    P = np.frombuffer(g.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3).astype(float)
+    return {lid: P[sorted(pts)] for lid, pts in by_lock.items()}
+
+
+def _made_rings(made, lid, n_ring):
+    """A lock's points of the made mesh (`_made_points`) as rings (n_ring, K, 3), when it is made ring by ring along
+    the spine; else None (the section's size and frame then cannot be read)."""
+    P = made.get(lid)
+    if P is None or not len(P) or len(P) % n_ring:
         return None
-    pts = sorted({v.point().number() for pr in g.prims() if pr.attribValue("card_lock") == lid for v in pr.vertices()})
-    if not pts or len(pts) % n_ring:
-        return None
-    P = np.frombuffer(g.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3).astype(float)[pts]
-    return P.reshape(n_ring, len(pts) // n_ring, 3)
+    return P.reshape(n_ring, len(P) // n_ring, 3)
 
 
 def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
@@ -2151,10 +2195,12 @@ def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
     fb = np.array(g.primFloatAttribValues("fit_blend")) if g.findPrimAttrib("fit_blend") is not None else None
     u0 = np.array(g.primFloatAttribValues("fit_u0")) if g.findPrimAttrib("fit_u0") is not None else None
     stations, offs, notes = [], [], []
+    made = _made_points(made_node)
+    rails_left = 0
     for lid in sorted({r[0] for r in rows}):
         le = next(r[1] for r in rows if r[0] == lid)
         P, _A = spines.get(lid, (None, None))
-        rings = _made_rings(made_node, lid, len(P)) if P is not None else None
+        rings = _made_rings(made, lid, len(P)) if P is not None else None
         A = spines.get(lid, (None, None))[1]
         if A is None:
             notes.append(f"lock {lid}: no lock_axis on the spine")
@@ -2162,7 +2208,22 @@ def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
         if rings is None:
             notes.append(f"lock {lid}: made mesh not in rings")
             continue
-        tables = fx.section_tables(le.params["value"], data.section_outlines())
+        lk_ = data.lock(lid)
+        from tools.fx.grooming import config as _cfg
+        if lk_ is not None and lk_.is_measured and getattr(lk_.measured, "rails", "") and not lk_.root_flip and all(
+                k.get("shape") == _cfg.SECTION_MEASURED for k in le.params["value"]["keys"]):
+            # t218: a lock on its card's rails while every key is the measured card is laid out by the rails and
+            # Section leaves it (`fx_section`: fx_sec's 4th number, `effects_net.pack_lock`'s rule); its hair is held
+            # to its card by the mesh checks (inside, fill, edge reach, outside). Judged against the key's shape at
+            # the spine's u by point index it read 2.8 radii outside (hair_back_08)
+            rails_left += 1
+            continue
+        if lk_ is not None and lk_.is_measured:     # v0.4 W1: "measured" keys are the stored card's stations
+            from tools.fx.grooming import effects_net as _fxn
+            tables = [(u_, np.asarray(R_), a_ if a_ >= 0 else None) for u_, R_, a_ in _fxn.section_keys(
+                le.params["value"], data.section_outlines(), lk_.measured, lk_.root_flip)]
+        else:
+            tables = fx.section_tables(le.params["value"], data.section_outlines())
         sel = np.nonzero(lock == lid)[0]
         X = np.concatenate([pos[starts[k]:starts[k] + counts[k]] for k in sel])
         strand = np.concatenate([np.full(counts[k], k) for k in sel])
@@ -2220,7 +2281,13 @@ def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
             st = section_station(xs, ys, R)
             st.update(lock=lid, station=s0)
             stations.append(st)
+    if os.environ.get("QC_SECTION_DUMP"):       # debugging: every station's numbers
+        with open(os.environ["QC_SECTION_DUMP"], "w", encoding="utf-8", newline="\n") as fh:
+            json.dump([{k: (float(v) if isinstance(v, (float, np.floating)) else v) for k, v in s.items()
+                        if np.isscalar(v)} for s in stations if s], fh, indent=0)
     checks = judge_section(stations, max(offs) if offs else None)
+    if rails_left:
+        notes.append(f"{rails_left} locks on their card's rails left out (Section does not lay them out)")
     if notes:
         checks[0]["why"] += "; " + "; ".join(notes)
     return checks
@@ -2228,13 +2295,28 @@ def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
 
 def base_groom(data):
     """The groom data of v0.2b's chain: every added effect off, Section shape off and Clump at its first level (both
-    v0.3), Lock tilt / Length / Frizz as they are. The v0.2b checks measure this, with their limits."""
-    keep = {e.id for e in data.effects if e.base and e.kind != "section"}
+    v0.3), Lock tilt / Length / Frizz as they are. The v0.2b checks measure this, with their limits.
+    v0.4 W1: a measured lock's card IS its measured section (plan 5.1: Section default "Measured"), as an unmeasured
+    lock's card is the ellipse about its spine; with Section off a measured lock was only that ellipse, not its card.
+    So when some lock is measured Section stays on with every shape the artist set taken off (defaults, groups,
+    locks): a measured lock runs its record, an unmeasured one today's section (Section does not run on it)."""
+    from tools.fx.grooming import model
+    measured = any(getattr(lk, "is_measured", False) for lk in data.locks)
+    keep = {e.id for e in data.effects if (e.base and (e.kind != "section" or measured)) or _plain(e)}
     d = _with_effects_on(data, keep)
+    if measured:
+        for level in [d.defaults] + [g.overrides for g in d.groups] + [lk.overrides for lk in d.locks]:
+            level.pop(model.SECTION_SETTING, None)
     for e in d.effects:
-        if e.kind == "clump" and e.base and len(e.params.get("levels") or []) > 1:
+        if e.kind == "clump" and _plain(e) and len(e.params.get("levels") or []) > 1:
             e.params["levels"] = e.params["levels"][:1]
     return d
+
+
+def _plain(e):
+    """A Clump, Length or Frizz that is the lock's one of its kind: what v0.2b's settings of those names are since schema
+    20 (one `on_top` is a second one, added)."""
+    return not e.base and not e.on_top and e.kind in ("clump", "length", "frizz")
 
 
 def stack_reasons(data):
@@ -2249,16 +2331,17 @@ def stack_reasons(data):
     for e in effects:
         if not e.on or e.kind == "tilt" or e.id not in reach:
             continue
-        if not e.base:
+        if not e.base and not _plain(e):
             out.append(f"{e.kind}#{e.id} added")
         elif e.kind == "clump" and len(e.params.get("levels") or []) > 1:
             out.append(f"clump#{e.id} {len(e.params['levels'])} levels")
         elif e.kind == "section":
             out.append(f"section#{e.id} runs")
         elif e.kind in ("length", "frizz"):
-            key = "length_mult" if e.kind == "length" else "frizz"
-            neutral = 1.0 if e.kind == "length" else 0.0
-            if any(abs(float(data.resolve(lk.id).get(key, neutral)) - neutral) > 1e-6 for lk in data.locks):
+            p = e.params
+            if float(p["value"]) > 0 if e.kind == "frizz" else (
+                    p["mode"] != "multiply" or any(abs(float(p[k]) - 1.0) > 1e-6
+                                                   for k in ("value", "random_min", "random_max"))):
                 out.append(f"{e.kind}#{e.id} set on some lock")
     return out
 
@@ -2480,11 +2563,11 @@ def judge_shot(rows, steps, grade_joint=True):
 
     over = [r for r in rows if not r["roots_p95_cm"] <= L["roots_p95_cm"]]
     out = [row("shot_roots_lock_frames_over", len(over) if rows else None, 0, rows and not over,
-               "lock-frames whose roots are over 0.1 cm (p95) off the animated scalp",
+               "lock-frames whose roots are over 0.1 cm (p95) off their bound scalp face",
                [[r["lock"], r["frame"]] for r in over[:8]], lock_frames=len(rows))]
     v, at = worst(rows, "roots_max_cm")
     out.append(row("shot_roots_worst_cm", v, L["roots_worst_cm"], v is not None and v < L["roots_worst_cm"],
-                   "the root farthest off the animated scalp", at, worst_lock_p95_cm=worst(rows, "roots_p95_cm")[0]))
+                   "the root farthest off its bound scalp face", at, worst_lock_p95_cm=worst(rows, "roots_p95_cm")[0]))
     v, at = worst(rows, "stretch_max")
     out.append(row("shot_stretch_first_worst", v, L["stretch_first"], v is not None and v <= L["stretch_first"],
                    "the first 35 % of the most stretched strand, x rest", at,
@@ -2642,7 +2725,7 @@ def main():
     report["profile"] = profile(hair, mesh, spines)
     cov_all, cov_piece = coverage(mesh, hair)
     report["ours"]["coverage"] = cov_all
-    piece_of = {int(p.attribValue("lock_id")): int(p.attribValue("piece")) for p in sg.prims()}
+    piece_of = {int(p.attribValue("lock_id")): _mesh_piece(p) for p in sg.prims()}
     locks = per_lock(ours, lock_names)
     unit0 = float(node.evalParm("unit_cm")) if node.parm("unit_cm") else 100.0
     strand_w, layered_locks = layer_strand_weights(node, hair.geometry(), unit0)
@@ -2720,12 +2803,14 @@ def main():
         f = fill.get(r["lock_id"])
         if f:
             r.update({"inside": round(f["inside"], 4), "fill_w": round(f["fill_w"], 4),
-                      "fill_d": round(f["fill_d"], 4), "inside_worst_ring": f["worst_inside"]})
+                      "fill_d": round(f["fill_d"], 4), "reach_w": round(f["reach_w"], 4),
+                      "inside_worst_ring": f["worst_inside"]})
     fl = [r for r in locks if "inside" in r]
     s["lock_inside_worst"] = min((r["inside"] for r in fl), default=1.0)
     s["lock_fill_w_low"] = min((r["fill_w"] for r in fl), default=1.0)
     s["lock_fill_w_high"] = max((r["fill_w"] for r in fl), default=1.0)
     s["lock_fill_d_low"] = min((r["fill_d"] for r in fl), default=1.0)
+    s["lock_edge_reach_low"] = min((r["reach_w"] for r in fl), default=1.0)
     s["lock_fill_d_high"] = max((r["fill_d"] for r in fl), default=1.0)
     report["mesh_fill"] = {
         "locks_judged": len(fl), "locks_not_judged": sorted(r["name"] for r in locks
@@ -2735,6 +2820,8 @@ def main():
                           for r in sorted(fl, key=lambda r: r["inside"])[:8]],
         "fill_w_extremes": [{"name": r["name"], "fill_w": r["fill_w"]}
                             for r in sorted(fl, key=lambda r: abs(r["fill_w"] - 1), reverse=True)[:8]],
+        "reach_w_lowest": [{"name": r["name"], "reach_w": r["reach_w"]}
+                           for r in sorted(fl, key=lambda r: r["reach_w"])[:8]],
         "fill_d_extremes": [{"name": r["name"], "fill_d": r["fill_d"]}
                             for r in sorted(fl, key=lambda r: abs(r["fill_d"] - 1), reverse=True)[:8]]}
     log(f"mesh fill: {time.time() - t:.1f}s")
@@ -3000,7 +3087,19 @@ def main():
     return 0 if report["passed"] else 1
 
 
-if __name__ == "__main__":
-    code = main()
+def leave(code):
+    """End the process with this exit code, at once. hython's normal exit can hang with Qt modules loaded, and
+    os._exit on Windows lets Houdini import a module while it unloads, which crashes in PySide's import hook: exit code
+    139 and "Segmentation fault" after a report that was complete."""
     sys.stdout.flush()
-    os._exit(code)   # hython's normal exit can hang with Qt modules loaded
+    sys.stderr.flush()
+    if os.name == "nt":
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        k.TerminateProcess(ctypes.c_void_p(k.GetCurrentProcess()), code)
+    os._exit(code)
+
+
+if __name__ == "__main__":
+    leave(main())

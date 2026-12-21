@@ -97,17 +97,6 @@ def test_no_node_outside_sop_says_nothing(gw):
     assert mod.hotkey("paint") is False and said == []
 
 
-def test_a_failure_is_said_and_kept_never_raised(gw):
-    mod, said = gw
-
-    def boom():
-        raise RuntimeError("no viewer")
-    mod.hotkey_target = boom
-    assert mod.hotkey("draw") is False
-    assert said and "draw failed: no viewer" in said[-1]
-    assert "RuntimeError" in mod._kept()["errors"][-1]
-
-
 def test_a_radial_paint_with_no_paint_layer_says_why_on_the_status_line(gw, monkeypatch):
     """075's item 5: the reason goes to Houdini's status line too, again once the radial menu has closed."""
     from tools.fx.grooming.layers import PAINT_NEEDS

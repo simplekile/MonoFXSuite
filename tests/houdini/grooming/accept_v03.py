@@ -52,8 +52,15 @@ WORK, BASE, B2, REF = _arg("--work"), _arg("--base"), _arg("--b2"), _arg("--ref"
 # held to the note 49 merge-ready head's own output (a snapshot of it, `--eq-base`), not v0.2b's; every other check
 # that reads `--base` (v0.2b's cook times) keeps it. Re-taken on 6975190 (072, 2026-12-06): the v0.3 twist fix
 # (spine_smooth weighted by band flatness) moves twisting locks' frames, so the bytes moved, counts did not
+# Re-taken on 69fe8c00 (2026-12-13): the option cases run on a fresh Helen, which grows 18,378 strands there against
+# det_base_ffeb23c's 99,927 (b23f527 + 6c7a5b27, both on purpose; step_opts). Then on ad87845b for opts (#148 edge fill)
+# Re-taken on fe09afe3 (2026-12-13, sandbox t119_w2b/det_base_fe09afe3, t208), for eq and opts. Every change to old
+# scenes as saved since ffeb23c is traced and on purpose: d15254a0 (t160 root frame from the root segment: an edited
+# lock's root oval no longer turns with a middle or tip handle; helen_edited / t97_p1 / t98_p1 lock 20 moved 6.8 cm,
+# t98_q1 lock 25; with that read switched off d15254a0 gives det_base_ffeb23c's bytes on every lock), a1e55dd6 (#148
+# lock edge fill, every lock) and fe09afe3 (#151 root order and tip gather, every lock). Strand counts unchanged
 EQ_BASE = _arg("--eq-base", BASE)
-# the option cases' lock bytes: against --eq-base when given (note 49 changed every lock's territory), else fe9cc04
+# the option cases' lock bytes: against --eq-base when given (note 49 changed every lock's root area), else fe9cc04
 OPTS_REF = EQ_BASE if _arg("--eq-base") else B2
 OPTS_REF_TAG = "opts_eq_base" if _arg("--eq-base") else "opts_fe9cc04"
 ONLY = [x for x in _arg("--only").split(",") if x]
@@ -505,7 +512,10 @@ def step_opts():
     med_len = (c.get("length_cull_below_median") or {}).get("asked_cm", 80.0)
     rules = {
         "ramp_cm_0_first_5cm": lambda v: ok_locks(v, one) and v["move_first_5cm"] <= LEAK_CM,
-        "amount_half": lambda v: ok_locks(v, one) and abs(v["moved_share"] - 0.5) <= 3 * (0.25 / 3040) ** 0.5,
+        # 3 sigma of a binomial share over the lock's strands. n was a fixed 3040 (hair_back_05 at fe9cc04, before Root
+        # area); a fresh Helen now gives it 667 (Spread 0 = its oval, the user's call), so 3040 made the band 2.1x too tight
+        "amount_half": lambda v: ok_locks(v, one)
+        and abs(v["moved_share"] - 0.5) <= 3 * (0.25 / v.get("lock_strands", 3040)) ** 0.5,
         "kink_full": lambda v: ok_locks(v, one) and abs(v["p95_move_median_cm"] / 0.25 - 1) <= 0.10,
         "opacity_half": lambda v: ok_locks(v, one) and abs(v["p95_move_median_cm"] / 0.125 - 1) <= 0.10,
         "variation_1": lambda v: ok_locks(v, one) and abs(v["p95_move_median_cm"] / 0.25 - 1) <= 0.10,
@@ -547,7 +557,10 @@ def step_opts():
         "opts_new1.json, opts_new2.json")
     if OPTS_REF_TAG == "opts_eq_base":
         # note 49 re-reference: every case's lock differs from fe9cc04 (99,928 strands against 118,705: note 49's split),
-        # so the cases are held to the --eq-base build's bytes; only a case in KNOWN_OPTS may differ
+        # so the cases are held to the --eq-base build's bytes; only a case in KNOWN_OPTS may differ. A fresh Helen has
+        # 18,378 strands since 6c7a5b27 (det_base_ffeb23c: 99,927): b23f527 gave a fresh node its Root area split again
+        # (Spread 0, oval only: 21,308) and 6c7a5b27 dropped auto-detected whorls (their extra roots: -2,930). Both on
+        # purpose, so the eq-base was re-taken (see the --eq-base note above)
         unexpected = sorted(set(vs_b2) - KNOWN_OPTS)
         add("option_cases_vs_eq_base", False if unexpected else (None if vs_b2 else True),
             {"differ_from_eq_base": vs_b2, "known_opts": sorted(set(vs_b2) & KNOWN_OPTS), "unexpected": unexpected},
@@ -604,6 +617,187 @@ def step_crumb():
         "Detect removes it (not missing); strands a lock as without the crumb", "", "crumb.json")
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# t151: the hair mesh input is optional (a groom of drawn locks on the scalp alone)
+# ---------------------------------------------------------------------------------------------------------------------
+def step_scalp_only():
+    out = f"{OUT}/scalp_only.json"
+    env = dict(os.environ, HOUDINI_USER_PREF_DIR=PREFS, PYTHONDONTWRITEBYTECODE="1", HOUDINI_MAXTHREADS="1",
+               PYTHONPATH=os.pathsep.join([SUITE, SUITE + "/packages/monofx_pipeline_common/src"]))
+    r = run([("scalp_only", [HYTHON, f"{HERE}/accept_v03_scalp_only.py", SUITE, sc("helen_v01.hiplc"), out], env,
+              out)])["scalp_only"]
+    if not r.get("done"):
+        add("scalp_only_ran", False, r.get("error") or r.get("steps"), "a result", "accept_v03_scalp_only.py",
+            "scalp_only.out")
+        return
+    st = r["steps"]
+    clean = {k: v.get("errors") or v.get("cook_error") for k, v in st.items() if v.get("errors") or v.get("cook_error")}
+    add("scalp_only_cooks_clean", not r["hair_wired"] and not clean, clean or "none",
+        "a node wired to the scalp alone: no error at any step", "", "scalp_only.json")
+    add("scalp_only_detect_refused", "No hair mesh wired" in st["detect"].get("raised", "")
+        and r["detect_wrote_nothing"], st["detect"].get("raised"),
+        "Detect locks refused, nothing written", "", "scalp_only.json")
+    first = r["first_draw"]
+    add("scalp_only_first_draw_splits", first["regions_points"] > 0 and not first["stale"]
+        and "no regions yet" not in (first["message"] or ""), first,
+        "the first drawn lock makes the first split (no Detect to make it)", "", "scalp_only.json")
+    counts = st["draw_2"].get("by_lock", {})
+    add("scalp_only_drawn_locks_grow", len(counts) == 2 and all(n > 0 for n in counts.values()), counts,
+        "two drawn locks, each with strands", "", "scalp_only.json")
+    add("scalp_only_width_regrows", r["width_changed_hair"] and not st["width"].get("raised"),
+        r["width_changed_hair"], "a Width edit changes the lock's hair", "", "scalp_only.json")
+    add("scalp_only_regions_and_publish", not st["update_regions"].get("raised") and r["publish"]["ok"]
+        and r["publish"]["exists"] and r["publish"]["mesh_exists"], r["publish"],
+        "Update regions runs; Publish writes the groom USD and its mesh", "", "scalp_only.json")
+    add("scalp_only_own_groom_unwired", not st["own_unwired"].get("errors") and not st["own_unwired"].get("cook_error")
+        and "No hair mesh wired" in st["own_detect"].get("raised", "") and r["own_data_unchanged"],
+        {"errors": st["own_unwired"].get("errors"), "detect": st["own_detect"].get("raised"),
+         "data_unchanged": r["own_data_unchanged"]},
+        "the scene's groom with its mesh unwired: no error, Detect refused, data as it was", "", "scalp_only.json")
+    add("scalp_only_own_groom_back", r["own_groom_back"], r["own_groom_back"],
+        "wired again, output 1 as before", "", "scalp_only.json")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Root areas W2 (docs/plans/grooming_territory.md, "root_area" in the code): the scene split by the rule; local == full
+# rule after each edit
+# ---------------------------------------------------------------------------------------------------------------------
+ROOT_AREA_SCENES = (("helen_edited", "helen_edited.hiplc"), ("helen_v01", "helen_v01.hiplc"))
+
+
+def step_root_area():
+    r = run([job(f"root_area_{tag}", "accept_root_area.py", SUITE, sc(scene)) for tag, scene in ROOT_AREA_SCENES]
+            + [job("root_area_first_draw", "accept_root_area_first_draw.py", SUITE, sc("helen_edited.hiplc")),
+               job("root_area_handles", "accept_root_area_handles.py", SUITE, sc("helen_edited.hiplc")),
+               job("root_area_share", "accept_root_area_share.py", SUITE, sc("helen_edited.hiplc"))], JOBS)
+    ts = r["root_area_share"]
+    if ts.get("error") or not ts.get("done"):
+        add("terr_share_ran", False, (ts.get("error") or "not done")[-1500:], evidence="root_area_share.json")
+    else:
+        mv = ts["moves"]
+        add("terr_share_root_cooks_one",
+            len(mv) == 4 and all(not m["extra"] for m in mv) and ts["shared_prims"] > 0,
+            {"shared_prims": ts["shared_prims"],
+             "moves": [{k: m[k] for k in ("lock", "cooked", "whorl_changed", "extra", "edit_s", "regions")} for m in mv]},
+            "overlap on (every lock Share, Spread 0): a root handle moved 0.3 cm and back, on two locks, cooks the moved "
+            "lock again and a lock whose whorl changed, no other",
+            "t160, 077's addition: a Share lock crossing another lock's oval recooked it (oval_ctx read every owner)",
+            "root_area_share.json")
+        add("terr_share_cached_is_fresh",
+            not ts["differ_from_fresh"] and ts["locks"] > 0,
+            {k: ts[k] for k in ("differ_from_fresh", "differ_from_start", "locks")},
+            "after the moves every lock's strands (points, counts) are byte for byte a fresh cook of the whole groom",
+            "the locks left cached must be what the rule makes now", "root_area_share.json")
+    th = r["root_area_handles"]
+    if th.get("error") or not th.get("done"):
+        add("terr_handles_ran", False, (th.get("error") or "not done")[-1500:], evidence="root_area_handles.json")
+    else:
+        cs = th["cases"]
+        # a shape edit moves the lock's carried mesh, so its own distance to the skin (owner_dist, the panel's "thin
+        # under floating mesh") is measured again; owners, reach, weights and divisors stay
+        add("terr_handles_nonroot_keep_split",
+            all(cs[n]["key_same"] and cs[n]["regions"]["points"] == 0
+                and set(cs[n]["arrays_differ"]) <= {"owner_dist"} for n in ("mid", "tip")),
+            {n: cs[n] for n in ("mid", "tip")},
+            "a middle / tip handle moved 0.3 cm: the lock's Root area key the same, 0 prims decided again, the split's "
+            "arrays as before (owner_dist aside)",
+            "t160 item 2: the root frame came from the whole spine and re-split Goat's lock 63", "root_area_handles.json")
+        add("terr_handles_local_is_full",
+            all(cs[n]["local_vs_full"] == {} and cs[n]["regions"]["mode"] == "local"
+                and cs[n]["regions"]["points"] < th["prims"] for n in ("root", "exclusive", "spread_1cm")),
+            {n: cs[n] for n in ("root", "exclusive", "spread_1cm")},
+            "root handle, Exclusive, Root spread 1 cm: the local split equals a full split of the same edit in every "
+            "point array, deciding fewer prims than the scalp's",
+            "t160 item 4: a lock's edit decided the whole scalp", "root_area_handles.json")
+    fd = r["root_area_first_draw"]
+    if fd.get("error") or not fd.get("done"):
+        add("terr_first_draw_ran", False, (fd.get("error") or "not done")[-1500:], evidence="root_area_first_draw.json")
+    else:
+        add("terr_first_draw_keeps_the_rule",
+            bool("root_spread_cm" not in fd["new_overrides"] and fd["new_owned_prims"] > 0 and fd["new_strands"] > 0
+                 and (not fd["older_rule"] or (fd["others_skin_same"] and fd["others_strands_same"]))),
+            {k: v for k, v in fd.items() if k != "suite"},
+            "a lock drawn first thing after opening the scene owns skin and grows hair; on a split made by an older "
+            "rule every other lock keeps its skin and strands",
+            "first edit after opening an older scene is a drawn lock (083's GUI check, Goat: 0 strands)",
+            "root_area_first_draw.json")
+    for tag, _scene in ROOT_AREA_SCENES:
+        v = r[f"root_area_{tag}"]
+        ev = f"root_area_{tag}.json"
+        if v.get("error") or not v.get("done"):
+            add(f"terr_{tag}_ran", False, (v.get("error") or "not done")[-1500:], evidence=ev)
+            continue
+        add(f"terr_{tag}_split_is_the_rule", v.get("split_vs_full_rule") == 0,
+            {"split_vs_full_rule": v.get("split_vs_full_rule"), "split_call_s": v.get("split_call_s")},
+            "Update regions: 0 prims off the full rule", "no older split is kept (2026-12-10)", ev)
+        edits = [s for s in v["steps"] if "off_rule" in s and s["step"] != "root spread c 0"]
+        add(f"terr_{tag}_local_is_the_rule", all(s["off_rule"] == 0 for s in edits) and len(edits) == 5,
+            {s["step"]: {"off_rule": s["off_rule"], "order_off_rule": s.get("order_off_rule"), **s["regions"]}
+             for s in edits},
+            "0 prims off the full rule after each edit (Width, handle, Root spread 1 cm, Exclusive, Width)",
+            "local split after each edit", ev)
+        sz = v.get("spread_zero") or {}
+        add(f"terr_{tag}_spread_zero_trims",
+            bool(sz and sz["c_outside_root_area"] == 0 and sz["c_prims"][1] <= sz["c_prims"][0] and sz["off_rule"] == 0),
+            {k: sz.get(k) for k in ("c_prims", "c_outside_root_area", "off_rule", "regions", "s")},
+            "Root spread 0 on c: every prim it holds is in its root area, no more prims, 0 off the full rule",
+            "Root spread trims a lock's skin", ev)
+        add(f"terr_{tag}_undo_back", bool(v["undo_vs_split"]["out0_same"] and v["undo_vs_split"]["out1_same"]
+                                          and v["undo_vs_split"]["owner_sets_differ"] == 0 and not v.get("errors")),
+            v["undo_vs_split"], "6 undos: outputs and owners as split", "", ev)
+        # roots laid on the oval (t154 fx1, lead 077 2026-12-08): whorl roots stayed on a disc round the whorl pushed
+        # onto the lock's region (Helen hair_bang_08 un-baked: 27 roots outside its oval, 15 pairs at one place)
+        ov = v.get("oval_roots") or {}
+        add(f"terr_{tag}_oval_roots_even", bool(ov.get("oval_locks") and ov.get("close_pairs") == 0
+                                                and ov.get("outside") == 0
+                                                and not v.get("errors_after_oval")),
+            ov, "on the rule, every lock Spread 0, at the scene's Root pull: 0 root pairs closer than 0.02 cm, 0 roots "
+                "outside their oval", "whorl roots too; helen_v01 Root pull 0.85", ev)
+        el = v.get("edge_lock") or {}
+        add(f"terr_{tag}_edge_lock", bool(el and el["close_pairs"] == 0 and el["outside"] == 0
+                                          and el["skin_in_oval_cm2"] < 0.9 * el["oval_cm2"]
+                                          and abs(el["strands"] - el["expected"]) <= max(3.0, 0.1 * el["expected"])),
+            el, "a lock drawn at the scalp's front edge: 0 pairs < 0.02 cm, 0 outside, strands = density x the scalp "
+                "inside its oval (+-10 %, at least 3)", "its oval hangs past the edge", ev)
+        ex = v.get("exclusive") or {}
+        add(f"terr_{tag}_exclusive_no_leak", bool(ex and ex["A_in_B_share"] > 0 and ex["A_in_B_exclusive"] == 0
+                                                  and ex["close_pairs"] == 0),
+            ex, "B Exclusive: 0 roots of A inside B's oval (some while both Share), 0 close pairs",
+            "t154 W4: 9 of A's roots stayed in B's area", ev)
+        if ex:
+            n_a, want = ex["A_strands"][1], ex["A_expected"]
+            ok = ex["A_outside"] == 0 and (want < 3 and n_a <= 3 or (n_a >= 0.9 * want and (ex["A_whorl"]
+                                                                                           or n_a <= 1.1 * want)))
+        else:
+            ok = False
+        add(f"terr_{tag}_exclusive_keeps_free", ok,
+            {k: ex.get(k) for k in ("A", "B", "A_strands", "A_free_cm2", "A_density", "A_expected", "A_whorl",
+                                    "A_outside")},
+            "A keeps density x its oval's skin outside B's oval (+-10 %; a whorl lock at least that), 0 outside",
+            "t154 fx2: A had 0 strands when B took every prim of it", ev)
+
+
+# t163 (the user's test, 2026-12-09: "with Mesh display on, it still cooks something"): every lock drawn as its mesh, an
+# edit cooks no node of the hair branch (display_fast read the packed hair whatever the display)
+def step_mesh_display():
+    r = run([job(f"mesh_display_{tag}", "accept_mesh_display.py", SUITE, sc(scene))
+             for tag, scene in (("helen", "helen_edited.hiplc"), ("goat", "goat_try.hiplc"))], JOBS)
+    for tag in ("helen", "goat"):
+        v, ev = r[f"mesh_display_{tag}"], f"mesh_display_{tag}.json"
+        if v.get("error") or not v.get("done"):
+            add(f"mesh_display_{tag}_ran", False, (v.get("error") or "not done")[-1500:], evidence=ev)
+            continue
+        e = v["edits"]
+        add(f"mesh_display_{tag}_no_strand_cook",
+            bool(v["strand_nodes"]) and all(not x["strand_cooked"] for x in e.values())
+            and all(x["made_mesh_cooked"] > 0 for x in e.values() if x["shape"]) and v["hair_back"]["prims"] > 0,
+            {"edits": e, "strand_nodes": v["strand_nodes"], "hair_back": v["hair_back"]},
+            "Mesh display: a handle, Width, density, Exclusive and a lock picked cook no node of the hair branch "
+            "(packed hair, lock_keys, PREVIEW, the per-lock loop); the made mesh follows the shape edits; Hair display "
+            "draws the hair again",
+            "the user: Mesh display still cooked the hair branch on every edit (lock_keys, PREVIEW, hair_packed)", ev)
+
+
 NOT_HERE = {
     "i8_gui_real_input": ("B3", "the panel's GUI steps with real input at UI 1.0 and 1.5 on the secondary monitor: "
                                 "B3's GUI pass, 32 of 32 (plan block 'B3 panel: real-input GUI pass'); a GUI run needs "
@@ -612,13 +806,14 @@ NOT_HERE = {
 
 try:
     for step, fn in (("eq", step_eq), ("persist", step_persist), ("check", step_check), ("opts", step_opts),
-                     ("fx", step_fx), ("crumb", step_crumb)):
+                     ("fx", step_fx), ("crumb", step_crumb),
+                     ("scalp_only", step_scalp_only), ("root_area", step_root_area),
+                     ("mesh_display", step_mesh_display)):
         if want(step):
             C.log("step", step)
             C.run(f"step_{step}", fn)
     for item, (owner, what) in NOT_HERE.items():
-        C.add(item, True, "not_here", None, note=f"{owner}: {what}")
-        C.items[-1]["pass"] = "not_here"
+        C.add(item, "not_here", "not_here", None, note=f"{owner}: {what}")
 finally:
     C.write(done=True)
 print(json.dumps({"passed": all(i["pass"] is not False for i in C.items), "failed": [i["item"] for i in C.items

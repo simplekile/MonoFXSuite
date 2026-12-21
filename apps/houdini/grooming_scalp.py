@@ -26,6 +26,7 @@ except ImportError:
 
 from apps.houdini import grooming_masks as gm
 from tools.fx.grooming import config, model
+from tools.fx.grooming import lock_curve
 from tools.fx.grooming import scalp as sc
 
 PARM_REGIONS = "regions"
@@ -393,6 +394,9 @@ def fit_data(data: model.GroomData, s: float, R, t) -> tuple[model.GroomData, di
         if lk.drawn:
             lk.curve = [[float(v) for v in sc.apply(s, Rm, t, p)] for p in lk.curve]
             lk.drawn_curve = [[float(v) for v in sc.apply(s, Rm, t, p)] for p in lk.drawn_curve]
+            # t250: a Bezier lock's arms are offsets: turned and scaled, never moved
+            lk.arms = lock_curve.transform_arms(lk.arms, lambda A: s * (A @ Rm.T))
+            lk.drawn_arms = lock_curve.transform_arms(lk.drawn_arms, lambda A: s * (A @ Rm.T))
             lk.width_cm *= s
             lk.depth_cm *= s
             got["drawn"] += 1
@@ -418,7 +422,8 @@ def fit_to_new_scalp(node) -> dict:
     if fit is None:
         raise ValueError("no Update regions recorded on this node: nothing to fit from")
     s, R, t = fit["s"], fit["R"], fit["t"]
-    data = model.GroomData.from_json(node.parm(config.DATA_PARM).unexpandedString())
+    from apps.houdini import grooming_store
+    data = grooming_store.read(node)
     new, got = fit_data(data, s, R, t)
     frozen = hou.Geometry(node.parm(PARM_REGIONS).evalAsGeometry())
     fP = sc.apply(s, R, t, _P(frozen).astype(np.float64)).astype(np.float32)
@@ -441,7 +446,7 @@ def fit_to_new_scalp(node) -> dict:
         masks.setPointFloatAttribValuesFromString("P", mP.tobytes())
     new.mark_stale("fitted to a new scalp")
     with hou.undos.group(UNDO_PREFIX + "Fit to the new scalp"):
-        node.parm(config.DATA_PARM).set(new.to_json())
+        grooming_store.store(node, new)
         if masks is not None:
             mparm.set(masks)
         # the split's points now lie where the old ones fall on the new scalp; its fine digest stays the old grid's, so

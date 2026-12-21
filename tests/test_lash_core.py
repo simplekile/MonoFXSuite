@@ -55,7 +55,7 @@ def test_frame_points_away_from_the_opening():
 
 def test_upper_lash_leaves_at_its_elevation_and_curls_up():
     U, D, f0, c = _lids()
-    P = dict(PRESETS["YN"]["upper"], count=1, start=.5, end=.5000001, clumped=0)
+    P = dict(PRESETS["winged"]["upper"], count=1, start=.5, end=.5000001, clumped=0)
     P["elevation"] = [[0, -20], [1, -20]]
     P["curl"] = [[0, 90], [1, 90]]
     P["fan"] = [[0, 0], [1, 0]]
@@ -69,7 +69,7 @@ def test_upper_lash_leaves_at_its_elevation_and_curls_up():
 
 def test_length_is_x_eye_width():
     U, D, f0, c = _lids()
-    P = dict(PRESETS["Su"]["upper"], count=1, start=.5, end=.5000001, clumped=0)
+    P = dict(PRESETS["short_dense"]["upper"], count=1, start=.5, end=.5000001, clumped=0)
     P["length"] = [[0, .3], [1, .3]]
     s = generate_lid(U, f0, c, P, W, np.random.default_rng(1), length_mult=1.5)[0]["pts"]
     L = np.linalg.norm(np.diff(s, axis=0), axis=1).sum()
@@ -78,7 +78,7 @@ def test_length_is_x_eye_width():
 
 def test_fan_turns_toward_the_outer_corner():
     U, D, f0, c = _lids()
-    P = dict(PRESETS["YN"]["upper"], count=1, start=.5, end=.5000001, clumped=0)
+    P = dict(PRESETS["winged"]["upper"], count=1, start=.5, end=.5000001, clumped=0)
     P["fan"] = [[0, 30], [1, 30]]
     s = generate_lid(U, f0, c, P, W, np.random.default_rng(1))[0]["pts"]
     assert s[-1][0] - s[0][0] > .1                      # outer corner is +x on the left eye
@@ -99,9 +99,9 @@ def _groups(S):
 
 def test_clumps_gather_tips_not_roots():
     U, D, f0, c = _lids()
-    P = dict(PRESETS["YN"]["upper"], clumped=0, stray=0)
+    P = dict(PRESETS["winged"]["upper"], clumped=0, stray=0)
     free = generate_lid(U, f0, c, P, W, np.random.default_rng(5))
-    P = dict(PRESETS["YN"]["upper"], clumped=1, clump_size=6, clump_size_var=0, clump_amount=.9, clump_amount_var=0,
+    P = dict(PRESETS["winged"]["upper"], clumped=1, clump_size=6, clump_size_var=0, clump_amount=.9, clump_amount_var=0,
              stray=0)
     cl = generate_lid(U, f0, c, P, W, np.random.default_rng(5))
     assert np.allclose([s["pts"][0] for s in free], [s["pts"][0] for s in cl])
@@ -122,7 +122,7 @@ def test_clumps_gather_tips_not_roots():
 
 def test_clumps_are_contiguous_along_the_lid():
     U, D, f0, c = _lids()
-    S = generate_lid(U, f0, c, dict(PRESETS["ALS"]["upper"]), W, np.random.default_rng(2))
+    S = generate_lid(U, f0, c, dict(PRESETS["doll"]["upper"]), W, np.random.default_rng(2))
     seq = [s["clump"] for s in sorted(S, key=lambda s: s["u"])]
     assert seq == sorted(seq)
 
@@ -130,7 +130,7 @@ def test_clumps_are_contiguous_along_the_lid():
 def test_clumped_share_and_single_lashes():
     U, D, f0, c = _lids()
     for share in (.3, .7):
-        P = dict(PRESETS["ALS"]["upper"], count=300, clumped=share)
+        P = dict(PRESETS["doll"]["upper"], count=300, clumped=share)
         S = generate_lid(U, f0, c, P, W, np.random.default_rng(4))
         n_in = sum(len(g) for g in _groups(S).values() if len(g) > 1)
         assert abs(n_in / 300 - share) < .03
@@ -138,7 +138,7 @@ def test_clumped_share_and_single_lashes():
 
 def test_clump_size_variation_mixes_big_and_small():
     U, D, f0, c = _lids()
-    P = dict(PRESETS["ALS"]["upper"], count=400, clumped=1, clump_size=4, clump_size_var=0)
+    P = dict(PRESETS["doll"]["upper"], count=400, clumped=1, clump_size=4, clump_size_var=0)
     even = [len(g) for g in _groups(generate_lid(U, f0, c, P, W, np.random.default_rng(6))).values()]
     assert set(even[:-1]) == {4}                 # the last clump takes what is left
     P["clump_size_var"] = 1
@@ -151,7 +151,7 @@ def test_clump_size_variation_mixes_big_and_small():
 
 def test_strays_turn_about_the_root():
     U, D, f0, c = _lids()
-    P = dict(PRESETS["Su"]["upper"], clumped=0, stray=0)
+    P = dict(PRESETS["short_dense"]["upper"], clumped=0, stray=0)
     base = generate_lid(U, f0, c, P, W, np.random.default_rng(8))
     P.update(stray=.5, stray_angle=20)
     st = generate_lid(U, f0, c, P, W, np.random.default_rng(8))
@@ -171,7 +171,7 @@ def test_lower_lid_has_no_lashes_at_the_inner_corner_in_every_preset():
 
 def test_upper_lashes_are_longer_than_lower():
     for name, P in PRESETS.items():
-        if name == "ShaJia":
+        if name == "subtle":
             continue                                    # card lashes, read coarsely
         assert ramp(P["upper"]["length"], .7) > ramp(P["lower"]["length"], .7), name
 
@@ -212,7 +212,7 @@ def test_chains_from_edges():
 
 def test_keep_off_turns_a_crossing_strand_toward_the_eye():
     U, D, f0, c = _lids()
-    P = dict(PRESETS["YN"]["lower"], count=1, start=.5, end=.5000001, clumped=0)
+    P = dict(PRESETS["winged"]["lower"], count=1, start=.5, end=.5000001, clumped=0)
     P["elevation"] = [[0, 60], [1, 60]]
     P["curl"] = [[0, 40], [1, 40]]
     plane_y = -.6                                  # a "cheek" the strand must stay above

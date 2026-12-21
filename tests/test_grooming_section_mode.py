@@ -100,7 +100,7 @@ def test_the_hud_names_the_mode_and_has_section_rows() -> None:
 
 def test_menu_has_section_and_falloff_items() -> None:
     items = {i: t for i, t, _k in pk.menu_items(pk.STEP_EDIT)}
-    assert items["mode_section"] == "Handle: Section (U)"
+    assert items["mode_section"] == "Section (width, depth, tilt)"      # t164 (menu A): U in the hotkey column
     assert pk.menu_fields("mode_section") == {"mode": "section"}
     assert pk.menu_fields("falloff_less") == {"falloff": -1} and pk.menu_fields("falloff_more") == {"falloff": 1}
 
@@ -132,7 +132,7 @@ def test_section_drag_is_one_undo_step_with_the_falloff_and_the_pick() -> None:
     # v0.3 note 7: the drag is live (made mesh in a mesh view, hair with Live hair); the release first puts the data
     # from before the drag back, so its write is the one undo step and the live ticks leave nothing behind
     assert rel.index("self._live_back(c)") < rel.index("hou.undos.group(")
-    assert "set_tilt(self.node, by, add=True)" in rel and "set_section(self.node, by, which, mul=True)" in rel
+    assert "set_tilt(self.node, by, add=True)" in rel and "_write_section(by, which, mul=True)" in rel
     press = _method("PointsTool", "_press")
     assert "return self._section_mode()" in press              # Section: empty space is ours (no handle there)
     sync = _method("PointsTool", "_sync_handle_mode")
@@ -169,7 +169,7 @@ def test_a_section_drag_is_live_like_the_handle_note_7() -> None:
     assert "self._live_section(c)" in drag[drag.index('kind == "sdrag"'):drag.index('kind == "section"')]
     live = _method("PointsTool", "_live_section")
     assert "set_tilt(self.node, by, add=True), relative=True" in live
-    assert "set_section(self.node, by, which, mul=True), relative=True" in live
+    assert "_write_section(by, which, mul=True), relative=True" in live
     w = _method("PointsTool", "_live_write")
     assert "hou.undos.disabler()" in w and w.index('parm.set(rec["data0"])') < w.index("                write()")
     assert "pk.STATE.live_hair or" in w and "LIVE_MESH_S" in w
@@ -184,7 +184,19 @@ def test_live_hair_is_a_menu_toggle_of_the_tool_record() -> None:
     assert "live_hair" in {i for i, _t, _k in pk.menu_items(pk.STEP_EDIT)}
     assert pk.menu_fields("live_hair") == {"live_hair": "toggle"}
     act = _method("PointsTool", "onMenuAction")
-    assert "pk.update(live_hair=not pk.STATE.live_hair)" in act
+    assert "else not pk.STATE.live_hair)" in act and 'states[item]["value"] = bool(pk.STATE.live_hair)' in         _method("PointsTool", "onMenuPreOpen")
 
 
 from test_grooming_controller import app, prefs  # noqa: E402,F401  (pytest fixtures)
+
+
+def test_a_tilt_drag_turns_every_handle_of_a_lock_one_way() -> None:
+    """083's rerun s17: the falloff's neighbours took their own view sign, so handle 0 turned +10 deg while handles 1-3
+    went -20 / -30 / -20. One sign a lock: the handle dragged from, else the lock's first picked handle."""
+    signs = {(32, 2): -1.0, (32, 0): 1.0, (7, 1): 1.0, (7, 3): -1.0}
+    assert pk.lock_tilt_signs([(32, 2), (7, 1), (7, 3)], signs) == {32: -1.0, 7: 1.0}
+    assert pk.lock_tilt_signs([(32, 2), (7, 1), (7, 3)], signs, lead=(7, 3)) == {32: -1.0, 7: -1.0}
+    assert pk.lock_tilt_signs([], {}) == {}
+    weights = pk.falloff_weights([(32, 2)], {32: 5}, 2)
+    one = pk.lock_tilt_signs([(32, 2)], signs, lead=(32, 2))
+    assert {k: one[i] * w for (i, k), w in weights.items()} == {k: -w for (_i, k), w in weights.items()}

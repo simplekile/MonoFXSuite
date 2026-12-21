@@ -5,7 +5,9 @@ block "W5 logic"). No `hou`, no network, no UI: numpy over what the network half
   S-ORDER), else by rig_map.json's point-order table for a mesh whose point count and topology hash are the rig
   publish's. A mesh or a lock that cannot be read for certain is refused with a line, never matched by a guess.
 - `solve_frame`: per frame. Each matched lock's rings -> spine points and section frames; the locks that stay at rest.
-- `root_on_scalp`: the root zone of plan 5.5, provisional until spike S-ROOT.
+- `root_on_scalp`, `lock_kind`, `root_zone`: the root zone of plan 5.5 by lock kind (P7, the user's pick 2026-12-07).
+- `sim_centres`, `sim_frames`, `sim_lines`: W6 (plan 5.6, P11 (a)): a lock whose motion is Houdini sim takes its ring
+  frames from the FX artist's simmed guide (input 4 "Sim guides") instead of its tube.
 
 A ring is R x S + 2 points' worth of W2's rig mesh: ring root to tip, side 0 on the width axis turning to the depth
 axis (side S / 4 on it), then the root and tip cap centres. Local index of a point in its lock: ring * S + side, R * S
@@ -30,7 +32,8 @@ REFUSED = "refused"                # its mesh was refused (point-order table)
 NOT_PUBLISHED = "not_published"    # no frozen cell: made after the rig publish
 
 PATH_RIG = "rig"                   # carried by its tube
-PATH_REST = "rest"                 # plan 5.5: at rest, moving with its root zone only
+PATH_REST = "rest"                 # plan 5.5: at rest, moving with its root zone only: the whole strand carried
+                                   # rigidly by the skin at its root (the follicle frame, as a drawn lock in v0.2b)
 
 BY_GROOM_ID = "groom_id"
 BY_TABLE = "table"
@@ -38,8 +41,15 @@ BY_TABLE = "table"
 GRID_TOL = 1e-3                    # how far a point may sit off its grid node, in cell units (a side is 0.125)
 SCALE_LIMIT = 10.0                 # a rig mesh this much smaller or larger than the groom's is a units mistake
 FLAT_TOL = 1e-6                    # a ring thinner than this share of its lock's widest ring gives no axes
-ROOT_ZONE_CM = 1.5                 # P7 (a), provisional until S-ROOT
-ROOT_BLEND_CM = 1.5
+
+# P7, the user's pick (2026-12-07, "Zone per lock kind"; plan section 4 "S-ROOT on a clean anim"): the root zone by lock
+# kind, (start, blend, share): share True = parts of the strand's length, else cm. Back and base locks pass every limit
+# on both clean anims with 10 % / 10 %; the bangs fail every zone on sh020's transfer-made anim, so theirs is the
+# closest measured (3 / 9 cm), provisional until a real bang anim decides it, and the per-lock report says so.
+KIND_BACK, KIND_BASE, KIND_BANG = "back", "base", "bang"
+ROOT_ZONES = {KIND_BACK: (0.10, 0.10, True), KIND_BASE: (0.10, 0.10, True), KIND_BANG: (3.0, 9.0, False)}
+PROVISIONAL_KINDS = (KIND_BANG,)
+KIND_WORDS = ((KIND_BANG, ("bang", "fringe")), (KIND_BACK, ("back",)))
 
 
 class AnimMesh(NamedTuple):
@@ -459,9 +469,10 @@ def _unit(v):
 
 
 def frames_of(rings) -> Frames:
-    """Each ring's frame from its points, `rings` (R, S, 3). Width axis: side S / 2 to side 0. Depth axis: side 3S / 4
-    to side S / 4, made square to the width axis. Both pairs lie on the rig mesh's section axes whatever the shape
-    (S not a multiple of 4: the ring's first harmonic). Width and depth are the ring's extents along them. The centre
+    """Each ring's frame from its points, `rings` (R, S, 3). Normal: the centre line's tangent (central differences;
+    a single ring: its own plane's). Width axis: side S / 2 to side 0, made square to the normal. Depth axis: normal x
+    width (a single ring: side 3S / 4 to side S / 4, made square to the width axis). The pairs lie on the rig mesh's
+    section axes whatever the shape (S not a multiple of 4: the ring's first harmonic). Width and depth are the ring's extents along them. The centre
     is the mean of the ring's points: not the groom's spine point where a section box sits off its spine, so rest and
     animated frames must both come from here. A ring with no section takes the nearest good ring's axes (ok False)."""
     Q = np.asarray(rings, dtype=float)
@@ -476,6 +487,17 @@ def frames_of(rings) -> Frames:
         y = np.einsum("s,rsk->rk", np.sin(th), Q - centre[:, None]) * 4.0 / S
     a, la = _unit(x)
     b, lb = _unit(y - a * np.einsum("rk,rk->r", y, a)[:, None])
+    if R > 1:
+        # the normal is the centre line's tangent (S-ROOT's frame, t197): a ring's own plane wobbles as its points
+        # deform near the scalp, and the root zone turns with the root's frame (hair_bang_11 sh025 f45: step 1.69 x
+        # its tube's move with the ring's normal, 1.03 with the tangent)
+        T = np.empty_like(centre)
+        T[1:-1] = centre[2:] - centre[:-2]
+        T[0], T[-1] = centre[1] - centre[0], centre[-1] - centre[-2]
+        T, lt = _unit(T)
+        a, la = _unit(x - T * np.einsum("rk,rk->r", x, T)[:, None])
+        b = np.cross(T, a)
+        lb = la
     floor = max(FLAT_TOL * float(la.max(initial=0.0)), 1e-12)
     ok = (la > floor) & (lb > floor)
     if ok.any() and not ok.all():
@@ -564,20 +586,56 @@ def report(m: Match):
     return "; ".join(parts), lines
 
 
-# ---- the root on the animated scalp (plan 5.5) -----------------------------------------------------------------------
-# Spec, from 5.5: "each strand's root bound to its scalp prim at rest (barycentric); the root zone blended into the
-# tube-carried strand as S-ROOT found (pick P7). A frame where input 4 has another point count or a non-finite point
-# falls back to the tube-carried root for that frame and says so." S-ROOT's result is not in the plan yet: the blend
-# below is its method with P7 (a)'s sizes, and only these two functions should change when it lands.
+# ---- the root on the animated scalp (plan 5.5) ------------------------------------------------------------------------
+# 5.5: "each strand's root bound to its scalp prim at rest (barycentric); the root zone blended into the tube-carried
+# strand as S-ROOT found (pick P7). A frame where input 4 has another point count or a non-finite point falls back to
+# the tube-carried root for that frame and says so." The network (build_hda VEX_SHOT_DEFORM) does this per strand in
+# VEX; `root_on_scalp` is the same blend in numpy, its reference. The scalp-carried point is the root's place on the
+# animated scalp + (rest point - rest root) turned by the tube's frame at the root's station (S-ROOT's "tube"
+# rotation: the scalp's own rotation was worse everywhere).
 
 def root_ring(frames: Frames):
     """The tube's root: ring 0's centre, width axis and depth axis."""
     return frames.centre[0], frames.width_axis[0], frames.depth_axis[0]
 
 
-def root_on_scalp(tube, scalp, s_cm, zone_cm: float = ROOT_ZONE_CM, blend_cm: float = ROOT_BLEND_CM):
+def lock_kind(name: str, group_name: str = "") -> str:
+    """The lock's kind for its root zone (P7): a word of its group's name (the rig's group bone, as W3's `rig.py`
+    reads the lock's group), else of its own name: "bang..." / "fringe..." a bang, "back..." a back lock, anything else
+    a base lock. Helen: hair_back_NN / hair_bang_NN / hair_base_NN."""
+    for text in (group_name or "", name or ""):
+        words = [w for w in "".join(c if c.isalpha() else " " for c in text.lower()).split()]
+        for kind, starts in KIND_WORDS:
+            if any(w.startswith(x) for w in words for x in starts):
+                return kind
+    return KIND_BASE
+
+
+def root_zone(kind: str, length_cm: float) -> tuple[float, float]:
+    """(zone start, blend length) in cm for a strand of `length_cm` of this kind."""
+    z0, zb, share = ROOT_ZONES.get(kind, ROOT_ZONES[KIND_BASE])
+    return (z0 * length_cm, zb * length_cm) if share else (z0, zb)
+
+
+def zone_text(kind: str) -> str:
+    """The zone in words: "10 % of the strand blended over 10 %" or "3 / 9 cm"."""
+    z0, zb, share = ROOT_ZONES.get(kind, ROOT_ZONES[KIND_BASE])
+    if share:
+        return f"{z0 * 100:g} % of the strand blended over {zb * 100:g} %"
+    return f"{z0:g} / {zb:g} cm"
+
+
+def zone_lines(kinds: dict) -> list:
+    """The per-lock report's lines on the root zone: one a lock whose kind's zone is provisional. `kinds`: {lock id:
+    (name, kind)}."""
+    return [f"{name}: {kind}, root zone {zone_text(kind)} (provisional until a real {kind} anim)"
+            for _i, (name, kind) in sorted(kinds.items()) if kind in PROVISIONAL_KINDS]
+
+
+def root_on_scalp(tube, scalp, s_cm, zone_cm, blend_cm):
     """Strand points: mix(scalp-carried, tube-carried, smoothstep(zone, zone + blend, s)), `s_cm` each point's length
-    along its strand in cm. `scalp` None (a bad scalp frame, `scalp_line`): the tube-carried points."""
+    along its strand in cm, `zone_cm` / `blend_cm` from `root_zone`. `scalp` None (a bad scalp frame, `scalp_line`):
+    the tube-carried points."""
     T = np.asarray(tube, dtype=float)
     if scalp is None:
         return T
@@ -596,3 +654,109 @@ def scalp_line(points, rest_count: int) -> str:
         return f"animated scalp point count {rest_count} -> {len(P)}" + tail
     bad = int((~np.isfinite(P).all(axis=1)).sum())
     return f"animated scalp: {_count(bad, 'point')} not a number" + tail if bad else ""
+
+
+def shot_lines(m: Match, kinds: dict, frame: Frame | None = None, scalp: str = ""):
+    """(the panel's line, the node info's list) of the shot at this frame: `report`'s, then what went to rest at this
+    frame (`solve_frame`'s lines), the scalp's line, and the provisional root zones (`zone_lines`). The panel's line
+    is "" while every lock follows its tube and the scalp is good: the zones are said in the list only."""
+    head, lines = report(m)
+    now = list(frame.lines) if frame is not None else []
+    parts = [x for x in (head, "; ".join(now), scalp) if x]
+    return "; ".join(parts), lines + now + ([scalp] if scalp else []) + zone_lines(kinds)
+
+
+# ---- W6: locks that follow a Houdini hair sim (plan 5.6, P11 (a): the hook only) --------------------------------------
+# A sim lock's guide (output 4 "Sim guides") is SIM_ROOT_POINTS root point on the scalp, then one point a ring centre
+# of its rig-mesh tube (R). The simmed guide comes back on input 4 by prim `lock_id`; its centres replace the tube's.
+
+SIM_ROOT_POINTS = 1
+
+
+def _arcs(points) -> np.ndarray:
+    P = np.asarray(points, dtype=float)
+    seg = np.linalg.norm(np.diff(P, axis=0), axis=1)
+    return np.concatenate([[0.0], np.cumsum(seg)])
+
+
+def resample(points, fractions) -> np.ndarray:
+    """`points` (N, 3), a polyline, at `fractions` (0 .. 1) of its arc length."""
+    P = np.asarray(points, dtype=float)
+    arc = _arcs(P)
+    total = arc[-1]
+    if total <= 0.0:
+        return np.repeat(P[:1], len(fractions), axis=0)
+    t = np.clip(np.asarray(fractions, dtype=float), 0.0, 1.0) * total
+    return np.stack([np.interp(t, arc, P[:, k]) for k in range(3)], axis=1)
+
+
+def sim_centres(sim_points, guide_points):
+    """(the R ring centres of a simmed guide, "" | why it cannot be read). `guide_points`: this lock's guide as output
+    4 wrote it this frame (SIM_ROOT_POINTS + R points). A simmed guide with the same count is read point for point
+    (Vellum keeps the points); another count is resampled at the guide's own arc fractions."""
+    G = np.asarray(guide_points, dtype=float)
+    S = np.asarray(sim_points, dtype=float).reshape(-1, 3)
+    if len(S) < 2:
+        return None, "the simmed guide has fewer than 2 points"
+    if not np.isfinite(S).all():
+        return None, "the simmed guide has a point that is not a number"
+    if len(S) != len(G):
+        arc = _arcs(G)
+        S = resample(S, arc / arc[-1] if arc[-1] > 0 else np.linspace(0.0, 1.0, len(G)))
+    return S[SIM_ROOT_POINTS:], ""
+
+
+def _turn(v, u, w):
+    """`v` (R, 3) turned by the smallest rotation taking unit `u` to unit `w` (per row)."""
+    k = np.cross(u, w)
+    c = np.einsum("rk,rk->r", u, w)
+    f = 1.0 / np.maximum(1.0 + c, 1e-12)
+    out = v * c[:, None] + np.cross(k, v) + k * (np.einsum("rk,rk->r", k, v) * f)[:, None]
+    flip = c < -1.0 + 1e-9                     # opposite: no smallest rotation; the projection below decides
+    out[flip] = v[flip]
+    return out
+
+
+def sim_frames(centres, ref: Frames, rest: Frames) -> Frames:
+    """A sim lock's ring frames this frame: centres from the simmed guide, the normal its centre line's tangent (as
+    `frames_of`), the width axis the reference frame's (the tube's this frame, else rest) turned by the smallest
+    rotation from the reference normal to that tangent, the section (width, depth) kept from rest. A guide equal to
+    the reference centres gives the reference frames back (the hook wired with nothing simmed = the rig)."""
+    C = np.asarray(centres, dtype=float)
+    R = len(C)
+    if R > 1:
+        T = np.empty_like(C)
+        T[1:-1] = C[2:] - C[:-2]
+        T[0], T[-1] = C[1] - C[0], C[-1] - C[-2]
+        T, lt = _unit(T)
+        bad = lt <= 1e-12
+        T[bad] = np.asarray(ref.normal, float)[bad]
+    else:
+        T = np.asarray(ref.normal, dtype=float).copy()
+    a = _turn(np.asarray(ref.width_axis, float), np.asarray(ref.normal, float), T)
+    a, la = _unit(a - T * np.einsum("rk,rk->r", a, T)[:, None])
+    if (la <= 1e-12).any():                    # the width axis along the tangent: any square axis
+        alt = np.cross(T, np.asarray(ref.depth_axis, float))
+        a[la <= 1e-12] = _unit(alt[la <= 1e-12])[0]
+    b = np.cross(T, a)
+    return Frames(C, a, b, np.cross(a, b), np.asarray(rest.width, float).copy(),
+                  np.asarray(rest.depth, float).copy(), np.ones(R, bool))
+
+
+def sim_lines(names: dict, following: list, missing: list, refused: dict, wired: bool) -> tuple[str, list]:
+    """(the panel's part, the node info's lines) for the sim locks. `names` {lock id: name} of every lock marked
+    Houdini sim that the shot holds; `following` ids that take the simmed guide; `missing` ids with no guide on input
+    4; `refused` {id: why}. Unwired, the marked locks follow the rig, which is said once."""
+    if not names:
+        return "", []
+    nm = lambda i: names.get(i, f"lock {i}")                     # noqa: E731
+    if not wired:
+        verb = "follows" if len(names) == 1 else "follow"
+        return "", [f"{_count(len(names), 'lock')} marked Houdini sim {verb} the rig: input 4 (Sim guides) is not wired"]
+    verb = "follows" if len(following) == 1 else "follow"
+    info = [f"{_count(len(following), 'lock')} {verb} the simmed guides"] if following else []
+    info += [f"{nm(i)}: no simmed guide on input 4, follows the rig" for i in missing]
+    info += [f"{nm(i)}: {why}, follows the rig" for i, why in sorted(refused.items())]
+    off = len(missing) + len(refused)
+    line = f"{_count(off, 'sim lock')} without a usable simmed guide (follow the rig)" if off else ""
+    return line, info

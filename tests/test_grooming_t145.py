@@ -72,12 +72,12 @@ def test_give_targets_offer_new_or_unsure_same_group_nearest_first() -> None:
 def test_give_settings_merges_and_says_what_it_replaced() -> None:
     adapter = FakeAdapter()
     data = adapter.read_data(None)
-    data.lock(4).overrides = {"frizz": 0.1, "clump": 0.5}
+    data.lock(4).overrides = {"depth_mult": 0.1, "width_mult": 0.5}
     adapter.write_data(None, data, "setup")
     view = RecordingView()
     c = ctl.GroomController(adapter, view, adapter.node)
     assert c.reassign_orphan(9, 4)
-    assert adapter.read_data(None).lock(4).overrides == {"frizz": 0.3, "clump": 0.5}
+    assert adapter.read_data(None).lock(4).overrides == {"depth_mult": 0.3, "width_mult": 0.5}
     text = view.messages[-1][0]
     assert "replaced" in text
 
@@ -105,9 +105,12 @@ def test_menu_items_per_step() -> None:
     sel, edit = pk.step_item_ids(pk.STEP_SELECT), pk.step_item_ids(pk.STEP_EDIT)
     assert "tool_draw" in sel and "tool_draw" in edit
     assert sel != edit
-    assert (sel - {"tool_" + t for t in pk.TOOL_KEYS}) == {i for i, _t, _k in pk.menu_items(pk.STEP_SELECT)}
+    # t164 (menu A): the ids are the items and the submenus / strips holding them
+    assert {i for i, _t, _k in pk.menu_items(pk.STEP_SELECT)} <= sel and "menu_tools" in sel
+    assert "handle_mode" in edit and "handle_mode" not in sel
 
 
-def test_keys_list_says_i_is_panel_only() -> None:
+def test_keys_list_says_where_i_isolates() -> None:
+    """t145 said I is panel only; since t164 I over the viewport isolates too while Edit points is on."""
     text = " ".join(str(x) for x in ctl.SHORTCUTS) if hasattr(ctl, "SHORTCUTS") else ""
-    assert "panel only" in text.lower() or "in the panel only" in text.lower()
+    assert "in the panel and over the viewport while edit points is on" in text.lower()

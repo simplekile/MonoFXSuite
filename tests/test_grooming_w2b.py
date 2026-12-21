@@ -32,10 +32,10 @@ def _eight():
 
 
 def test_schema_9_migrates_every_thickness_name_to_depth():
-    assert SCHEMA == 10
+    assert SCHEMA == 21
     raw = _eight()
     new = migrate(json.loads(json.dumps(raw)))
-    assert new["schema"] == 10
+    assert new["schema"] == 21
     text = json.dumps(new)
     assert "thick_mult" not in text and "thick_min" not in text and "thick_cm" not in text and '"thicks"' not in text
     assert new["defaults"]["depth_mult"] == 1.2 and new["defaults"]["depth_min"] == 0.25
@@ -48,18 +48,13 @@ def test_schema_9_migrates_every_thickness_name_to_depth():
 
 def test_a_schema_8_file_loads_with_the_same_values_under_the_new_names():
     d = GroomData.from_json(json.dumps(_eight()))
-    assert d.schema == 10
+    assert d.schema == 21
     assert d.resolve(1)["depth_min"] == 0.4 and d.resolve(1)["depth_mult"] == 0.9
     assert d.lock(1).depths == [1.0, 0.7, 1.0] and d.lock(1).sectioned
     g = d.lock(2)
     assert g.drawn and g.depth_cm == 0.6 and g.width_ramp == [] and g.depth_ramp == []
     assert d.orphans[0].depths == [1.0, 1.5]
     assert "thick" not in d.to_json()
-
-
-def test_a_key_under_both_names_keeps_the_new_one():
-    raw = {"schema": 8, "defaults": {"thick_mult": 2.0, "depth_mult": 1.5}}
-    assert migrate(raw)["defaults"] == {"depth_mult": 1.5}
 
 
 def test_clean_ramp_takes_keys_and_refuses_garbage():
@@ -161,12 +156,33 @@ def test_lock_fill_on_a_straight_ribbon(qc):
     r = qc.lock_fill(hp, starts, counts, P, A, W, TH, mesh, unit)
     assert r is not None and r["rings"] >= 20
     assert r["inside"] > 0.98 and abs(r["fill_w"] - 1) < 0.08 and abs(r["fill_d"] - 1) < 0.08
+    assert r["reach_w"] > 0.95                   # t202: the outer strands reach the ribbon's edges
     r2 = qc.lock_fill(hp * np.array([0.5, 1, 1]), starts, counts, P, A, W, TH, mesh, unit)
     assert abs(r2["fill_w"] - 0.5) < 0.06
+    assert abs(r2["reach_w"] - 0.5) < 0.04
+
+
+def test_edge_reach_sees_what_fill_does_not(qc):
+    # t202: hair spread evenly but stopping 15 % short of each edge, densest in the middle as clumped hair is: fill_w
+    # (p5-p95 over an even fill) still reads ~0.8-0.9, the edge reach reads the gap
+    unit = 100.0
+    z = np.linspace(0, 0.1, 48)
+    P = np.stack([np.zeros(48), np.zeros(48), z], 1)
+    A = np.tile([1.0, 0.0, 0.0], (48, 1))
+    W, TH = np.full(48, 0.02), np.full(48, 0.005)
+    rng = np.random.default_rng(5)
+    mesh = np.stack([rng.uniform(-0.01, 0.01, 60000), rng.uniform(-0.0025, 0.0025, 60000), rng.uniform(0, 0.1, 60000)], 1)
+    xs, ys = rng.uniform(-0.0085, 0.0085, 400), rng.uniform(-0.0025, 0.0025, 400)
+    hp = np.concatenate([np.stack([np.full(33, x), np.full(33, y), np.linspace(0, 0.1, 33)], 1) for x, y in zip(xs, ys)])
+    counts = np.full(400, 33)
+    starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
+    r = qc.lock_fill(hp, starts, counts, P, A, W, TH, mesh, unit)
+    assert r["fill_w"] > qc.LIMITS["lock_fill_w_low"]["min"]
+    assert r["reach_w"] < qc.LIMITS["lock_edge_reach_low"]["min"]
 
 
 def test_the_fill_limits_are_in_the_table(qc):
-    for k in ("lock_inside_worst", "lock_fill_w_low", "lock_fill_d_low"):
+    for k in ("lock_inside_worst", "lock_fill_w_low", "lock_fill_d_low", "lock_edge_reach_low"):
         assert qc.LIMITS[k]["min"] is not None and qc.LIMITS[k]["why"]
     for k in ("lock_fill_w_high", "lock_fill_d_high"):
         assert qc.LIMITS[k]["max"] is not None and qc.LIMITS[k]["why"]

@@ -32,6 +32,7 @@ HEAD_CONSTRAINT = "MonoFX head"
 TAG_SOURCE = "monofx_hair_rig"      # armature object: the publish file it was last imported from
 TAG_MESH = "monofx_hair_mesh"       # mesh object: its name in the publish file
 TAG_POINTS = "monofx_hair_points"   # mesh object: its point count as imported
+TAG_WEIGHTS = "monofx_hair_weights" # mesh object: digest of the publish's weights as imported
 TAG_GONE = "monofx_gone"            # bone: the publish no longer has it
 TAG_BONE = "monofx_hair_bone"       # bone: it came from a publish (stays through a join into another rig)
 
@@ -254,9 +255,16 @@ def _load_file(context: Context, path: Path, lines: list[str]):
     return arm, meshes
 
 
-def _tag_mesh(obj: bpy.types.Object, source: str) -> None:
+def _weights(obj: bpy.types.Object) -> list[dict[str, float]]:
+    """Every point's ``{group name: weight}``."""
+    names = [g.name for g in obj.vertex_groups]
+    return [{names[g.group]: g.weight for g in v.groups} for v in obj.data.vertices]
+
+
+def _tag_mesh(obj: bpy.types.Object, source: str, bones: set[str]) -> None:
     obj[TAG_MESH] = source
     obj[TAG_POINTS] = len(obj.data.vertices)
+    obj[TAG_WEIGHTS] = logic.weights_digest(_weights(obj), bones)
 
 
 # ---------------------------------------------------------------------------
@@ -306,24 +314,145 @@ def _some(names: list[str], limit: int = 6) -> str:
     return ", ".join(names[:limit]) + more
 
 
-def _replace_mesh(old: bpy.types.Object, new: bpy.types.Object) -> None:
+def _same_topology(a: bpy.types.Mesh, b: bpy.types.Mesh) -> bool:
+    if (len(a.vertices), len(a.polygons), len(a.loops)) != (len(b.vertices), len(b.polygons), len(b.loops)):
+        return False
+    for items, key in (("loops", "vertex_index"), ("polygons", "loop_total")):
+        first = [0] * len(getattr(a, items))
+        second = list(first)
+        getattr(a, items).foreach_get(key, first)
+        getattr(b, items).foreach_get(key, second)
+        if first != second:
+            return False
+    return True
+
+
+# RNA name of an attribute's value and its component count, by data type
+_ATTRIBUTE_VALUES = {
+    "FLOAT": ("value", 1), "INT": ("value", 1), "INT8": ("value", 1), "BOOLEAN": ("value", 1),
+    "FLOAT2": ("vector", 2), "FLOAT_VECTOR": ("vector", 3), "INT16_2D": ("value", 2), "INT32_2D": ("value", 2),
+    "FLOAT_COLOR": ("color", 4), "BYTE_COLOR": ("color", 4), "QUATERNION": ("value", 4),
+}
+
+
+def _copy_attributes(source: bpy.types.Mesh, target: bpy.types.Mesh) -> None:
+    """Every attribute of ``source`` (points, UV maps, normals) onto ``target`` of the same topology.
+    What only ``target`` has stays."""
+    if "custom_normal" not in source.attributes and "custom_normal" in target.attributes:
+        target.attributes.remove(target.attributes["custom_normal"])  # made for the old shape
+    for name in [a.name for a in source.attributes if not a.name.startswith(".")]:
+        src = source.attributes[name]
+        spec = _ATTRIBUTE_VALUES.get(src.data_type)
+        if spec is None:
+            continue
+        kind, domain = src.data_type, src.domain
+        dst = target.attributes.get(name)
+        if dst is not None and (dst.data_type != kind or dst.domain != domain):
+            target.attributes.remove(dst)
+            dst = None
+        if dst is None:
+            dst = target.attributes.new(name, kind, domain)
+            src = source.attributes[name]
+        values = [False if kind == "BOOLEAN" else 0] * (len(src.data) * spec[1])
+        src.data.foreach_get(spec[0], values)
+        dst.data.foreach_set(spec[0], values)
+
+
+def _move_painted_weights(obj: bpy.types.Object, renames: dict[str, str]) -> list[str]:
+    """The kept groups of renamed bones take the new names. Returns "old -> new" for the deform ones."""
+    moved = []
+    for old_name, new_name in renames.items():
+        group = obj.vertex_groups.get(old_name)
+        if group is None:
+            continue
+        target = obj.vertex_groups.get(new_name)
+        if target is None:
+            group.name = new_name
+        else:  # both there: add the old one's weights
+            for v in obj.data.vertices:
+                for g in v.groups:
+                    if g.group == group.index:
+                        target.add([v.index], g.weight, "ADD")
+            obj.vertex_groups.remove(group)
+        if not old_name.startswith("c_"):
+            moved.append(f"{old_name} -> {new_name}")
+    return moved
+
+
+def _take_weights(obj: bpy.types.Object, new: bpy.types.Object, bones: set[str]) -> None:
+    """Replace the publish's groups with ``new``'s; groups of other names stay."""
+    incoming = _weights(new)
+    for group in [g for g in obj.vertex_groups if g.name in bones]:
+        obj.vertex_groups.remove(group)
+    made = {}
+    for index, weights in enumerate(incoming):
+        for name, weight in weights.items():
+            if name not in made:
+                made[name] = obj.vertex_groups.get(name) or obj.vertex_groups.new(name=name)
+            made[name].add([index], weight, "REPLACE")
+
+
+def _refresh_mesh(current, new, *, old_bones: set[str], new_bones: set[str], renames: dict[str, str],
+                  name: str, lines: list[str]) -> None:
+    """``current`` takes the publish's mesh. With the same topology it is updated in place, so the
+    rigger's weights, attributes and materials stay; else the data is replaced and the report says
+    what went with it. ``name``: the mesh's own name (it carries a temporary one here)."""
     data = new.data
-    data.transform(old.matrix_world.inverted() @ new.matrix_world)
-    previous = old.data
+    data.transform(current.matrix_world.inverted() @ new.matrix_world)
+    tag = current.get(TAG_WEIGHTS)
+    now = _weights(current)
+    painted = tag is None or logic.weights_digest(now, old_bones) != tag
+    publish_digest = logic.weights_digest(_weights(new), new_bones)
+    previous = current.data
+    if _same_topology(previous, data):
+        _copy_attributes(data, previous)
+        previous.update()
+        if painted:
+            why = ("imported by an older add-on, so painting cannot be told apart"
+                   if tag is None else "you painted them")
+            moved = _move_painted_weights(current, renames)
+            lines.append(f"{name}: its weights are kept ({why}); the publish's own were not taken.")
+            if moved:
+                lines.append(f"{name}: weights moved to the renamed bones: {_some(moved, 3)}")
+            stale = {n for w in _weights(current) for n, x in w.items()
+                     if x > 1e-4 and n in old_bones and n not in new_bones}
+            if stale:
+                lines.append(f"{name}: still weighted to bones the publish no longer has: {_some(sorted(stale))}")
+        else:
+            _take_weights(current, new, old_bones | new_bones)
+            current[TAG_WEIGHTS] = publish_digest
+        current[TAG_POINTS] = len(previous.vertices)
+        bpy.data.objects.remove(new)
+        bpy.data.meshes.remove(data)
+        return
+    own = [g.name for g in current.vertex_groups if g.name not in old_bones]
+    extra = [a.name for a in previous.attributes if not a.name.startswith(".") and a.name not in data.attributes]
+    lost = []
+    if painted:
+        lost.append("your painted weights" if tag is not None else "the weights it had")
+    if own:
+        lost.append(f"groups {_some(own)}")
+    if extra:
+        lost.append(f"attributes {_some(extra)}")
+    if lost:
+        lines.append(f"{name}: the publish changed its points ({len(previous.vertices)} -> {len(data.vertices)}), "
+                     f"so these could not be kept: {', '.join(lost)}. Ctrl+Z brings them back.")
     if previous.materials:
         data.materials.clear()
         for material in previous.materials:
             data.materials.append(material)
-    name = previous.name
-    old.data = data
+    mesh_name = previous.name
+    current.data = data
     bpy.data.objects.remove(new)
     if previous.users == 0:
         bpy.data.meshes.remove(previous)
-    data.name = name
-    _tag_mesh(old, old[TAG_MESH])
+    data.name = mesh_name
+    current[TAG_POINTS] = len(data.vertices)
+    current[TAG_WEIGHTS] = publish_digest
 
 
-def _update_meshes(old_arm, new_meshes, old_meshes, sources: dict, names: dict, lines: list[str]) -> None:
+def _update_meshes(old_arm, new_meshes, old_meshes, sources: dict, names: dict, lines: list[str], *,
+                   old_bones: set[str], new_bones: set[str], renames: dict[str, str]) -> None:
     """``names``: the old meshes' own names (they carry temporary ones during the import)."""
     by_source = {o[TAG_MESH]: o for o in old_meshes}
     deform = {b.name for b in old_arm.data.bones if logic.parse_chain(b.name) and not b.name.startswith("c_")}
@@ -344,14 +473,15 @@ def _update_meshes(old_arm, new_meshes, old_meshes, sources: dict, names: dict, 
             for mod in mesh.modifiers:
                 if mod.type == "ARMATURE":
                     mod.object = old_arm
-            _tag_mesh(mesh, source)
+            _tag_mesh(mesh, source, new_bones)
             lines.append(f"New mesh: {mesh.name}")
         elif current.data.shape_keys or len(current.data.vertices) != current.get(TAG_POINTS):
             why = "has shape keys" if current.data.shape_keys else "was edited here"
             lines.append(f"{names[current]} {why}: left as it is.")
             bpy.data.objects.remove(mesh)
         else:
-            _replace_mesh(current, mesh)
+            _refresh_mesh(current, mesh, old_bones=old_bones, new_bones=new_bones, renames=renames,
+                          name=names[current], lines=lines)
     for left in by_source.values():
         lines.append(f"{names[left]} is not in this publish: kept.")
 
@@ -474,10 +604,13 @@ def import_hair_rig(context: Context, filepath: str, *, head_armature=None,
         arm, meshes = _load_file(context, path, lines)
         sources = {m: m.name for m in meshes}
         gone: set[str] = set()
+        renames: dict[str, str] = {}
         map_file = logic.rig_map_path(path)
         if map_file.is_file():
             try:
-                gone = logic.gone_bones(map_file.read_text(encoding="utf-8"))
+                text = map_file.read_text(encoding="utf-8")
+                gone = logic.gone_bones(text)
+                renames = logic.renamed_bones(text)
             except ValueError as exc:
                 lines.append(str(exc))
 
@@ -485,14 +618,16 @@ def import_hair_rig(context: Context, filepath: str, *, head_armature=None,
             target = arm
             arm.name = ARMATURE_NAME
             arm.data.name = ARMATURE_NAME
-            for mesh in meshes:
-                _tag_mesh(mesh, sources[mesh])
             new_names = [b.name for b in arm.data.bones]
+            for mesh in meshes:
+                _tag_mesh(mesh, sources[mesh], set(new_names))
         else:
             target = old
             new_names = [b.name for b in arm.data.bones]
+            old_bones = set(_publish_bone_names(old))
             gone |= set(_update_bones(context, old, arm, lines))
-            _update_meshes(old, meshes, old_meshes, sources, dict(renamed), lines)
+            _update_meshes(old, meshes, old_meshes, sources, dict(renamed), lines,
+                           old_bones=old_bones, new_bones=set(new_names), renames=renames)
             temp_data = arm.data
             bpy.data.objects.remove(arm)
             if temp_data.users == 0:

@@ -198,21 +198,120 @@ def tick_points(center, tangent, axis, radius: float, tilt: float = 0.0, inner: 
     return np.array([c + inner * radius * d, c + radius * d])
 
 
-def grip_points(center, tangent, axis, radius: float, tilt: float = 0.0, width_x: float = 1.0,
-                thick_x: float = 1.0) -> dict:
-    """B7': the width / thickness grips on a handle's tilt ring: {("width", +1 / -1): point, ("thick", +1 / -1): point},
-    on the (tilted) width axis and the thickness side at `radius`, pushed out by a drag's factor (`width_x`,
-    `thick_x`) while it runs."""
+def grip_places(handle, centre, axes, half, least: float, M=None, size=None, margin: float = 0.0) -> dict:
+    """The width / depth grips of a handle, at the ends of its section guide's own axes (t226; before, at a fixed size on
+    the tilt ring, which read as the lock's size): {("width", +1 / -1): point, ("thick", +1 / -1): point}. `centre`,
+    `axes` (width, depth) and `half` (their half lengths) from `section_guide`. A grip stands at least `least` (world)
+    from the handle and from the centre, pushed out along its axis: a small section's, a closed tip's keep clear of the
+    disc and the ring. With `M` and the viewport's `size`, a grip past the viewport's edge slides in along its axis to
+    `margin` px from it (while the centre is in view), never nearer than `least`."""
+    c = np.asarray(centre, dtype=float)
+    o = c - np.asarray(handle, dtype=float)
+    out = {}
+    for which, axis, r in zip(("width", "thick"), axes, half):
+        for sign in (1, -1):
+            d = sign * np.asarray(axis, dtype=float)
+            along = float(np.dot(o, d))
+            q2 = least * least - (float(np.dot(o, o)) - along * along)
+            q = math.sqrt(q2) if q2 > 0 else 0.0        # within -along -+ q the axis runs too near the handle
+
+            def clear(x: float) -> float:
+                x = max(x, least)
+                return q - along if -along - q < x < q - along else x
+            x = clear(float(r))
+            if M is not None and size is not None:
+                x = min(x, clear(_edge_reach(c, d, M, size, margin)))
+            out[(which, sign)] = c + d * x
+    return out
+
+
+def _edge_reach(c, d, M, size, margin: float) -> float:
+    """How far from `c` along `d` (world) the viewport's edge less `margin` px is; inf when `c` is itself out of it."""
+    M = np.asarray(M, dtype=float)
+    h0, h1 = np.append(c, 1.0) @ M, np.append(d, 0.0) @ M
+    reach = math.inf
+    for i in (0, 1):
+        for a, b in ((1.0, -margin), (-1.0, float(size[i]) - margin)):      # a x px + b x w >= 0, linear along d
+            g0, g1 = a * h0[i] + b * h0[3], a * h1[i] + b * h1[3]
+            if h0[3] <= 0 or g0 < 0:
+                return math.inf
+            if g1 < 0:
+                reach = min(reach, -g0 / g1)
+    return float(reach)
+
+
+def section_rings(points, tris, stations: int):
+    """A lock's made mesh (`points`, its triangles `tris`, node space) as its rings, one a spine point from the root:
+    (stations, n, 3); None when the points are not whole rings. The network adds them ring by ring (VEX_DRAWN_CARDS).
+    The section guide reads a handle's ring, not the mesh cut by a plane (t164's way): at the two ends the plane lies on
+    the cap, or crosses an open tip's leaning one, and gave half the section (t226: 1.46 cm for 2.81)."""
+    used = np.unique(np.asarray(tris, dtype=int))
+    n = int(stations)
+    if n < 1 or not len(used) or len(used) % n:
+        return None
+    return np.asarray(points, dtype=float)[used].reshape(n, -1, 3)
+
+
+def section_shape(ring, center, tangent, axis, tilt: float = 0.0) -> dict | None:
+    """t164: what the section guide draws from a section's points (a ring of `section_rings`), in the handle's frame:
+    {"angle": the section's width direction from the (tilted) width axis, radians, within 45 deg, "width", "depth": its
+    extents along that direction and across it, "offset": (along the width axis, along the thickness side) of the box
+    centre from `center`}. The direction is the section's own principal axis nearest the tilted axis when it is clearly
+    flat (spread ratio over 1.15), else the tilted axis (a round one has no direction of its own). None under 2 points
+    (a ribbon's ring has 2)."""
+    X = np.asarray(ring, dtype=float).reshape(-1, 3)
+    if len(X) < 2:
+        return None
     t, a, b = frame_at(tangent, axis)
-    d = math.cos(tilt) * a + math.sin(tilt) * b
+    d0 = math.cos(tilt) * a + math.sin(tilt) * b
+    e0 = np.cross(t, d0)
+    Q = X - np.asarray(center, dtype=float)
+    u, v = Q @ d0, Q @ e0
+    m = np.column_stack([u - u.mean(), v - v.mean()])
+    ev, vec = np.linalg.eigh(m.T @ m)
+    ang = 0.0
+    if ev[1] > 0 and ev[1] > 1.15 ** 2 * ev[0]:
+        ang = math.atan2(vec[1, 1], vec[0, 1])
+        ang -= math.pi / 2 * round(ang / (math.pi / 2))     # a tip deeper than wide: its long axis is the depth
+    ca, sa = math.cos(ang), math.sin(ang)
+    pu, pv_ = u * ca + v * sa, -u * sa + v * ca
+    cu, cv = 0.5 * (pu.min() + pu.max()), 0.5 * (pv_.min() + pv_.max())
+    return {"angle": ang, "width": float(np.ptp(pu)), "depth": float(np.ptp(pv_)),
+            "offset": (cu * ca - cv * sa, cu * sa + cv * ca)}
+
+
+def tip_size(now: float, share: float, new: float, body: float) -> float:
+    """An open tip's width (or depth) at the share `new`, from its size `now` at `share`: what a share adds is that part of
+    the lock before the tip (`body`, read off the mesh; a tip already open says it itself)."""
+    ref = now / share if share >= 0.1 else body
+    return max(now + (new - share) * ref, 0.0)
+
+
+def section_guide(center, tangent, axis, shape: dict, tilt: float = 0.0, n: int = 48, dashes: int = 7) -> dict:
+    """t164: the section guide's lines (node space) for one handle: {"ellipse": (n, 3) closed, "width": (2, 3) the
+    width axis end to end, "depth": [(2, 3) ...] the depth axis as `dashes` dashes}, and for its grips (`grip_places`)
+    "centre", "axes" (width, depth directions) and "half" (their half lengths). `shape` from `section_shape` (a drag's
+    size already in it); `tilt` the handle's tilt now (a tilt drag's preview included)."""
+    t, a, b = frame_at(tangent, axis)
+    d0 = math.cos(tilt) * a + math.sin(tilt) * b
+    e0 = np.cross(t, d0)
+    ang = shape["angle"]
+    d = math.cos(ang) * d0 + math.sin(ang) * e0
     e = np.cross(t, d)
-    c = np.asarray(center, dtype=float)
-    return {("width", 1): c + d * radius * width_x, ("width", -1): c - d * radius * width_x,
-            ("thick", 1): c + e * radius * thick_x, ("thick", -1): c - e * radius * thick_x}
+    ou, ov = shape["offset"]
+    c = np.asarray(center, dtype=float) + ou * d0 + ov * e0
+    rw, rd = 0.5 * shape["width"], 0.5 * shape["depth"]
+    th = np.linspace(0.0, 2.0 * math.pi, n, endpoint=False)
+    ellipse = c + rw * np.cos(th)[:, None] * d + rd * np.sin(th)[:, None] * e
+    k = max(int(dashes), 1)
+    cuts = np.linspace(-rd, rd, 2 * k)
+    dash = [np.array([c + cuts[2 * i] * e, c + cuts[2 * i + 1] * e]) for i in range(k)]
+    return {"ellipse": ellipse, "width": np.array([c - rw * d, c + rw * d]), "depth": dash,
+            "centre": c, "axes": (d, e), "half": (rw, rd)}
 
 
 def section_factor(center_px, press_px, now_px, ctrl: bool = False, lo: float = 0.05, hi: float = 20.0) -> float:
-    """B7': a grip drag's multiplier: how far the mouse is from the handle on screen over how far the press was
+    """B7': a grip drag's multiplier: how far the mouse is from the section's centre on screen over how far the press was
     (outwards widens, inwards thins), within lo..hi; Ctrl: steps of 0.1."""
     d0 = math.hypot(press_px[0] - center_px[0], press_px[1] - center_px[1])
     d1 = math.hypot(now_px[0] - center_px[0], now_px[1] - center_px[1])
@@ -392,13 +491,14 @@ def key_text(key_string: str) -> str:
 
 def view_rule(step: str, locks: Iterable[int], shown: Iterable[int], xray_on: bool = True):
     """What the viewport draws while Edit points is on (the one writer, t90 F1-F3): (focus ids or None, strand ids
-    or "all", force Strong X-ray). Edit: the edited locks in focus and as strands, the others X-ray Strong and grey
-    whatever the panel's X-ray says (the user). Select: the panel's own rule on the picks (`_sync_viewport`):
+    or "all", force Strong X-ray). Edit: with the panel's X-ray on, the edited locks in focus and as strands, the
+    others X-ray Strong and grey; with it off the whole groom as it renders, like Select (the artist's off wins,
+    t176: Strong was forced whatever the panel said). Select: the panel's own rule on the picks (`_sync_viewport`):
     nothing picked, every shown lock picked or X-ray off -> the whole groom as it renders."""
     shown = [int(i) for i in shown]
     drawn = [int(i) for i in locks if int(i) in shown]
     if step == "edit":
-        if not drawn:
+        if not drawn or not xray_on:
             return None, "all", False
         return sorted(drawn), sorted(drawn), True
     if not drawn or not xray_on or set(drawn) >= set(shown):
@@ -660,9 +760,9 @@ def orient_axes(mode: str, tangent=None, axis=None, tilt: float = 0.0, skin_norm
     return np.eye(3)
 
 
-__all__ = ["mode_from_settings", "snap_roots", "near_centre", "view_matrix", "project", "unproject", "pixel_size", "in_front", "nearest_disc", "segment_distance",
+__all__ = ["section_rings", "tip_size", "section_shape", "section_guide", "mode_from_settings", "snap_roots", "near_centre", "view_matrix", "project", "unproject", "pixel_size", "in_front", "nearest_disc", "segment_distance",
            "nearest_spine", "screen_spines", "screen_handles", "unit", "frame_at", "ring_points", "tick_points",
            "ring_distance", "dial_degrees", "tilt_sign", "unwrap_degrees", "handle_pivot", "moved_handles",
            "is_identity", "handle_mode", "key_text", "view_rule", "STRONG", "ScreenMesh", "ribbon", "triangulate",
-           "orient_axes", "ORIENTS", "ORIENT_LABELS", "PICK_TOL_PX", "BOX_STEP_PX", "BOX_SAMPLES", "grip_points",
+           "orient_axes", "ORIENTS", "ORIENT_LABELS", "PICK_TOL_PX", "BOX_STEP_PX", "BOX_SAMPLES", "grip_places",
            "section_factor"]

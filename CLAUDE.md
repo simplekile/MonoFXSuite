@@ -173,6 +173,11 @@
   Every `Program Files\Blender Foundation\Blender X.Y\blender.exe` with X >= 5 (bl_info "blender": (5, 0, 0)).
   `build.ps1` runs the add-on's own build first: that vendors `monofx_pipeline_common` into the add-on folder the
   installer ships, and stamps the suite's VERSION there as `SUITE_VERSION` (git-ignored).
+- Component `fusion` (only where Fusion Studio is: its `%APPDATA%\Blackmagic Design\Fusion` or a
+  `Program Files\Blackmagic Design\Fusion *\Fusion.exe`) copies every `apps/fusion/Fuses/*.fuse` (MonoFX DOF and
+  Motion Blur) into Fusion's user Fuses folder `%APPDATA%\Blackmagic Design\Fusion\Fuses` as [Files] (uninstall
+  removes them); Fusion reads Fuses at start. Resolve's Fusion page (its own Fuses folder) is not installed into
+  (`tests/test_installer_fusion_fuses.py`).
 - A release ships only `MonoFXSuite_Setup.exe` (the user's call, 2026-11-19): the add-on ZIP is no longer published,
   the Setup installs Blender too. The add-on's Check for Updates (`addon_updater`, logic in bpy-free `suite_updates`)
   compares the installed suite's version (the add-on folder's `SUITE_VERSION`, else the installer's VERSION for Monos
@@ -193,6 +198,14 @@
   Both open the file with `Sdf.Layer.FindOrOpen` + `Reload(force=True)`: a layer still open in the session
   is the one from before the export, and a plain `Reload()` skips a file rewritten in the same second.
   Their tests need pxr: run them with hython (pytest skips them).
+- Geometry root (the user's call, 2026-12-15): new exports write `/geo` (preset hierarchy, `config.INNER_GEO_NAME`,
+  crowd's `HIERARCHY_ROOT`); publishes from before stay `/Geo` and every tool reads both. A prim keeps the name of
+  the artist's object, never renamed: an existing `Geo` hierarchy is found and kept (`logic.is_expected_name`). One
+  asset keeps one spelling, since the lookdev binds by path: model publish, rig publish and the anim cache compare
+  their root with the asset's newest `03_uv` publish (`publish_root_case`) and refuse a difference in case, naming the
+  object to rename (anim: or type the name in Root Prim). Loader: Hide Prims' default `config.HIDE_DRIVER`
+  (`?eo/?room_grp/HairDriver_grp`) matches both with one pattern (the node prefixes only the first word). Checks:
+  `tests/blender/accept_geo_root_case.py`; hython `tests/houdini/anim_loader/accept_geo_case.py <out> [<older hda>]`.
 - Publish file names (`publish_paths.collection_publish_usd_basename`): one collection -> the plain
   `<asset>_<task>_publish.usd`; several -> the collection name after `publish`, words joined with a
   capital each (`char_Helen_uv_publish_GeoHelen.usd`).
@@ -266,6 +279,14 @@
   `%TEMP%/MonoFX/blender_test`). Neither is ever saved in the project (Monos would take it for a work file).
 - Checks: `tests/test_publish_check_launch.py`; hython `tests/houdini/anim_loader/accept_publish_preview.py <out>` (fake
   project + two UV publishes, 18 checks).
+
+## Loop Open (Blender add-on, `loop_open.py`, `loop_open_logic.py`, `loop_open_nodes.py`)
+
+- Model > Shape tab: a curve rig on a selected edge loop (eye, mouth) opens / closes it and saves the shape as a
+  shape key; nothing of the rig is published (a model publish refuses while one is on). Spec and decisions:
+  `docs/plans/loop_open_v0_1.md`. Blender 5.2 refuses Apply as Shape Key for a Geometry Nodes modifier and keeps
+  Nodes modifier inputs in `mod.properties.inputs.<Socket_N>.value` (`loop_open_nodes.set_input`). Check:
+  `tests/blender/accept_loop_open.py` (Blender `-b`).
 
 ## Blender add-on tab and rig publish (`department.py`, `rig_publish.py`)
 
@@ -447,9 +468,13 @@
   as `sh011_anim_v003.blend` has it; sh025: 36 x 20.25), so nothing is forced. Up to v0.1.44 `camera_edit` set the
   width alone (Horizontal Aperture, 36 mm by default) and left the height: sh011 came out 36 x 11.787 (3.05:1). The
   Aperture menu can set a width in mm with the height from the publish camera's own ratio (never a hard-coded 16:9),
-  or a width and Aspect Ratio. Only the cameras of the loader's file are edited, never input 0's. `cam_aperture`
-  sits before `camera_edit`: `cam_x100` scales its input's last modified prims, which a Python LOP does not set.
-  `camera_edit` sets clipping and guide scale only. The inspector shows Aperture / Ratio only in a mode that uses
+  or a width and Aspect Ratio. Only the cameras of the loader's file are edited, never input 0's.
+  `camera_edit` sets clipping and guide scale only.
+- No scale on the loader's camera (the user's call, 2026-12-09): 2.1's `transform4` / 2.2's `cam_x100` scaled it by
+  100 and is gone, with no 0.01 put back anywhere. Measured: FOV the same either way; Houdini VK multiplies the
+  clipping range by the camera's scale (near 0.05 cut a sphere 1-3 m away), Karma does not (clipping as authored) but
+  multiplies its depth of field (50 mm f/1.4 went from right to the whole frame blurred). sh025 v008: same position,
+  direction, lens, clipping and viewport frame, scale 100 -> 1. `accept_camera_aperture.py` checks scale 1. The inspector shows Aperture / Ratio only in a mode that uses
   them. Check: hython `tests/houdini/anim_loader/accept_camera_aperture.py <out>`.
 - The HDA's PythonModule is `from apps.houdini.anim_loader_adapter import *`, which takes only `__all__`: every
   `hou.phm().<name>` in `build_hda.py` must be in it (v0.1.36's Reload button raised AttributeError, cb_reload was
@@ -615,6 +640,22 @@
   there while the points moved with the body at (82, 31, 327); a camera framed on the bounds saw sky. Without an
   extent USD and Hydra compute bounds from the points. A `$F` cache that authors its own extent keeps it. The same
   check covers it (a rest extent in the fake lookdev; fails with the HDA before this).
+- MONO Grooming's publish and caches (2026-12-15): one curves prim a lock at `/groom/<group>/<lock>` in both sources
+  (`config.GROOM_ROOT`, the user's call), materials on the group. `logic.groom_targets` goes by the file's layout: every
+  curves prim at that depth under `/groom` -> it stays; any other cache loads at `/Groom/<name>` as before
+  (`GROOM_ROOT_OLD`, Helen's lookdev). Never merge the two roots: lookdevs bind each. The groom file is `<asset>_grooming_publish.usd*`, else `<asset>_groom_publish`
+  (`_KIND_WORDS`), never the `_grooming_mesh` / `_grooming_rig` beside it, not even alone; a version at or above the
+  node's with USD files and none to take is said on the node's Status and in the inspector (`logic.groom_unpicked`;
+  it read "up to date"). Karma's curve values on a
+  group in the lookdev are inherited by its curves in `curve_plan`; type / basis are not (USD's rule).
+- "the lookdev gives no hair a material" on the node's Status (`logic.hair_unbound`, `adapter.lookdev_bound_prims`): no
+  curves prim of the groom lies at or under a prim the lookdev file binds (an old lookdev on `/Groom`, hair at `/groom`).
+  A lookdev binding by collection says nothing: what it covers is not read.
+- The hair rig's tubes in an anim publish only drive the groom and would render over it: every mesh with
+  `primvars:groom_id` (`adapter.rig_tubes`, by the primvar, never by name; not the modelled cards) is hidden by
+  `author_show` before the shot's rules, on the group when it holds only tubes (`logic.rig_hides`), so one click on
+  the inspector's eye shows them (`vis_source` "rig" says why). Not counted as heavy polygons; a bake keeps it as data.
+  Check: hython `tests/houdini/anim_loader/accept_groom_layout.py <fake_project> <out> [<other checkout>]` (38 checks).
 - Subdivision per mesh (the user's decision, 2026-11-17; `logic.subd_plan`, `adapter.author_subd` from the
   `render_only` Python LOP): a shot rule on the loader (hidden `mx_subd_rules`, JSON `pattern` from `/<instance>`,
   `scheme` publish / none / catmullClark, `dicing`; a later rule wins) > lookdev publish > anim publish > `none`.
@@ -745,6 +786,13 @@
   headless Fusion (`Fusion.exe <comp> -render ... -quit`), never in the artist's running Fusion.
 - The Setup (component `fusion`, listed only when `IsFusionPresent`) installs every `apps/fusion/Fuses/*.fuse` into Fusion Studio's
   `%APPDATA%\Blackmagic Design\Fusion\Fuses`; a new Fuse in that folder ships with no installer change.
+
+## MonoFX Motion Blur (Fusion Fuse, `apps/fusion/Fuses/MonoFX_MotionBlur.fuse`)
+
+- Engine-style motion blur in the comp from an unblurred render, its motion vectors and depth: design, vector
+  conventions (Karma, Blender: Z, W are minus the motion to the next frame) and measurements in
+  `docs/architecture/fusion_motion_blur.md`. Test with `tests/fusion/accept_motion_blur.py` in a Fusion of its
+  own (never the artist's): Fusion 21.2 cannot open 8.3 short paths and ignores `-quit` after `-render`.
 
 ## Tool panels (skill `.claude/skills/dcc-panel-design`)
 

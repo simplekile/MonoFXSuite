@@ -1222,7 +1222,20 @@ end
 
 function NotifyChanged(inp, param, time)
 	if (inp == InAutoUnits or inp == InAutoRange or inp == InAutoMaxR or inp == InUsePick) then
-		if param and param.Value == 1 then auto_button(inp, time) end
+		if param and param.Value == 1 then
+			-- One undo step per press, named after the button. Without it Fusion recorded the values the
+			-- button set only later: Ctrl+Z right after Auto undid the change made before it (Blades),
+			-- and Auto Range's Black and White Points were two steps.
+			-- Compared with ==, not looked up in a table keyed by the inputs: Fusion hands NotifyChanged
+			-- another proxy object for the same input, so a table lookup missed (the step read "Auto").
+			local name = (inp == InAutoUnits and "Auto Units") or (inp == InAutoRange and "Auto Range")
+				or (inp == InAutoMaxR and "Auto Max Radius") or "Set Focus from Picker"
+			local comp = self.Comp
+			if comp then comp:StartUndo("MonoFX DOF " .. name) end
+			local ok, err = pcall(auto_button, inp, time)
+			if comp then comp:EndUndo(true) end
+			if not ok then print("[MonoFX DOF] " .. tostring(err)) end
+		end
 		return
 	end
 	if not (InBlurFrom and InDepthType and InPickFocus and InSensor and InDispNear and InUsePick) then return end

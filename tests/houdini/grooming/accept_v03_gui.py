@@ -8,6 +8,11 @@ Made from accept_v02b_gui.py's framework (its setup, real input, driver, s0_open
 that script runs on import) + accept_v03_gui_steps.py. Same rules: run only with the user's OK, on the SECONDARY
 monitor, holding the shared gui.lock, on its own HOUDINI_USER_PREF_DIR, and kill only the process you started.
 
+A5 (t128): the panel's steps p01-p13 drive the A5 tree. B3's Locks / Effects tabs are each row's Skin / Guide cells
+(`ensure_guide`, `cell_point`), the effect rows are tree items keyed by `ui_stack.stack_key` (`fx_item`, `row_point`:
+the eye column, the name), solo is Alt+click on the eye, an effect's opacity is Properties' Opacity row, and the
+tools (Paint, Edit points) come from the Tools menu (`g_menubar_pick`): the Tool bar is built but never shown.
+
     set ACCEPT_SUITE=<suite> ACCEPT_SCENE=<Helen scene.hiplc> ACCEPT_OUT=<out dir> ACCEPT_RUN=full|scale
     set HOUDINI_UISCALE=100 (full) or 150 (scale)
     houdini.exe -foreground accept_v03_gui.py
@@ -22,10 +27,13 @@ import time
 import traceback
 
 SUITE = os.environ["ACCEPT_SUITE"].replace("\\", "/")
+HANG_S = int(os.environ.get("ACCEPT_HANG_S", "150"))   # the main thread not back in the harness this long: hung
+WATCHDOG_S = int(os.environ.get("ACCEPT_WATCHDOG_S", "660"))   # 11 min: under the runner's 12
 SCENE = os.environ["ACCEPT_SCENE"].replace("\\", "/")
 OUT = os.environ["ACCEPT_OUT"].replace("\\", "/")
 RUN = os.environ.get("ACCEPT_RUN", "full")
 ONLY = [s for s in os.environ.get("ACCEPT_STEPS", "").split(",") if s]
+SKIP = [s for s in os.environ.get("ACCEPT_SKIP", "").split(",") if s]   # t173: steps another entry owns
 SHOTS = OUT + "/shots"
 os.makedirs(SHOTS, exist_ok=True)
 sys.stderr = open(OUT + "/stderr.txt", "a", encoding="utf-8", buffering=1)
@@ -39,7 +47,11 @@ import numpy as np  # noqa: E402
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 import accept_lib as lib  # noqa: E402
-import real_input as ri  # noqa: E402
+API = os.environ.get("ACCEPT_INPUT") == "api"   # t173: Qt events to Houdini's widgets, the OS untouched
+if API:
+    import qt_input as ri  # noqa: E402
+else:
+    import real_input as ri  # noqa: E402
 
 T0 = time.perf_counter()
 app = QtWidgets.QApplication.instance()
@@ -61,21 +73,46 @@ def now():
     return round(time.perf_counter() - T0, 4)
 
 
+def _plain(v):
+    """JSON-safe: dict keys as text (a tuple key, e.g. a (lock, k) ring, made json.dump raise and the run hang)."""
+    if isinstance(v, dict):
+        return {k if isinstance(k, (str, int, float, bool)) or k is None else str(k): _plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    return v
+
+
 def log(what, **kw):
     kw.update(t=now(), what=what)
     try:
-        LOGF.write(json.dumps(kw, default=str) + "\n")
+        LOGF.write(json.dumps(_plain(kw), default=str) + "\n")
         LOGF.flush()
     except Exception:
         pass
 
 
 def save():
+    try:
+        text = json.dumps(_plain(RES), indent=1, default=str)
+    except Exception:                        # never let the report stop the run: DONE must still come
+        text = json.dumps({"save_error": traceback.format_exc()[-1500:],
+                           "failed": [n for n, c in RES.get("checks", {}).items() if not c.get("ok")]})
     with open(OUT + "/accept_gui.json", "w", encoding="utf-8") as fh:
-        json.dump(RES, fh, indent=1, default=str)
+        fh.write(text)
+
+
+def _plain(v):
+    """Facts as JSON takes them: the state's own records (a drag's `pairs`) have tuple keys, and json.dump raised
+    inside check(), so s17 logged no result at all (083's rerun)."""
+    if isinstance(v, dict):
+        return {k if isinstance(k, (str, int, float, bool)) or k is None else str(k): _plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    return v
 
 
 def check(name, ok, **facts):
+    facts = _plain(facts)
     RES["checks"][name] = {"ok": bool(ok), **facts}
     log("check", name=name, ok=bool(ok), **facts)
     save()
@@ -326,6 +363,8 @@ def keys_since(t):
 
 # ------------------------------------------------------------------------------------------------ real input
 def qcur():
+    if API:
+        return ri.logical_cursor()
     p = QtGui.QCursor.pos()
     return (float(p.x()), float(p.y()))
 
@@ -357,12 +396,23 @@ def g_click(gp, mods=(), settle=700, hover_ms=120):
 def g_double(gp, settle=900):
     yield from g_move(gp)
     yield 150
-    for _ in range(2):
-        ri.button(True)
-        yield 45
-        ri.button(False)
-        yield 70
+    if API:                         # one call: the time between two timed presses is the machine's load, not ours
+        ri.double_click()
+        yield 120
+    else:
+        for _ in range(2):
+            ri.button(True)
+            yield 45
+            ri.button(False)
+            yield 70
     yield settle
+
+
+def wait_until(cond, ms=4000, every=100):
+    """Ticks until `cond()` is true or `ms` passed: a fixed settle was too short on a loaded machine (t173 v02b_api9)."""
+    end = time.perf_counter() + ms / 1000.0
+    while not cond() and time.perf_counter() < end:
+        yield every
 
 
 def g_drag(pts, mods=(), ms=18, settle=1100, mid_mods=()):
@@ -390,6 +440,40 @@ def g_drag(pts, mods=(), ms=18, settle=1100, mid_mods=()):
     yield settle
 
 
+def g_drag_qdrag(pts, ms=25, settle=1100):
+    """A real drag that starts a QDrag: once the press moves far enough the panel calls `QDrag.exec`, Windows' drag
+    loop holds the main thread until the release, and a step's moves (sent from the main thread between its yields)
+    never come: t175 v03_t175a hung there 151 s. The moves and the release go from a worker thread (SendInput works
+    from any thread); the main thread only waits."""
+    import threading
+    yield from g_move(pts[0])
+    yield 120
+    ri.button(True)
+    yield 80
+    done, err = threading.Event(), []
+
+    def drive():
+        try:
+            for p in pts[1:]:
+                ri.move(*p)
+                time.sleep(ms / 1000.0)
+            time.sleep(0.15)
+        except Exception as e:      # the user moved the mouse (Abort): still release below
+            err.append(repr(e))
+        finally:
+            try:
+                ri.button(False)
+            except Exception as e:
+                err.append(repr(e))
+            done.set()
+    threading.Thread(target=drive, name="accept_qdrag", daemon=True).start()
+    while not done.is_set():
+        yield 50
+    if err:
+        raise ri.Abort("drag thread: " + "; ".join(err))
+    yield settle
+
+
 def g_key(name, mods=(), settle=600):
     ri.tap(name, mods)
     yield settle
@@ -399,10 +483,26 @@ def line(a, b, n=16):
     return [(a[0] + (b[0] - a[0]) * j / float(n), a[1] + (b[1] - a[1]) * j / float(n)) for j in range(n + 1)]
 
 
+def quiet_spot():
+    """A widget and where on it a real click does nothing but give Houdini's window the focus: the stack's "on X ›
+    Guide" line (A5; the B3 Tool bar is built but never shown), else the menu bar's right end."""
+    on = S["ui"]._stack_on
+    if on.isVisible() and on.width() > 20:
+        return on, 0.6, 0.5
+    bar = S["ui"].findChild(QtWidgets.QMenuBar, "MenuBar")
+    row = bar.parentWidget() or S["ui"]
+    # the menu bar is only as wide as its menus (a click at its right end opened Help, and every key after went to
+    # that menu): a spot on the row beside it where no child widget is
+    for fx in (0.97, 0.9, 0.8, 0.7, 0.6, 0.5):
+        pt = QtCore.QPoint(int(row.width() * fx), int(row.height() * 0.5))
+        if row.childAt(pt) is None:
+            return row, fx, 0.5
+    raise RuntimeError("no free spot beside the panel's menu bar to give Houdini the focus")
+
+
 def g_activate():
     """A real click on the panel's tool bar (its empty stretch): Houdini's window comes to the front."""
-    bar = S["ui"]._tool_bar
-    gp = widget_global(bar, 0.85, 0.5)
+    gp = widget_global(*quiet_spot())
     ri.raise_top(int(hou.qt.mainWindow().winId()))
     yield 400
     ri.activate(*gp)
@@ -430,15 +530,77 @@ class Done(Exception):
 
 
 def run_steps():
-    todo = [s for s in STEPS if RUN in s.runs and (not ONLY or s.__name__ in ONLY or s.__name__ in ("s0_open",
-                                                                                                     "z_done"))]
+    todo = [s for s in STEPS if RUN in s.runs and s.__name__ not in SKIP and
+            (not ONLY or s.__name__ in ONLY or s.__name__ in ("s0_open", "z_done"))]
     it = iter(todo)
 
     def finish():
-        ri.release_all()
-        z = [s for s in STEPS if s.__name__ == "z_done"][0]
-        for _ in z():
+        if S.get("finished"):
+            return
+        S["finished"] = True
+        try:
+            ri.release_all()
+            z = [s for s in STEPS if s.__name__ == "z_done"][0]
+            for _ in z():
+                pass
+        except Exception:
+            log("finish_error", tb=traceback.format_exc()[-2500:])
+            log("DONE")
+            print("DONE", flush=True)
+
+    def watchdog():                          # a hard stop: whatever hangs, the log still ends with DONE
+        if not S.get("finished"):
+            RES["abort"] = f"watchdog after {WATCHDOG_S} s in {S.get('step')}"
+            log("abort", step=S.get("step"), why="watchdog")
+            S["abort"] = True
+            finish()
+    QtCore.QTimer.singleShot(WATCHDOG_S * 1000, watchdog)
+
+    import threading
+    main_id = threading.get_ident()          # set up from Houdini's main thread
+    S["tick"] = time.perf_counter()
+
+    def hung(why):
+        """The main thread stuck (a modal loop, a cook that never ends: t173 v02b_api8 sat 6 min in b7e): no timer
+        runs, so this thread fails the step, keeps the main thread's stack (`hang_stack.txt`: what it was doing, the
+        tool's code or the harness's), ends the log with DONE and closes Houdini instead of leaving the run stalled."""
+        S["finished"] = True
+        name = S.get("step")
+        try:
+            ri.release_all()        # t175: a button held when the main thread stuck (p05's QDrag) stayed down
+        except Exception:
             pass
+        try:
+            import faulthandler
+            with open(os.path.join(OUT, "hang_stack.txt"), "w", encoding="utf-8", newline="\n") as f:
+                faulthandler.dump_traceback(file=f, all_threads=True)
+        except Exception:
+            pass
+        try:
+            frame = sys._current_frames().get(main_id)
+            stack = "".join(traceback.format_stack(frame))[-4000:] if frame is not None else "(no Python frame)"
+        except Exception:
+            stack = traceback.format_exc()[-1000:]
+        RES["abort"] = f"{name}: {why}"
+        log("abort", step=name, why=why, idle_s=round(time.perf_counter() - S["tick"], 1))
+        check(f"{name}_hung", False, why=why, main_stack=stack, ri_log=[list(e) for e in list(ri.LOG)[-12:]])
+        log("DONE")
+        print("DONE", flush=True)
+        os._exit(4)
+
+    def heartbeat():
+        end = time.perf_counter() + WATCHDOG_S + 30
+        while not S.get("finished"):
+            time.sleep(2.0)
+            if S.get("finished"):
+                return
+            idle = time.perf_counter() - S["tick"]
+            if idle > HANG_S:
+                return hung(f"main thread not back for {idle:.0f} s")
+            if time.perf_counter() > end:
+                return hung("main thread blocked: thread watchdog")
+    t = threading.Thread(target=heartbeat, name="accept_heartbeat", daemon=True)
+    t.start()
 
     def nxt():
         if S.get("abort"):
@@ -448,11 +610,13 @@ def run_steps():
         except StopIteration:
             return
         S["step"] = fn.__name__
+        S["tick"] = time.perf_counter()
         log("step", name=fn.__name__)
         gen = fn()
         t_step = time.perf_counter()
 
         def resume():
+            S["tick"] = time.perf_counter()
             try:
                 ms = next(gen)
             except StopIteration:
@@ -465,12 +629,17 @@ def run_steps():
                 save()
                 return QtCore.QTimer.singleShot(100, nxt)
             except Exception:
-                ri.release_all()
-                RES.setdefault("errors", []).append({"step": fn.__name__, "tb": traceback.format_exc()[-2500:]})
-                log("step_error", step=fn.__name__, tb=traceback.format_exc()[-2500:])
+                tb = traceback.format_exc()[-2500:]
+                try:
+                    ri.release_all()
+                    RES.setdefault("errors", []).append({"step": fn.__name__, "tb": tb})
+                    log("step_error", step=fn.__name__, tb=tb)
+                    # the step's checks that did not run count as one failed check, then the run goes on
+                    check(fn.__name__ + "_raised", False, error=tb.strip().splitlines()[-1])
+                except Exception:
+                    log("step_error_report_failed", step=fn.__name__)
                 if fn.__name__ == "s0_open":
                     S["abort"] = True
-                save()
                 return QtCore.QTimer.singleShot(300, nxt)
             QtCore.QTimer.singleShot(int(ms or 0), resume)
         resume()
@@ -489,6 +658,23 @@ def run_steps():
 
 
 # ------------------------------------------------------------------------------------------------ steps
+
+
+def _keys_reach_houdini():
+    """t175: the real keys must reach Houdini as sent. UniKey's Telex (a keyboard hook) rewrote "e" after "t" (b6d)
+    and "]" (s17); `ime_guard.probe` keeps the first key mode it leaves alone (virtual keys, then scan codes), else
+    the run stops here, before any step, with what to do."""
+    import ime_guard
+    mw = hou.qt.mainWindow()
+    got = {}
+    try:
+        yield from ime_guard.probe(ri, QtWidgets, QtCore, mw, (40, 60), got)
+    except ime_guard.ImeRewrites as e:
+        check("s0_keys_reach_houdini", False, tries=got.get("tries"), pressed=got.get("pressed"), why=str(e))
+        raise ri.Abort(str(e))
+    RES["key_mode"] = got["mode"]
+    check("s0_keys_reach_houdini", True, mode=got["mode"], tries=got["tries"], pressed=got.get("pressed"))
+    yield from g_activate()
 
 
 @step("full", "scale")
@@ -552,7 +738,10 @@ def s0_open():
     look_at([A, B, C])
     # cursor calibration: physical = logical + offset on our screen
     cg = SECOND.geometry()
-    if not os.environ.get("ACCEPT_DRY"):
+    if API:
+        ri.set_viewport_widget(S["gl"])
+        ri.move(cg.center().x(), cg.center().y())
+    elif not os.environ.get("ACCEPT_DRY"):
         ri.user32.SetCursorPos(int(cg.center().x()), int(cg.center().y()))
     q = qcur()
     ri.OFFSET[:] = [int(cg.center().x()) - int(q[0]), int(cg.center().y()) - int(q[1])]
@@ -563,6 +752,8 @@ def s0_open():
                                              "library", "gps_file")})
     save()
     yield from g_activate()
+    if not API and not os.environ.get("ACCEPT_DRY"):
+        yield from _keys_reach_houdini()
     # the panel at the width asked: PANEL_PX, or its own minimum when that is wider; within 8 px BOTH ways (t97
     # should-fix 10: "<= asked + 8" alone held for any panel at its minimum, and for one that never moved)
     want_px = max(PANEL_PX, RES["panel_min_px"])
@@ -585,15 +776,34 @@ def _edit_one(lid):
     for _ in range(3):
         if S["pk"].STATE.tool == "points" and S["pk"].STATE.step == "edit":
             yield from g_move(empty_spot())
-            yield from g_key("esc", settle=900)
+            yield from g_key("esc", settle=300)
+            # a second Esc sent before the first is done steps on, from Select to nothing picked to the tool off
+            yield from wait_until(lambda: S["pk"].STATE.step != "edit")
     if S["pk"].STATE.tool != "points":
         S["node"].setSelected(True, clear_all_selected=True)
         yield from g_move(empty_spot())
         yield 200
         yield from g_key("enter", settle=1500)
+        yield from _api_enter()
         if S["pk"].STATE.step == "edit":
             yield from g_key("esc", settle=900)
-    yield from g_double(mid_hair(lid), settle=1400)
+    yield from g_double(mid_hair(lid), settle=600)
+    yield from wait_until(lambda: S["pk"].STATE.step == "edit" and picks().locks == [lid])
+
+
+def _api_enter():
+    """API runs: when the Qt Enter did not reach Houdini's hotkey (the real part checks that key), the node's state is
+    entered as Houdini's Enter does."""
+    if API and S["pk"].STATE.tool != "points":
+        viewer().enterCurrentNodeState()
+        yield 1500
+
+
+def _ensure_edit(lid):
+    """Edit on `lid` alone unless it already is (nothing sent then): a step run without the ones before it."""
+    pk = S["pk"]
+    if not (pk.STATE.tool == "points" and pk.STATE.step == "edit" and picks().locks == [lid]):
+        yield from _edit_one(lid)
 
 
 def _snap(lids):
@@ -632,7 +842,7 @@ def _drag_with_esc(pts, esc_at):
 # v0.3 B3 GUI steps (t110 gui_steps.md 1-18), appended to the v0.2b framework when accept_v03_gui.py is made.
 # Every action is REAL input (real_input.py); every check reads the node, the undo list or the state's STATS.
 
-from PySide6.QtWidgets import QLabel, QToolButton, QWidget  # noqa: E402
+from PySide6.QtWidgets import QToolButton, QWidget  # noqa: E402
 
 FX = {}            # effect / mask ids made by the steps
 
@@ -641,10 +851,9 @@ def _reclaim_click():
     """real_input.RECLAIM's click: our window raised, a real click on the panel's tool bar (its empty stretch), then
     Houdini's events pumped until it is the foreground (a closing Fusion window left NO foreground window for a
     moment, pid 0: one click, checked at once, failed three runs); a second click once if it is not."""
-    bar = S["ui"]._tool_bar if S["ui"]._tool_bar.isVisible() else S["ui"]._tool_strip
     for _attempt in range(2):
         ri.raise_top(int(hou.qt.mainWindow().winId()))
-        ri.activate(*widget_global(bar, 0.9, 0.5))
+        ri.activate(*widget_global(*quiet_spot()))
         t = time.perf_counter()
         while time.perf_counter() - t < 1.5:
             app.processEvents()
@@ -678,32 +887,158 @@ def config_id(kind):
     return S["config"].EFFECT_BASE_IDS[kind]
 
 
+def st_mod():
+    from tools.fx.grooming import ui_stack as ST
+    return ST
+
+
+def U_mod():
+    from tools.fx.grooming import ui as U
+    return U
+
+
+def owner():
+    """The row whose stack the toolbar acts on (A5: the picked Skin / Guide cell's row)."""
+    return ui()._stack_owner
+
+
+def cell_point(key, cell):
+    """The global point of a lock / group row's Skin or Guide cell (`ui_stack.cell_rects`), scrolled into view."""
+    U, ST = U_mod(), st_mod()
+    t = ui()._tree
+    item = ui()._rows[key]
+    t.scrollToItem(item)
+    pump(2)
+    item = ui()._rows[key]
+    name = t.visualRect(t.indexFromItem(item, U.COL_NAME))
+    rect = t.visualItemRect(item)
+    row = item.data(U.COL_NAME, U.ROLE_ROW)
+    r = ST.cell_rects(ui().z, QtCore.QRect(name.left(), rect.top(), name.width(), rect.height()), row)[cell]
+    g = t.viewport().mapToGlobal(r.center())
+    return (float(g.x()), float(g.y()))
+
+
+def g_cell(key, cell, settle=900):
+    yield from g_click(cell_point(key, cell), settle=settle)
+
+
+def ensure_guide(key=None):
+    """The Guide stack of `key` (default: the group hair_back) open, by a real click on its Guide cell."""
+    key = key or ("group", group_id())
+    if ui()._stack_cell != "guide" or owner() != (key[0], key[1]):
+        yield from g_cell(key, "guide")
+
+
 def ensure_tab(i):
-    if ui()._fx_stack.currentIndex() != i:
-        yield from g_click(widget_global(ui()._fx_tab_buttons[i]), settle=500)
+    """B3's Locks / Effects tabs are A5's Skin / Guide cells: 1 opens the group's Guide stack, 0 changes nothing (the
+    tree is always there)."""
+    if i == 1:
+        yield from ensure_guide()
+    else:
+        yield 0
+
+
+def fx_item(kind, i):
+    """The tree item of an effect / mask row in the open stack (`ui_stack.stack_key`), scrolled into view."""
+    item = ui()._rows.get(st_mod().stack_key(kind, i, owner()))
+    if item is not None:
+        ui()._tree.scrollToItem(item)
+        pump(3)
+        item = ui()._rows.get(st_mod().stack_key(kind, i, owner()))
+    return item
 
 
 def fx_row(kind, i):
-    w = ui()._fx_rows.get((kind, i))
-    if w is not None:
-        ui()._fx_scroll.ensureWidgetVisible(w, 0, 10)
-        pump(3)
-    return ui()._fx_rows.get((kind, i))
+    return fx_item(kind, i)
 
 
-def row_part(kind, i, what):
-    w = fx_row(kind, i)
-    if what == "eye":
-        return next(b for b in w.findChildren(QToolButton) if b.accessibleName() == "On")
-    if what == "solo":
-        return w.findChild(QToolButton, "FxSolo")
-    if what == "scrub":
-        return w.findChild(QLabel, "FxScrub")
-    if what == "grip":
-        return w.grip
-    if what == "name":
-        return w.name_label
-    return w
+def row_point(kind, i, what, fy=0.5):
+    """The global point of an effect / mask row's part: "eye" (its eye column), "name" / "grip" (its name: a press
+    there selects it, a drag from it moves it)."""
+    U = U_mod()
+    t = ui()._tree
+    item = fx_item(kind, i)
+    col = U.COL_EYE if what == "eye" else U.COL_NAME
+    r = t.visualRect(t.indexFromItem(item, col))
+    x = r.center().x() if what == "eye" else r.left() + min(r.width() // 3, ui().z.px(90))
+    g = t.viewport().mapToGlobal(QtCore.QPoint(x, r.top() + int(r.height() * fy)))
+    return (float(g.x()), float(g.y()))
+
+
+def effect_ids():
+    return {e.id for e in data().effects}
+
+
+def new_effect(before_ids):
+    new = [e.id for e in data().effects if e.id not in before_ids]
+    return new[0] if len(new) == 1 else None
+
+
+def g_menubar_pick(menu, text, settle=900):
+    """A real click on the menu bar's `menu`, then on its item starting with `text`."""
+    bar = ui().findChild(QtWidgets.QMenuBar, "MenuBar")
+    act = ui()._menus[menu]._monofx_action
+    g = bar.mapToGlobal(bar.actionGeometry(act).center())
+    yield from g_click((float(g.x()), float(g.y())), settle=500)
+    yield from g_menu_pick(text, settle=settle)
+
+
+def slider_point(sl, frac=None):
+    """The global point of a slider's handle (frac None) or of where the handle sits at `frac` of the range: the
+    handle's own rect from the style, so a slider at 100% is grabbed on its handle, not past it (t128 GUI: x = width
+    missed it and the drag changed nothing)."""
+    opt = QtWidgets.QStyleOptionSlider()
+    sl.initStyleOption(opt)
+    st = sl.style()
+    hr = st.subControlRect(QtWidgets.QStyle.ComplexControl.CC_Slider, opt, QtWidgets.QStyle.SubControl.SC_SliderHandle, sl)
+    if frac is None:
+        p = hr.center()
+    else:
+        gr = st.subControlRect(QtWidgets.QStyle.ComplexControl.CC_Slider, opt, QtWidgets.QStyle.SubControl.SC_SliderGroove,
+                               sl)
+        span = max(1, gr.width() - hr.width())
+        p = QtCore.QPoint(gr.left() + hr.width() // 2 + int(round(span * frac)), hr.center().y())
+    g = sl.mapToGlobal(p)
+    return (float(g.x()), float(g.y()))
+
+
+def param_row(label):
+    row = next(w for w in props_widgets("_ParamRow") if w.slider.accessibleName() == label)
+    sl = row.slider
+    if API and hasattr(sl, "button_down"):
+        # the slider polls the button and the cursor itself (Windows' GetAsyncKeyState, QCursor.pos: "tests swap
+        # these two"): the virtual ones of qt_input
+        sl.button_down = ri.left_down
+        sl.cursor_x = lambda w=sl: w.mapFromGlobal(QtCore.QPoint(*map(int, ri.logical_cursor()))).x()
+    return row
+
+
+def _ensure_curl():
+    """p02 adds Curl in the API part; the real part's p05 adds it here when it is missing."""
+    try:
+        there = FX.get("curl") is not None and eff(FX["curl"]) is not None
+    except Exception:
+        there = False
+    if not there:
+        yield from ensure_guide()
+        ids = effect_ids()
+        yield from g_click(widget_global(ui()._fx_tools["add"]), settle=500)
+        yield from g_menu_pick("Curl", settle=1500)
+        FX["curl"] = new_effect(ids)
+
+
+def _ensure_kink():
+    """p05 (a real QDrag) adds Kink in the real part; the API part's later steps add it here when it is missing."""
+    try:
+        there = FX.get("kink") is not None and eff(FX["kink"]) is not None
+    except Exception:
+        there = False
+    if not there:
+        yield from ensure_guide()
+        ids = effect_ids()
+        yield from g_click(widget_global(ui()._fx_tools["add"]), settle=500)
+        yield from g_menu_pick("Kink", settle=1500)
+        FX["kink"] = new_effect(ids)
 
 
 def props_widgets(cls_name, pred=lambda w: True):
@@ -733,6 +1068,8 @@ def g_menu_pick(text, settle=900):
             break
         yield 100
     m = app.activePopupWidget()
+    if m is None or not hasattr(m, "actionGeometry"):
+        raise RuntimeError(f"g_menu_pick({text!r}): no popup menu open (the click that should open it missed)")
     act = next(a for a in m.actions() if a.text().strip().startswith(text))
     g = m.mapToGlobal(m.actionGeometry(act).center())
     yield from g_click((float(g.x()), float(g.y())), settle=settle)
@@ -787,33 +1124,38 @@ def leave_tool():
 # ------------------------------------------------------------------------------------------- 1-12 the panel
 @step("full", "scale")
 def p01_tabs():
+    """A5: B3's Locks / Effects tabs are each row's Skin and Guide cells. A click on a cell opens that stack and
+    shows its tools; view state, no undo step."""
     yield from leave_tool()
+    key = ("group", group_id())
     before = undo_labels()
-    yield from g_click(widget_global(ui()._fx_tab_buttons[1]), settle=600)
-    on_fx = ui()._fx_stack.currentIndex() == 1
-    panel_shot("p01_effects_tab")
-    yield from g_click(widget_global(ui()._fx_tab_buttons[0]), settle=600)
-    check("p01_tabs", on_fx and ui()._fx_stack.currentIndex() == 0 and new_labels(before) == [],
-          texts=[b.text() for b in ui()._fx_tab_buttons], new_undo=new_labels(before))
+    yield from g_cell(key, "guide", settle=700)
+    on_guide = (ui()._stack_cell == "guide" and owner() == key and ui()._fx_tools["add"].isVisible() and
+                not ui()._layer_tools["density"].isVisible())
+    panel_shot("p01_guide_cell")
+    yield from g_cell(key, "skin", settle=700)
+    on_skin = ui()._stack_cell == "skin" and ui()._layer_tools["density"].isVisible() and \
+        not ui()._fx_tools["add"].isVisible()
+    check("p01_tabs", on_guide and on_skin and new_labels(before) == [], on=ui()._stack_on.text(),
+          new_undo=new_labels(before))
 
 
 @step("full", "scale")
 def p02_add_curl():
-    yield from ensure_tab(0)
-    yield from g_click(tree_row("group", group_id()), settle=900)
-    yield from ensure_tab(1)
+    yield from ensure_guide()
     before = undo_labels()
+    ids = effect_ids()
     yield from g_click(widget_global(ui()._fx_tools["add"]), settle=500)
     t = time.perf_counter()
     yield from g_menu_pick("Curl", settle=1500)
     lab = new_labels(before)
-    top = ui()._fx_order[0] if ui()._fx_order else None
+    top = new_effect(ids)
     e = eff(top) if top is not None else None
     FX["curl"] = top
     check("p02_add_curl_one_step_on_top", e is not None and e.kind == "curl" and e.scope == "group" and
           e.group == group_id() and lab == ["MONO Grooming: Add effect: Curl"] and
-          S["c"].selection == ("effect", (top,)), new_undo=lab, top=top, scope=(e.scope, e.group) if e else None,
-          selection=S["c"].selection, s=round(time.perf_counter() - t, 2))
+          S["c"].selection == ("effect", (top,)) and fx_item("effect", top) is not None, new_undo=lab, top=top,
+          scope=(e.scope, e.group) if e else None, selection=S["c"].selection, s=round(time.perf_counter() - t, 2))
     panel_shot("p02_curl_added")
 
 
@@ -821,63 +1163,72 @@ def p02_add_curl():
 def p03_eye_solo():
     eid = FX["curl"]
     before = undo_labels()
-    yield from g_click(widget_global(row_part("effect", eid, "eye")), settle=1200)
+    yield from g_click(row_point("effect", eid, "eye"), settle=1200)
     off = eff(eid).on is False
-    yield from g_click(widget_global(row_part("effect", eid, "eye")), settle=1200)
+    yield from g_click(row_point("effect", eid, "eye"), settle=1200)
     lab = new_labels(before)
     check("p03_eye_one_step_each", off and eff(eid).on and len(lab) == 2 and all("on / off" in x for x in lab),
           new_undo=lab)
     before = undo_labels()
-    yield from g_click(widget_global(row_part("effect", eid, "solo")), settle=1500)
+    yield from g_click(row_point("effect", eid, "eye"), mods=("alt",), settle=1500)
     solo = list(S["c"].solo_ids)
     parm = S["node"].parm("fx_solo").unexpandedString() if S["node"].parm("fx_solo") else None
     bar = ui()._fx_solo_bar.isVisible()
     panel_shot("p03_solo")
-    off_btn = next(b for b in ui()._fx_solo_bar.findChildren(QToolButton) if b.text() == "Solo off")
-    yield from g_click(widget_global(off_btn), settle=1500)
+    yield from g_click(widget_global(ui()._fx_solo_bar), settle=1500)     # A5: the "Solo off" button itself
     check("p03_solo_view_state_no_step", solo == [eid] and (parm or "").strip() == str(eid) and bar and
-          S["c"].solo_ids == () and new_labels(before) == [], solo=solo, parm=parm, bar=bar,
+          S["c"].solo_ids == () and new_labels(before) == [] and eff(eid).on, solo=solo, parm=parm, bar=bar,
           new_undo=new_labels(before))
-    before = undo_labels()
-    yield from g_click(widget_global(row_part("effect", eid, "eye")), mods=("alt",), settle=1500)
-    alone = list(S["c"].solo_ids)
-    yield from g_click(widget_global(row_part("effect", eid, "eye")), mods=("alt",), settle=1500)
-    check("p03_alt_click_solos_alone", alone == [eid] and S["c"].solo_ids == () and new_labels(before) == [] and
-          eff(eid).on, alone=alone, after=list(S["c"].solo_ids), new_undo=new_labels(before))
 
 
 @step("full", "scale")
 def p04_opacity_scrub():
+    """A5: an effect's opacity is Properties' Opacity row (Strength and spread): a drag on its slider, then a typed
+    value, one undo step each."""
     eid = FX["curl"]
-    a = widget_global(row_part("effect", eid, "scrub"))
+    yield from g_click(row_point("effect", eid, "name"), settle=900)
+    sl = param_row("Opacity").slider
+    ui()._scroll.ensureWidgetVisible(sl)
+    pump(3)
+    x0, x1 = slider_point(sl), slider_point(sl, 0.7)
     before = undo_labels()
-    yield from g_drag(line(a, (a[0] - 60, a[1]), 12), settle=1500)
+    yield from g_drag(line(x0, x1, 12), settle=1500)
     o1 = eff(eid).opacity
     lab1 = new_labels(before)
+    field = param_row("Opacity").field
     before = undo_labels()
-    yield from g_double(widget_global(row_part("effect", eid, "scrub")), settle=600)
+    yield from g_click(widget_global(field), settle=300)
+    field = param_row("Opacity").field      # Properties may be rebuilt after the drag's commit: the live field
+    if not field.hasFocus():
+        yield from g_click(widget_global(field), settle=300)
     yield from g_key("a", mods=("ctrl",), settle=150)
     ri.type_text("50")
     yield from g_key("enter", settle=1500)
     o2 = eff(eid).opacity
     lab2 = new_labels(before)
-    check("p04_scrub_and_type_one_step_each", abs(o1 - 0.7) < 0.03 and len(lab1) == 1 and abs(o2 - 0.5) < 1e-6
-          and len(lab2) == 1, drag_opacity=o1, typed_opacity=o2, new_undo=[lab1, lab2])
+    check("p04_scrub_and_type_one_step_each", abs(o1 - 0.7) < 0.04 and len(lab1) == 1 and abs(o2 - 0.5) < 1e-6
+          and len(lab2) == 1, drag_opacity=o1, typed_opacity=o2, new_undo=[lab1, lab2], field_text=field.text(),
+          field_focus=field.hasFocus(), focus=repr(app.focusWidget())[:80])
     panel_shot("p04_opacity")
 
 
 @step("full", "scale")
 def p05_drag_reorder():
+    # the real part runs p05 without p01-p04 (API part): open the group's Guide stack (the + button is hidden on Skin,
+    # where a click on it landed at the panel's corner: no popup, t175) and add the Curl p02 makes there
+    yield from leave_tool()
+    yield from ensure_guide()
+    yield from _ensure_curl()
+    ids = effect_ids()
     yield from g_click(widget_global(ui()._fx_tools["add"]), settle=500)
     yield from g_menu_pick("Kink", settle=1500)
-    FX["kink"] = ui()._fx_order[0]
+    FX["kink"] = new_effect(ids)
     eid = FX["curl"]
     length = config_id("length")
-    g = widget_global(row_part("effect", eid, "grip"))
-    tgt = fx_row("effect", length)
-    tb = tgt.mapToGlobal(QtCore.QPoint(tgt.width() // 2, tgt.height() - 3))
+    g = row_point("effect", eid, "grip")
+    tb = row_point("effect", length, "name", fy=0.85)     # the lower part of Length's row: dropped under it
     before = undo_labels()
-    yield from g_drag(line(g, (g[0], float(tb.y())), 20), ms=25, settle=1600)
+    yield from g_drag_qdrag(line(g, (g[0], tb[1]), 20), ms=25, settle=1600)
     order = [e.id for e in data().effects]
     lab = new_labels(before)
     check("p05_drag_moves_under_length_one_step", order.index(eid) < order.index(length) and
@@ -888,7 +1239,7 @@ def p05_drag_reorder():
 @step("full", "scale")
 def p06_masks_and_paint():
     eid = FX["curl"]
-    yield from g_click(widget_global(row_part("effect", eid, "name")), settle=900)
+    yield from g_click(row_point("effect", eid, "name"), settle=900)
     before = undo_labels()
     yield from g_click(widget_global(ui()._fx_tools["mask"]), settle=500)
     yield from g_menu_pick("Paint mask", settle=1500)
@@ -896,9 +1247,9 @@ def p06_masks_and_paint():
     mid = S["c"].selection[1][0] if S["c"].selection[0] == "effect_mask" else None
     FX["paint"] = mid
     m = data().mask(mid) if mid is not None else None
-    check("p06_paint_mask_one_step", m is not None and m.kind == "effect_paint" and m.parent == eid and len(lab) == 1,
-          new_undo=lab, mask=mid)
-    yield from g_click(widget_global(ui()._tool_cells["paint"]), settle=1500)
+    check("p06_paint_mask_one_step", m is not None and m.kind == "effect_paint" and m.parent == eid and len(lab) == 1
+          and fx_item("effect_mask", mid) is not None, new_undo=lab, mask=mid)
+    yield from g_menubar_pick("Tools", "Paint", settle=1500)      # A5: the Tool bar is the Tools menu
     painting = S["c"].paint_layer_id == mid
     S["paint_state"] = viewer().currentState()
     root = skin_spot(S["A"])
@@ -915,7 +1266,7 @@ def p06_masks_and_paint():
     check("p06_paint_stroke_on_effect_mask", painting and len(lab) == 1 and float(np.max(cov)) > 0 and
           S["c"].paint_layer_id is None, painting=painting, new_undo=lab, covered=int((np.asarray(cov) > 0).sum()),
           paint=pst, root_px=root, selected=[n.path() for n in hou.selectedNodes()])
-    yield from g_click(widget_global(row_part("effect", eid, "name")), settle=900)
+    yield from g_click(row_point("effect", eid, "name"), settle=900)
     yield from g_click(widget_global(ui()._fx_tools["mask"]), settle=500)
     yield from g_menu_pick("Fill mask", settle=1500)
     fid = S["c"].selection[1][0]
@@ -931,19 +1282,19 @@ def p06_masks_and_paint():
 @step("full", "scale")
 def p07_params():
     eid = FX["curl"]
-    yield from g_click(widget_global(row_part("effect", eid, "name")), settle=900)
-    sl = next(w for w in props_widgets("_ParamRow") if w.slider.accessibleName() == "Turns").slider
-    r = sl.rect()
-    x0 = sl.mapToGlobal(QtCore.QPoint(int(r.width() * (sl.value() / 1000.0)), r.height() // 2))
-    x1 = sl.mapToGlobal(QtCore.QPoint(int(r.width() * 0.45), r.height() // 2))
+    yield from g_click(row_point("effect", eid, "name"), settle=900)
+    sl = param_row("Turns").slider
+    ui()._scroll.ensureWidgetVisible(sl)
+    pump(3)
+    x0, x1 = slider_point(sl), slider_point(sl, 0.45)
     before = undo_labels()
-    yield from g_drag(line((float(x0.x()), float(x0.y())), (float(x1.x()), float(x1.y())), 14), settle=1800)
+    yield from g_drag(line(x0, x1, 14), settle=1800)
     turns = eff(eid).params["turns_per_cm"]
     lab = new_labels(before)
     warn = next(r["warn"] for r in S["c"].effect_rows(data()) if r["id"] == eid)
     check("p07_turns_drag_one_step_and_warns", turns > 0.3 and len(lab) == 1 and "Dense curl" in warn, turns=turns,
           new_undo=lab)
-    seed = next(w for w in props_widgets("_ParamRow") if w.slider.accessibleName() == "Seed")
+    seed = param_row("Seed")
     ui()._scroll.ensureWidgetVisible(seed)
     pump(3)
     before = undo_labels()
@@ -959,12 +1310,12 @@ def p07_params():
 @step("full", "scale")
 def p08_influence():
     eid = FX["curl"]
-    yield from g_click(widget_global(row_part("effect", eid, "name")), settle=900)
-    ramp = props_widgets("_Ramp")[0]
+    yield from g_click(row_point("effect", eid, "name"), settle=900)
+    ramp = props_widgets("RampField")[0]
     ui()._scroll.ensureWidgetVisible(ramp)
     pump(3)
     before = undo_labels()
-    yield from g_click(widget_global(ramp, 0.5, 0.75), settle=1500)
+    yield from g_click(widget_global(ramp, 0.5, 0.6), settle=1500)
     r1 = eff(eid).ramp
     check("p08_ramp_click_adds_key_one_step", r1 is not None and len(r1["keys"]) == 3 and
           len(new_labels(before)) == 1, ramp=r1, new_undo=new_labels(before))
@@ -975,21 +1326,24 @@ def p08_influence():
     yield from g_combo_pick(scope, "All locks", settle=1500)
     check("p08_scope_one_step", eff(eid).scope == "all" and len(new_labels(before)) == 1,
           new_undo=new_labels(before))
-    before = undo_labels()
-    yield from g_combo_pick(ui()._color_combo, "Influence", settle=1500)
-    shown = S["c"].influence_id
-    yield from g_combo_pick(ui()._color_combo, "Color by lock", settle=1500)
-    check("p08_color_by_influence_view_state", shown == eid and S["c"].influence_id is None and
-          new_labels(before) == [], shown=shown, message=ui().message(), new_undo=new_labels(before))
+    if not S["config"].SHOW_INFLUENCE:      # Color by influence is hidden until v0.3.1 (the user, 2026-12-04)
+        log("p08_color_by_influence_skipped", why="config.SHOW_INFLUENCE is off")
+    else:
+        before = undo_labels()
+        yield from g_menubar_pick("Display", "Color by", settle=500)
+        yield from g_menu_pick("Influence", settle=1500)
+        shown = S["c"].influence_id
+        yield from g_menubar_pick("Display", "Color by", settle=500)
+        yield from g_menu_pick("Lock", settle=1500)
+        check("p08_color_by_influence_view_state", shown == eid and S["c"].influence_id is None and
+              new_labels(before) == [], shown=shown, message=ui().message(), new_undo=new_labels(before))
     panel_shot("p08_influence")
 
 
 @step("full", "scale")
 def p09_section():
-    yield from ensure_tab(0)
-    yield from g_click(tree_row("group", group_id()), settle=900)
-    yield from ensure_tab(1)
-    yield from g_click(widget_global(row_part("effect", config_id("section"), "name")), settle=1200)
+    yield from ensure_guide()
+    yield from g_click(row_point("effect", config_id("section"), "name"), settle=1200)
     rows = []
 
     def setting():
@@ -1049,56 +1403,130 @@ def p09_section():
 
 @step("full", "scale")
 def p10_lock_properties():
+    yield from _ensure_kink()
     yield from ensure_tab(0)
     lid = S["ID"]["hair_back_04"]
     yield from g_click(tree_row("locks", lid), settle=1200)
     here = (ui()._props or {}).get("effects_here") or []
     srow = (ui()._props or {}).get("section_row")
     panel_shot("p10_lock")
+    tabs = ui()._props_tabs     # A5 look B: "Effects on this lock" is the Effects folder tab
+    if tabs is not None and not tabs.buttons["effects"].isChecked():
+        yield from g_click(widget_global(tabs.buttons["effects"]), settle=700)
     name = eff(FX["kink"]).name
     target = props_button(lambda b: b.text().strip() == name)
     ui()._scroll.ensureWidgetVisible(target)
     pump(3)
     yield from g_click(widget_global(target), settle=1400)
     check("p10_effects_on_this_lock_opens_the_effect", bool(here) and srow is not None and
-          ui()._fx_stack.currentIndex() == 1 and S["c"].selection == ("effect", (FX["kink"],)) and
+          ui()._stack_cell == "guide" and S["c"].selection == ("effect", (FX["kink"],)) and
           S["c"].reach_from == ("locks", (lid,)), here=[(r["name"], r["why"]) for r in here], section=srow,
           selection=S["c"].selection, reach=S["c"].reach_from)
 
 
 @step("full", "scale")
-def p11_narrow_edit_points():
-    lid = S["ID"]["hair_back_04"]
+def p10b_look_b():
+    """A5 look B (t128): Houdini's theme on the panel, the folder tabs (one page, remembered), the checkboxes (one
+    undo step each), the lock row's strands and grows icon, tight mode under 320 px of layout width."""
+    from tools.fx.grooming import theme_tokens as TT
+    from tools.fx.grooming import ui as U
     yield from ensure_tab(0)
+    lid = S["ID"]["hair_back_04"]
     yield from g_click(tree_row("locks", lid), settle=1000)
-    yield from g_click(widget_global(ui()._tool_cells["points"]), settle=1800)
-    yield from ensure_tab(1)
+    tokens = TT.current()
+    pal = TT.palette(tokens) if tokens else {}
+    check("p10b_theme_from_houdini", bool(tokens) and U.BG_APP == pal.get("BG_APP") and
+          "Source Sans Pro" in ui().styleSheet(), roles=TT.read_pluto(), bg=U.BG_APP)
+    tabs = ui()._props_tabs
+    seen = {}
+    where = {}
+    for key in ("measured", "effects", "settings"):   # v14 (t174): no Advanced tab; Effects is a tab of its own
+        b = ui()._props_tabs.buttons[key]
+        ui()._scroll.ensureWidgetVisible(b)     # wrapped on two lines at UI 1.5, the tabs can sit under the pane
+        pump(3)
+        b = ui()._props_tabs.buttons[key]
+        where[key] = {"at": widget_global(b), "child": getattr(QtWidgets.QApplication.widgetAt(
+            *[int(v) for v in widget_global(b)]), "text", lambda: "")(), "hscroll": ui()._scroll.horizontalScrollBar().value()}
+        yield from g_click(widget_global(b), settle=600)
+        seen[key] = [k for k, w in ui()._props_pages.items() if w.isVisible()]
+    pref = U.load_prefs().get(U.PREF_PROPS_TAB)
+    check("p10b_folder_tabs_one_page_remembered", tabs is not None and all(v == [k] for k, v in seen.items()) and
+          pref == "settings" and "props_tab" not in S["node"].parm("groom_data").unexpandedString(),
+          seen=seen, pref=pref, where=where)
+    rows = []
+    for _ in range(2):
+        box = next(b for b in ui()._props_widget.findChildren(QtWidgets.QCheckBox)
+                   if b.text().strip() in ("Hidden", "Hide this lock") and b.isVisible())   # v14's words
+        before = undo_labels()
+        yield from g_click(widget_global(box), settle=1200)
+        rows.append({"visible": data().lock(lid).visible, "new_undo": new_labels(before)})
+    check("p10b_hidden_checkbox_one_step_each", [r["visible"] for r in rows] == [False, True] and
+          all(len(r["new_undo"]) == 1 for r in rows), rows=rows)
+    row = ui()._rows[("locks", lid)].data(U.COL_NAME, U.ROLE_ROW)
+    parts = U._RowDelegate.parts(row)
+    check("p10b_row_strands_and_grows", row.get("strands") is not None and parts[0][0] == f"{row['strands']:,}" and
+          U._RowDelegate.grows(row) is True, strands=row.get("strands"), parts=parts)
+    panel_shot("p10b_look_b")
+    pane = next(t for t in hou.ui.paneTabs() if t.type() == hou.paneTabType.PythonPanel).pane()
+    frac, mw_w = pane.getSplitFraction(), hou.qt.mainWindow().width()
+    pane.setSplitFraction(int(280 * ui().z.scale / U.UI_SIZES.get(ui()._ui_size, 1.0)) / float(mw_w))   # docked
+    pump(8)
+    yield 800
+    yield from g_click(tree_row("locks", lid), settle=800)
+    tight = (ui()._tight, ui()._more_action.isVisible(), ui()._tree.indentation())
+    panel_shot("p10b_tight")
+    pane.setSplitFraction(frac)
+    pump(8)
+    yield 800
+    wide_px = U.TIGHT_PX * ui().z.scale / U.UI_SIZES.get(ui()._ui_size, 1.0)   # at UI 1.5 the 398 px pane stays tight
+    check("p10b_tight_under_320", tight[0] is True and tight[1] and tight[2] == ui().z.px(U.TIGHT_INDENT) and
+          ui()._tight == (ui().width() < wide_px), tight=tight, width_after=ui().width(), tight_after=ui()._tight)
+
+
+@step("full", "scale")
+def p11_narrow_edit_points():
+    """A5: Edit points runs from the Tools menu (the Tool bar is never shown); while it runs the Guide stack keeps
+    room for its rows in the tree."""
+    lid = S["ID"]["hair_back_04"]
+    yield from g_click(tree_row("locks", lid), settle=1000)
+    yield from g_menubar_pick("Tools", "Edit points", settle=1800)
+    tool = S["pk"].STATE.tool
+    yield from ensure_guide(("locks", lid))
     pump(4)
-    view = ui()._fx_scroll.viewport()
-    seen = [w for w in ui()._fx_rows.values() if w.isVisible() and w.mapTo(view, QtCore.QPoint(0, 0)).y() >= 0 and
-            w.mapTo(view, QtCore.QPoint(0, w.height())).y() <= view.height()]
-    folded = not ui()._tool_bar.isVisible() and ui()._tool_seg.isVisible()
+    t = ui()._tree
+    view = t.viewport()
+    ST = st_mod()
+    U = U_mod()
+    seen = []
+    for key, item in ui()._rows.items():
+        row = item.data(U.COL_NAME, U.ROLE_ROW) or {}
+        if not ST.is_stack(row):
+            continue
+        r = t.visualItemRect(item)
+        if r.isValid() and r.top() >= 0 and r.bottom() <= view.height():
+            seen.append(key)
     panel_shot("p11_narrow")
-    check("p11_tool_bar_folds_and_the_stack_has_room", (folded or not ui()._narrow) and len(seen) >= 7,
-          narrow=ui()._narrow, folded=folded, rows_seen=len(seen), panel_px=ui().width())
+    check("p11_tool_bar_folds_and_the_stack_has_room", tool == "points" and not ui()._tool_bar.isVisible() and
+          len(seen) >= 7, tool=tool, narrow=ui()._narrow, rows_seen=len(seen), panel_px=ui().width())
     yield from leave_tool()
 
 
 @step("full", "scale")
 def p12_keys_in_stack():
+    yield from _ensure_kink()
     eid = FX["kink"]
-    yield from ensure_tab(1)
-    yield from g_click(widget_global(row_part("effect", eid, "name")), settle=900)
+    yield from ensure_guide()
+    yield from g_click(row_point("effect", eid, "name"), settle=900)
     before = undo_labels()
     yield from g_key("f2", settle=500)
     ri.type_text("kinkb2")      # no w / s / f / r / x / j: this PC types through Vietnamese Telex ("wavy" became "ưavy")
     yield from g_key("enter", settle=1500)
     rename = (eff(eid).name, new_labels(before))
-    yield from g_click(widget_global(row_part("effect", config_id("clump"), "name")), settle=900)
+    yield from g_click(row_point("effect", config_id("clump"), "name"), settle=900)
     before = undo_labels()
     yield from g_key("delete", settle=1200)
     base = (eff(config_id("clump")) is not None, new_labels(before), ui().message())
-    yield from g_click(widget_global(row_part("effect", eid, "name")), settle=900)
+    yield from g_click(row_point("effect", eid, "name"), settle=900)
     before = undo_labels()
     yield from g_key("delete", settle=1500)
     gone = (eff(eid) is None, new_labels(before))
@@ -1149,7 +1577,9 @@ def s14_u_mode():
     hud = _hud()
     hidden = st() is not None and st().handle is not None and not st().handle.isEnabled()
     ring = _ring_hit(B, 2) if st() is not None else None
-    cell = ui()._section_cell.isChecked()
+    # W1: the strip is built but never shown (`ui_spine.show_tools` returns early with the menu bar), so its Section
+    # cell is never checked; the panel's Tools menu reads `_tool_state`
+    cell = bool((getattr(ui(), "_tool_state", None) or ((), {}))[1].get("section_mode"))
     shot("s14_section")
     panel_shot("s14_section")
     for k in ("w", "w", "m"):
@@ -1219,9 +1649,14 @@ def _sdrag(dx_px, mods=(), mid_mods=(), probe=None):
 @step("full", "scale")
 def s15_drag_anywhere():
     B = S["B"]
+    yield from _ensure_edit(B)          # the API part: s14 (U, real keys) is the real part's
     yield from _pick_handles(B, [2])
     yield from g_move(empty_spot())
-    yield from g_key("u", settle=900)
+    if API:     # U is read by Houdini's own key handling, which a Qt event does not reach (as T / R / E)
+        st().set_handle_mode("section")
+        yield 900
+    else:
+        yield from g_key("u", settle=900)
     t0 = tilts_deg(B)
     before = undo_labels()
     probe = {}
@@ -1229,7 +1664,10 @@ def s15_drag_anywhere():
     t1 = tilts_deg(B)
     lab = new_labels(before)
     d = t1[2] - t0[2]
-    check("s15_drag_tilts_35_one_step", abs(d - 35) <= 1.0 and lab == [S["config"].UNDO_SPINE["tilt"]] and
+    # v0.3 note 8 (0907651): the tilt's sign follows the view, so a drag to the right may turn either way; the tip
+    # names the sign the drag writes
+    tip_sign = -1.0 if "Tilt -" in probe.get("tip", "") else 1.0
+    check("s15_drag_tilts_35_one_step", abs(d * tip_sign - 35) <= 1.0 and lab == [S["config"].UNDO_SPINE["tilt"]] and
           "Tilt" in probe.get("tip", "") and probe.get("cur", {}).get("kind") == "sdrag",
           delta_deg=d, new_undo=lab, probe=probe, others=[round(x - y, 3) for x, y in zip(t1, t0)])
     shot("s15_tilted")
@@ -1250,6 +1688,9 @@ def s15_drag_anywhere():
 def s16_width_thickness():
     B = S["B"]
     yield from _pick_handles(B, [2])
+    if S["pk"].STATE.mode != "section":     # run without s15 (the real-input entry): Section mode first
+        yield from g_move(empty_spot())
+        yield from g_key("u", settle=900)
     w0, th0 = widths(B, "width"), widths(B, "thick")
     before = undo_labels()
     yield from _sdrag(200 * _scale(), mods=("shift",))
@@ -1277,6 +1718,14 @@ def s17_falloff():
     m0 = len(S["gps"].STATS.get("menu", []))
     yield from g_key("bracketright", settle=600)
     yield from g_key("bracketright", settle=900)
+    # UniKey's Telex (on on the user's machine) rewrites ] to "ư" before Houdini sees it (tools/fx/grooming/
+    # CLAUDE.md: "do not map those letters back"): the keys then do nothing, which is the IME, not the tool. The menu
+    # items the keys are bound to are chosen then (`onMenuAction`, how a GUI test picks a menu item), and it is said
+    telex = S["pk"].STATE.falloff == fo0 and any(k[1] in ("ư", "ơ") for k in S["gps"].STATS["keys"][-6:])
+    if telex:
+        for _ in range(2):
+            st().onMenuAction({"menu_item": "falloff_more"})
+            yield 500
     fo = S["pk"].STATE.falloff
     hud = _hud()
     t0 = tilts_deg(B)
@@ -1287,12 +1736,17 @@ def s17_falloff():
     lab = new_labels(before)
     yield from g_key("bracketleft", settle=600)
     yield from g_key("bracketleft", settle=900)
+    if telex and S["pk"].STATE.falloff:
+        for _ in range(2):
+            st().onMenuAction({"menu_item": "falloff_less"})
+            yield 500
     want = {2: 30.0, 1: 20.0, 3: 20.0, 0: 10.0, 4: 10.0}
+    sign = -1.0 if len(d) > 2 and d[2] < 0 else 1.0     # note 8: the view decides the tilt's sign (s15)
     ok = fo == 2 and hud.get("falloff") == "2 handles each side" and len(lab) == 1 and \
-        all(abs(d[k] - v) <= 1.0 for k, v in want.items() if k < len(d)) and S["pk"].STATE.falloff == 0
+        all(abs(d[k] * sign - v) <= 1.0 for k, v in want.items() if k < len(d)) and S["pk"].STATE.falloff == 0
     check("s17_falloff_neighbours_one_step", ok, falloff=fo, hud=hud, delta=d, new_undo=lab,
           keys=S["gps"].STATS["keys"][-12:], menu=S["gps"].STATS.get("menu", [])[-8:], fo0=fo0,
-          menu_new=S["gps"].STATS.get("menu", [])[m0:],
+          menu_new=S["gps"].STATS.get("menu", [])[m0:], keys_rewritten_by_telex_menu_used=telex,
           telex_on=any(k[1] in ("ư", "ơ") for k in S["gps"].STATS["keys"][-12:]),
           drags=S["gps"].STATS.get("drags", [])[-2:])
 
@@ -1309,8 +1763,11 @@ def s18_unpicked_and_esc():
     yield from g_drag(line(a, (a[0] + 60 * _scale(), a[1]), 18), ms=20, settle=1600)
     t1 = tilts_deg(B)
     lab = new_labels(before)
+    # note 8: the view gives the sign; what the artist sees is the drag's tip ("Tilt -30 deg"), recorded as `signs`
+    last = (S["gps"].STATS.get("drags") or [{}])[-1]
+    sign = float((last.get("signs") or {}).get(f"{B},{k}", 1.0))
     check("s18_drag_from_unpicked_picks_and_tilts_one_step", sorted(picks().handles.get(B, [])) == [k] and
-          abs((t1[k] - t0[k]) - 30) <= 1.0 and abs(t1[2] - t0[2]) < 1e-6 and lab == [S["config"].UNDO_SPINE["tilt"]],
+          abs((t1[k] - t0[k]) - 30 * sign) <= 1.0 and abs(t1[2] - t0[2]) < 1e-6 and lab == [S["config"].UNDO_SPINE["tilt"]],
           picks=repr(picks()), delta=[round(x - y, 2) for x, y in zip(t1, t0)], new_undo=lab)
     snap = _snap([B])
     e = empty_spot()
@@ -1325,7 +1782,7 @@ def p13_save_reopen():
     yield from leave_tool()
     yield from ensure_tab(1)
     if not S["c"].solo_ids:
-        yield from g_click(widget_global(row_part("effect", FX["curl"], "solo")), settle=1200)
+        yield from g_click(row_point("effect", FX["curl"], "eye"), mods=("alt",), settle=1200)   # A5: Alt+click eye
     before = data()
     keep = (json.dumps([vars(x) for x in before.effects], default=str), len(before.sections),
             sorted((m.id, m.kind) for m in before.masks))

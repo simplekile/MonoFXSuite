@@ -25,15 +25,18 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen, QPolygonF
-from PySide6.QtWidgets import (QBoxLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QToolButton,
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import (QBoxLayout, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QToolButton,
                                QVBoxLayout, QWidget)
 
 from tools.fx.auto_material.ui import (ACCENT, BG_APP, BG_RAISED, LINE, LUCIDE, STATUS_COLORS, TEXT_LABEL, TEXT_META,
                                        TEXT_PRIMARY, _lucide_pixmap)
 from tools.fx.grooming import config
+from tools.fx.grooming import limits
+from tools.fx.grooming import numfield
 from tools.fx.grooming import ui_look as K
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK, SHAPE_LABELS, SHAPE_TIPS
+from tools.fx.grooming.ui_ramp import RampEditor
 
 # Kind icons (Lucide's 24-unit box; drawn here for the effect kinds, as t107's mockups did)
 ICONS = {
@@ -72,6 +75,7 @@ ICONS = {
     "fx-trash": '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>'
                 '<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
     "fx-plus": '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    "info": '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
     "fx-minus": '<path d="M5 12h14"/>',
     "fx-check": '<path d="M20 6 9 17l-5-5"/>',
     "fx-alert": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/>'
@@ -97,7 +101,6 @@ OK = STATUS_COLORS["ok"]
 ROW_H = 34                  # px at 1: an effect / mask row (24 px targets inside it)
 DIVIDER_H = 28
 CHIP_BORDER = "rgba(163, 163, 174, 0.7)"   # TEXT_LABEL at 70 % (t107: 45 % was 2.46:1, 70 % is 4.15:1)
-HINT = "Drag the grip to reorder; Alt+click an eye solos; Section shape stays at the bottom"
 
 
 def _ui():
@@ -118,32 +121,32 @@ def sheet(z) -> str:
     p = z.px
     b = K._border_px(z.scale)
     return f"""
-    QWidget#GroomingWindow QWidget#FxTabs {{ background-color: {U.PANE}; }}
-    QWidget#GroomingWindow QFrame#FxRow {{ background-color: {U.PANE}; border: none; border-bottom: 1px solid {U.ROW_LINE}; }}
-    QWidget#GroomingWindow QFrame#FxRow:hover {{ background-color: {K.FLAT_HOVER}; }}
-    QWidget#GroomingWindow QFrame#FxRow[selected="true"] {{ background-color: {U.SELECTED}; }}
-    QWidget#GroomingWindow QFrame#FxRow[selected="true"]:hover {{ background-color: {K.SELECTED_HOVER}; }}
-    QWidget#GroomingWindow QFrame#FxDivider {{ background-color: {U.PANE}; border: none; border-bottom: 1px solid {U.ROW_LINE}; }}
-    QWidget#GroomingWindow QFrame#FxDivider[selected="true"] {{ background-color: {U.SELECTED}; }}
-    QWidget#GroomingWindow QFrame#FxDividerLine {{ background: {U.SEPARATOR}; border: none; }}
-    QWidget#GroomingWindow QWidget#FxList {{ background-color: {U.PANE}; }}
-    QWidget#GroomingWindow QScrollArea#FxScroll {{ background-color: {U.PANE}; border: none; }}
-    QWidget#GroomingWindow QWidget#FxViewport {{ background-color: {U.PANE}; }}
-    QWidget#GroomingWindow QWidget#FxStatus {{ background: transparent; }}
-    QWidget#GroomingWindow QLabel#FxChip {{ color: {TEXT_LABEL}; border: {b}px solid {CHIP_BORDER};
+    {U.ROOT} QWidget#FxTabs {{ background-color: {U.PANE}; }}
+    {U.ROOT} QFrame#FxRow {{ background-color: {U.PANE}; border: none; border-bottom: 1px solid {U.ROW_LINE}; }}
+    {U.ROOT} QFrame#FxRow:hover {{ background-color: {K.FLAT_HOVER}; }}
+    {U.ROOT} QFrame#FxRow[selected="true"] {{ background-color: {U.SELECTED}; }}
+    {U.ROOT} QFrame#FxRow[selected="true"]:hover {{ background-color: {K.SELECTED_HOVER}; }}
+    {U.ROOT} QFrame#FxDivider {{ background-color: {U.PANE}; border: none; border-bottom: 1px solid {U.ROW_LINE}; }}
+    {U.ROOT} QFrame#FxDivider[selected="true"] {{ background-color: {U.SELECTED}; }}
+    {U.ROOT} QFrame#FxDividerLine {{ background: {U.SEPARATOR}; border: none; }}
+    {U.ROOT} QWidget#FxList {{ background-color: {U.PANE}; }}
+    {U.ROOT} QScrollArea#FxScroll {{ background-color: {U.PANE}; border: none; }}
+    {U.ROOT} QWidget#FxViewport {{ background-color: {U.PANE}; }}
+    {U.ROOT} QWidget#FxStatus {{ background: transparent; }}
+    {U.ROOT} QLabel#FxChip {{ color: {TEXT_LABEL}; border: {b}px solid {CHIP_BORDER};
         border-radius: {p(5)}px; padding: 0px {p(6)}px; font-size: {p(13)}px; font-weight: 600; }}
-    QWidget#GroomingWindow QToolButton#FxSolo {{ background: transparent; border: none; padding: 0px;
+    {U.ROOT} QToolButton#FxSolo {{ background: transparent; border: none; padding: 0px;
         border-radius: {p(5)}px; }}
-    QWidget#GroomingWindow QToolButton#FxSolo:hover {{ background: {K.FLAT_PRESSED}; }}
-    QWidget#GroomingWindow QToolButton#FxSolo:checked {{ background: {K.CHECKED}; color: {ACCENT}; }}
-    QWidget#GroomingWindow QLabel#FxScrub {{ color: {TEXT_PRIMARY}; font-size: {p(14)}px; }}
-    QWidget#GroomingWindow QLabel#FxScrub[off="true"] {{ color: {U.DIM}; }}
-    QWidget#GroomingWindow QLabel#FxScrub:hover {{ background: {K.FLAT_PRESSED}; border-radius: {p(4)}px; }}
-    QWidget#GroomingWindow QFrame#FxDrop {{ background: {ACCENT}; border: none; }}
-    QWidget#GroomingWindow QToolButton#FxTab {{ background: transparent; border: none; border-bottom: {b}px solid transparent;
+    {U.ROOT} QToolButton#FxSolo:hover {{ background: {K.FLAT_PRESSED}; }}
+    {U.ROOT} QToolButton#FxSolo:checked {{ background: {K.CHECKED}; color: {ACCENT}; }}
+    {U.ROOT} QLabel#FxScrub {{ color: {TEXT_PRIMARY}; font-size: {p(14)}px; }}
+    {U.ROOT} QLabel#FxScrub[off="true"] {{ color: {U.DIM}; }}
+    {U.ROOT} QLabel#FxScrub:hover {{ background: {K.FLAT_PRESSED}; border-radius: {p(4)}px; }}
+    {U.ROOT} QFrame#FxDrop {{ background: {ACCENT}; border: none; }}
+    {U.ROOT} QToolButton#FxTab {{ background: transparent; border: none; border-bottom: {b}px solid transparent;
         border-radius: 0px; padding: {p(5)}px {p(10)}px; color: {TEXT_LABEL}; font-size: {p(15)}px; }}
-    QWidget#GroomingWindow QToolButton#FxTab:hover {{ color: {TEXT_PRIMARY}; background: {K.FLAT_HOVER}; }}
-    QWidget#GroomingWindow QToolButton#FxTab:checked {{ color: {TEXT_PRIMARY}; border-bottom: {b}px solid {ACCENT};
+    {U.ROOT} QToolButton#FxTab:hover {{ color: {TEXT_PRIMARY}; background: {K.FLAT_HOVER}; }}
+    {U.ROOT} QToolButton#FxTab:checked {{ color: {TEXT_PRIMARY}; border-bottom: {b}px solid {ACCENT};
         font-weight: 600; }}
 """
 
@@ -176,61 +179,8 @@ def set_counts(ui, locks: int | None = None, effects: int | None = None) -> None
 
 
 def show_effects_tab(ui) -> None:
-    """The Effects menu's "Guide stack": the selected lock row's Guide cell opens."""
+    """The Effects menu: the picked row's Guide cell opens."""
     ui._fire("open_effect")
-
-
-def _tool(ui, icon: str, tip: str, event: str | None = None, *args) -> QToolButton:
-    b = ui._icon_button(icon, tip)
-    if event:
-        b.clicked.connect(lambda: ui._fire(event, *args))
-    return b
-
-
-def _add_menu(ui, parent) -> QMenu:
-    z = ui.z
-    m = QMenu(parent)
-    from tools.fx.grooming.effects_panel import ADD_LABELS, KIND_TIPS
-    for k, word in ADD_LABELS.items():
-        a = m.addAction(K._crisp_icon(KIND_ICON[k], z.px(16), TEXT_LABEL), word)
-        a.setToolTip(KIND_TIPS[k])
-        a.triggered.connect(lambda _c=False, kind=k: ui._fire("effects_add", kind))
-    m.addSeparator()
-    a = m.addAction(K._crisp_icon("fx-section", z.px(16), TEXT_LABEL), "Section shape: always at the bottom")
-    a.setEnabled(False)
-    m.addSeparator()
-    m.addAction(K._crisp_icon("fx-brush", z.px(16), TEXT_LABEL), "Paint mask on the selected effect").triggered.connect(
-        lambda: ui._fire("effects_mask_add", "paint"))
-    m.addAction(K._crisp_icon("fx-fill", z.px(16), TEXT_LABEL), "Fill mask on the selected effect").triggered.connect(
-        lambda: ui._fire("effects_mask_add", "fill"))
-    m.setToolTipsVisible(True)
-    return m
-
-
-def build_tools(ui, row: QHBoxLayout) -> None:
-    """The Guide cell's tools in the Layers toolbar: add an effect (menu), add a mask (menu), duplicate, up, down,
-    delete. They act on the picked Guide stack's row (its effects take it as their scope) and its selected effect."""
-    z = ui.z
-    add = _tool(ui, "fx-plus", "Add effect on the picked row: Clump levels, Curl, Kink, Frizz, Length, Bend (goes on"
-                               " top of its stack)")
-    add.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-    add.setMenu(_add_menu(ui, add))
-    mask = _tool(ui, "fx-mask", "Add mask to the selected effect: paint (painted on the scalp) or fill")
-    mask.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-    mm = QMenu(mask)
-    mm.addAction(K._crisp_icon("fx-brush", z.px(15), TEXT_LABEL), "Paint mask").triggered.connect(
-        lambda: ui._fire("effects_mask_add", "paint"))
-    mm.addAction(K._crisp_icon("fx-fill", z.px(15), TEXT_LABEL), "Fill mask").triggered.connect(
-        lambda: ui._fire("effects_mask_add", "fill"))
-    mask.setMenu(mm)
-    dup = _tool(ui, "fx-copy", "Duplicate the selected effect (its masks are not copied)", "effects_duplicate")
-    up = _tool(ui, "fx-up", "Move up: acts later", "effects_step", True)
-    down = _tool(ui, "fx-down", "Move down: acts earlier", "effects_step", False)
-    delete = _tool(ui, "fx-trash", "Delete the selected effect or mask (Del)", "effects_remove")
-    for b in (add, mask, dup, up, down, delete):
-        row.addWidget(b)
-        b.setVisible(False)
-    ui._fx_tools = {"add": add, "mask": mask, "copy": dup, "up": up, "down": down, "delete": delete}
 
 
 def show_effects(ui, rows: list[dict], head: dict) -> None:
@@ -242,19 +192,15 @@ def show_effects(ui, rows: list[dict], head: dict) -> None:
 
 
 def _head_state(ui, head: dict) -> None:
-    """The Guide tools and Solo off: what changes with the selection."""
-    t = getattr(ui, "_fx_tools", None)
-    if t:
-        t["mask"].setEnabled(bool(head.get("can_mask")))
-        t["copy"].setEnabled(bool(head.get("can_copy")))
-        t["up"].setEnabled(bool(head.get("can_up")))
-        t["down"].setEnabled(bool(head.get("can_down")))
-        t["delete"].setEnabled(bool(head.get("can_delete")))
+    """The shelf's target and Solo off: what changes with the selection."""
     solo_bar = getattr(ui, "_fx_solo_bar", None)
     if solo_bar is not None:
         solo_bar.setVisible(bool(head.get("solo")))
         solo_bar.setToolTip(head.get("solo_note") or "Every effect that is on runs again")
+        ui._tree_head.fit()        # with the shelf hidden the line holds Solo off alone
     set_counts(ui, effects=head.get("count", len(getattr(ui, "_fx_order", []))))
+    from tools.fx.grooming import ui_shelf
+    ui_shelf.set_target(ui)
 
 
 def set_selection(ui, selection: tuple[str, tuple]) -> None:
@@ -263,139 +209,12 @@ def set_selection(ui, selection: tuple[str, tuple]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Painted editors: the ramp along the strand, the keys along the lock, the outline, the curl's cost
+# Painted editors (ramps are `ui_ramp.RampEditor`): the keys along the lock, the outline, the curl's cost
 # ---------------------------------------------------------------------------
 def _font(z, px: int = 13):
     f = _ui().Sz(z.scale).font("small")
     f.setPixelSize(z.px(px))
     return f
-
-
-class _Ramp(QWidget):
-    """The ramp along the strand (Houdini's Curve Mask): root left, tip right. Click adds a key, drag moves one,
-    double-click or Del removes it (two keys at least); one write on release. None = 1 all along."""
-
-    def __init__(self, ui, ramp: dict | None, span_cm: float, commit, height: int = 68) -> None:
-        super().__init__()
-        self._ui, self.z, self._commit = ui, ui.z, commit
-        self.unit = (ramp or {}).get("unit", "share")
-        self.keys = [list(k) for k in (ramp or {}).get("keys", [[0.0, 1.0], [1.0, 1.0]])]
-        self.span = span_cm if self.unit == "cm" else 1.0
-        self.picked: int | None = None
-        self._moving = False
-        self.setMinimumHeight(self.z.px(height))
-        self.setMinimumWidth(self.z.px(140))
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-        self.setToolTip("Weight along the strand: click adds a key, drag moves it, double-click or Del removes it")
-        self.setAccessibleName("Ramp along the strand")
-
-    def _inner(self) -> QRectF:
-        z = self.z
-        return QRectF(self.rect()).adjusted(z.px(10), z.px(8), -z.px(10), -z.px(18))
-
-    def _to_px(self, k) -> QPointF:
-        r = self._inner()
-        return QPointF(r.left() + min(1.0, k[0] / self.span) * r.width(), r.bottom() - k[1] * r.height())
-
-    def _from_px(self, p: QPointF) -> list[float]:
-        r = self._inner()
-        u = min(1.0, max(0.0, (p.x() - r.left()) / max(r.width(), 1))) * self.span
-        v = min(1.0, max(0.0, (r.bottom() - p.y()) / max(r.height(), 1)))
-        return [round(u, 4), round(v, 4)]
-
-    def _hit(self, p: QPointF) -> int | None:
-        best, at = self.z.px(9), None
-        for i, k in enumerate(self.keys):
-            d = (self._to_px(k) - p).manhattanLength()
-            if d < best:
-                best, at = d, i
-        return at
-
-    def mousePressEvent(self, e) -> None:  # noqa: N802
-        if e.button() != Qt.MouseButton.LeftButton:
-            return
-        i = self._hit(e.position())
-        if i is None:
-            new = self._from_px(e.position())
-            self.keys.append(new)
-            self.keys.sort(key=lambda k: k[0])
-            i = self.keys.index(new)
-        self.picked, self._moving = i, True
-        self.update()
-
-    def mouseMoveEvent(self, e) -> None:  # noqa: N802
-        if not self._moving or self.picked is None:
-            return
-        k = self._from_px(e.position())
-        i = self.picked
-        lo = self.keys[i - 1][0] if i > 0 else 0.0
-        hi = self.keys[i + 1][0] if i + 1 < len(self.keys) else self.span
-        k[0] = min(max(k[0], lo), hi)
-        self.keys[i] = k
-        self.update()
-
-    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
-        if self._moving:
-            self._moving = False
-            self._send()
-
-    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
-        i = self._hit(e.position())
-        if i is not None and len(self.keys) > 2:
-            self.keys.pop(i)
-            self.picked = None
-            self._send()
-
-    def keyPressEvent(self, e) -> None:  # noqa: N802
-        if e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.picked is not None and len(self.keys) > 2:
-            self.keys.pop(self.picked)
-            self.picked = None
-            self._send()
-            return
-        super().keyPressEvent(e)
-
-    def _send(self) -> None:
-        keys = sorted(([round(u, 4), round(v, 4)] for u, v in self.keys), key=lambda k: k[0])
-        ramp = {"unit": self.unit, "keys": keys}
-        QTimer.singleShot(0, lambda: self._commit(ramp))
-
-    def paintEvent(self, _e) -> None:  # noqa: N802
-        U = _ui()
-        z, p = self.z, QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setPen(QPen(QColor(LINE), 1))
-        p.setBrush(QColor(BG_RAISED))
-        p.drawRoundedRect(r, z.px(6), z.px(6))
-        inner = self._inner()
-        p.setPen(QPen(QColor(U.ROW_LINE), 1))
-        for f in (0.25, 0.5, 0.75):
-            x = inner.left() + f * inner.width()
-            p.drawLine(QPointF(x, inner.top()), QPointF(x, inner.bottom()))
-        pts = [self._to_px(k) for k in self.keys]
-        path = QPainterPath(QPointF(inner.left(), inner.bottom()))
-        path.lineTo(QPointF(inner.left(), pts[0].y()))
-        for q in pts:
-            path.lineTo(q)
-        path.lineTo(QPointF(inner.right(), pts[-1].y()))
-        path.lineTo(QPointF(inner.right(), inner.bottom()))
-        path.closeSubpath()
-        p.fillPath(path, QColor(91, 140, 255, 40))
-        p.setPen(QPen(QColor(ACCENT), z.px(2)))
-        p.drawPolyline(QPolygonF([QPointF(inner.left(), pts[0].y())] + pts + [QPointF(inner.right(), pts[-1].y())]))
-        p.setPen(Qt.PenStyle.NoPen)
-        for i, q in enumerate(pts):
-            p.setBrush(QColor(ACCENT if i == self.picked else TEXT_PRIMARY))
-            p.drawEllipse(q, z.px(4.5), z.px(4.5))
-        p.setFont(_font(z))
-        p.setPen(QColor(TEXT_LABEL))
-        tip = f"tip, {self.span:g} cm" if self.unit == "cm" else "tip"
-        p.drawText(QRectF(inner.left(), inner.bottom() + z.px(2), z.px(80), z.px(16)), Qt.AlignmentFlag.AlignLeft,
-                   "root")
-        p.drawText(QRectF(inner.right() - z.px(120), inner.bottom() + z.px(2), z.px(120), z.px(16)),
-                   Qt.AlignmentFlag.AlignRight, tip)
-        p.end()
 
 
 def _glyph(points, cx: float, cy: float, size: float) -> QPolygonF:
@@ -718,6 +537,9 @@ class _ParamRow(QWidget):
         self._lo, self._hi = (v * self._scale for v in s["range"])
         self._value = float(s["value"]) * self._scale
         self._commit_cb = commit
+        self._ui, self._label = ui, s["label"]
+        self._limit, self._note = s.get("limit"), ""
+        self._units = numfield.units_of(s.get("unit")) + ("%", "°")
         lay = QHBoxLayout(self)
         lay.setContentsMargins(z.px(4), z.px(4), z.px(2), z.px(4))
         lay.setSpacing(z.px(6 if compact else 10))
@@ -744,9 +566,13 @@ class _ParamRow(QWidget):
         self.field.setAccessibleName(s["label"])
         self.field.editingFinished.connect(self._typed)
         lay.addWidget(self.field)
+        if not s.get("enabled", True):     # greyed while what it depends on is off (Stray amount at Stray share 0)
+            self.slider.setEnabled(False)
+            self.field.setEnabled(False)
+            name.setEnabled(False)
 
     def _text(self, v: float) -> str:
-        return f"{int(round(v))}" if self._int else (f"{v:.3g}" if abs(v) < 1000 else f"{v:,.0f}")
+        return str(numfield.whole(v)) if self._int else numfield.text(v)
 
     def _steps(self, v: float) -> int:
         U = _ui()
@@ -755,7 +581,7 @@ class _ParamRow(QWidget):
 
     def _from(self, steps: int) -> float:
         v = self._lo + (self._hi - self._lo) * steps / _ui().SLIDER_STEPS
-        return float(round(v)) if self._int else v
+        return float(numfield.whole(v)) if self._int else numfield.dragged(v)
 
     def _moved(self, steps: int) -> None:
         self.field.setText(self._text(self._from(steps)))
@@ -763,20 +589,31 @@ class _ParamRow(QWidget):
             self._commit(self._from(steps))
 
     def _typed(self) -> None:
-        try:
-            v = float(self.field.text().strip().replace(",", ".").rstrip("%°"))
-        except ValueError:
-            self.field.setText(self._text(self._value))
+        typed, shown = self.field.text().strip(), self._text(self._value)
+        if typed == shown:
             return
+        v = numfield.parse(typed, self._units)
+        if v is None:
+            self.field.setText(shown)
+            self._ui.set_message(numfield.refusal(typed, self._label, shown), error=True)
+            return
+        v, self._note = limits.clamped(self._limit, self._label, v)
+        if self._int:
+            v = float(numfield.whole(v))
+        self.field.setText(self._text(v))
         self._commit(v)
 
     def _commit(self, v: float) -> None:
         v = round(float(v), 4)
+        note, self._note = self._note, ""
         if abs(v - self._value) < 1e-9:
+            if note:
+                self._ui.set_message(note, warn=True)
             return
         self._value = v
         stored = v / self._scale
-        QTimer.singleShot(0, lambda: self._commit_cb(round(stored, 6)))
+        ui, commit = self._ui, self._commit_cb
+        QTimer.singleShot(0, lambda: _ui().commit_noted(ui, note, lambda: commit(round(stored, 6))))
 
 
 def _row(ui, label: str, widget: QWidget, tip: str = "") -> QWidget:
@@ -785,11 +622,15 @@ def _row(ui, label: str, widget: QWidget, tip: str = "") -> QWidget:
     holder = QWidget()
     holder.setProperty("setting", True)
     holder.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-    h = QHBoxLayout(holder)
+    tight = bool(getattr(ui, "_tight", False))   # A5 look B, tight: the name above (Masks, Along strand need ~200 px)
+    h = QVBoxLayout(holder) if tight else QHBoxLayout(holder)
     h.setContentsMargins(z.px(4), z.px(4), z.px(2), z.px(4))
-    h.setSpacing(z.px(10))
+    h.setSpacing(z.px(2 if tight else 10))
     name = U._label(label, "body")
-    name.setFixedWidth(z.px(108 if ui._compact() else 150))
+    if not tight:
+        name.setFixedWidth(U.label_width(z, ui._compact()))
+        name.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)   # A5 look B: Houdini's parm row
+    name.setProperty("parmlabel", True)
     if tip:
         name.setToolTip(tip)
     h.addWidget(name)
@@ -900,6 +741,8 @@ def _params(ui, eid: int, params: list[dict], lay: QVBoxLayout) -> None:
             lay.addWidget(_row(ui, s["label"], _combo(ui, s["choices"], s["value"],
                                                       lambda v, k=s["key"]: ui._fire("effects_set_param", eid, k, v),
                                                       s.get("tip", "")), s.get("tip", "")))
+        elif t == "profile":
+            lay.addWidget(_profile_row(ui, eid, s))
         elif t == "toggle":
             b = _toggle(ui, "On" if s["value"] else "Off", bool(s["value"]), s.get("tip", ""),
                         lambda on, k=s["key"]: ui._fire("effects_set_param", eid, k, bool(on)))
@@ -909,6 +752,10 @@ def _params(ui, eid: int, params: list[dict], lay: QVBoxLayout) -> None:
             hl.addWidget(b)
             hl.addStretch(1)
             lay.addWidget(_row(ui, s["label"], holder, s.get("tip", "")))
+        elif t == "segment":
+            seg = _segmented(ui, [(v, text, tip, None) for v, text, tip in s["choices"]], s["value"],
+                             lambda v, k=s["key"]: ui._fire("effects_set_param", eid, k, v))
+            lay.addWidget(_row(ui, s["label"], seg, s.get("tip", "")))
         elif t == "levels":
             lo, hi = s["range"]
             seg = _segmented(ui, [(n, f"{n}", f"{n} clump level{'s' if n != 1 else ''}", None)
@@ -937,6 +784,43 @@ def _params(ui, eid: int, params: list[dict], lay: QVBoxLayout) -> None:
                 lay.addWidget(_line_note(ui, s["text"], warn=bool(s.get("over"))))
 
 
+def _profile_row(ui, eid: int, s: dict) -> QWidget:
+    """A clump level's Profile: the ramp (shares of the strand, at most `max_keys` keys) under a row with Default,
+    which puts Hair Clump's own ramp back. One write on release, as the ramp along the strand."""
+    z = ui.z
+    box = QWidget()
+    bv = QVBoxLayout(box)
+    bv.setContentsMargins(0, 0, 0, 0)
+    bv.setSpacing(z.px(2))
+    top = QWidget()
+    th = QHBoxLayout(top)
+    th.setContentsMargins(0, 0, 0, 0)
+    th.setSpacing(z.px(6))
+    words = _ui()._label("Hair Clump's default" if s["value"] is None else f"{len(s['value']['keys'])} points", "small")
+    th.addWidget(words, 1)
+    reset = QToolButton()
+    reset.setText("Default")
+    reset.setProperty("toggle", True)
+    reset.setEnabled(s["value"] is not None)
+    reset.setToolTip("Hair Clump's own Clump Profile (smooth, 1 at the root to 0 at the tip)")
+    reset.setAccessibleName("Default profile")
+    reset.setMinimumHeight(max(24, z.px(28)))
+    reset.clicked.connect(lambda: ui._fire("effects_set_param", eid, s["key"], None))
+    th.addWidget(reset)
+    bv.addWidget(_row(ui, s["label"], top, s.get("tip", "")))
+    holder = QWidget()
+    hv = QVBoxLayout(holder)
+    hv.setContentsMargins(z.px(4), z.px(2), z.px(4), z.px(4))
+    editor = RampEditor(ui, s["value"] or {"unit": "share", "keys": s["default"]}, 1.0,
+                       lambda r: ui._fire("effects_set_param", eid, s["key"], r), name=f"{s['label']} ramp",
+                       tip=f"{s.get('tip', '')}. At most {s['max_keys']} points", max_keys=s["max_keys"],
+                       keep=f"{eid}/{s['key']}")
+    editor.unset = s["value"] is None
+    hv.addWidget(editor)
+    bv.addWidget(holder)
+    return box
+
+
 def _head(ui, props: dict) -> None:
     U = _ui()
     z, lay = ui.z, ui._props_lay
@@ -957,30 +841,43 @@ def _head(ui, props: dict) -> None:
 
 
 def effect_props(ui, props: dict) -> None:
-    """Properties of the selected effect: head, its actions, its own parameters, Section shape's editors, Strength
-    and spread, Influence."""
+    """Properties of an effect: what it is, where it lies and what it changes, its own numbers, then where it acts. The
+    Section shape editor (a lock's own shape, not an effect) uses the same page with a way back to the lock."""
+    U = _ui()
     z, lay = ui.z, ui._props_lay
     eid = props["id"]
+    section = props.get("effect") == "section"
+    if section:
+        back = QToolButton()
+        back.setProperty("flat", True)
+        back.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        back.setIcon(K._crisp_icon("arrow-left", z.px(15), TEXT_LABEL))
+        back.setText(f"  {props.get('back', 'Back')}")
+        back.setToolTip("Back to the Properties of what this edits")
+        back.setAccessibleName("Back")
+        back.setMinimumHeight(max(24, z.px(28)))
+        back.clicked.connect(lambda: ui._fire("section_back"))
+        lay.addWidget(back, 0, Qt.AlignmentFlag.AlignLeft)
     _head(ui, props)
+    if props.get("where"):
+        where = U._label(props["where"], "meta", TEXT_PRIMARY)
+        where.setWordWrap(True)
+        where.setContentsMargins(0, z.px(6), 0, 0)
+        lay.addWidget(where)
     for n in props.get("notes", []):
         lay.addWidget(_line_note(ui, n, warn=n.startswith(("Off", "Not soloed"))))
-    if props.get("effect") == "tilt":
-        lay.addStretch(1)
-        return
-    acts = QWidget()
-    ah = QHBoxLayout(acts)
-    ah.setContentsMargins(0, z.px(8), 0, 0)
-    ah.setSpacing(z.px(6))
-    on = bool(props.get("on"))   # W1 (notes 3, 21): the word follows the eye ("On" beside a crossed eye read wrong)
-    ah.addWidget(_toggle(ui, "On" if on else "Off", on, props.get("on_tip") or "The effect on / off (its eye in the"
-                         " stack)", lambda _on: ui._fire("effects_toggle", eid), icon="eye" if on else "eye-off"))
-    if config.SHOW_INFLUENCE:          # hidden until v0.3.1 (the user, 2026-12-04)
-        ah.addWidget(_toggle(ui, "Color by influence", bool(props.get("influence_on")),
-                             "The viewport's strands coloured by this effect's weight (white 1, dark 0). View only",
-                             lambda on: ui._fire("set_influence", eid if on else None), icon="fx-influence"))
-    ah.addStretch(1)
-    lay.addWidget(acts)
-    if props.get("effect") == "section":
+    if not section:
+        on = bool(props.get("on"))   # W1 (notes 3, 21): the word follows the eye ("On" beside a crossed eye read wrong)
+        acts = [_toggle(ui, "On" if on else "Off", on, props.get("on_tip") or "The effect on / off (its eye in the"
+                        " stack)", lambda _on: ui._fire("effects_toggle", eid), icon="eye" if on else "eye-off"),
+                _to_button(ui, eid)]
+        if config.SHOW_INFLUENCE:          # hidden until v0.3.1 (the user, 2026-12-04)
+            acts.append(_toggle(ui, "Color by influence", bool(props.get("influence_on")),
+                                "The viewport's strands coloured by this effect's weight (white 1, dark 0). View only",
+                                lambda on: ui._fire("set_influence", eid if on else None), icon="fx-influence"))
+        lay.addSpacing(z.px(8))
+        lay.addWidget(U._WrapRow(acts, z.px(6)))
+    if section:
         section_props(ui, eid, props["section"])
     elif props.get("params"):
         lay.addWidget(_caps(ui, config.EFFECT_LABELS.get(props["effect"], props["effect"])))
@@ -991,22 +888,40 @@ def effect_props(ui, props: dict) -> None:
     _params(ui, eid, props.get("spread", []), lay)
     inf = props.get("influence")
     if inf:
-        _influence(ui, eid, inf)
+        _influence(ui, eid, inf, section)
     lay.addStretch(1)
 
 
-def _influence(ui, eid: int, inf: dict) -> None:
+def _to_button(ui, eid: int) -> QToolButton:
+    """"Move or copy to...": the effect's two menus, as its right click has them."""
+    from tools.fx.grooming import ui_shelf
+    z = ui.z
+    b = QToolButton()
+    b.setText("  Move or copy to...")
+    b.setProperty("toggle", True)
+    b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+    b.setIcon(K._crisp_icon("folder-input", z.px(15), TEXT_LABEL))
+    b.setMinimumHeight(max(24, z.px(28)))
+    b.setToolTip("Put this effect on another row: All locks, a group or a lock. A drag onto the row does the same"
+                 " (Ctrl: a copy)")
+    b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+    menu = QMenu(b)
+
+    def fill() -> None:
+        menu.clear()
+        st = ui._ask("effect_menu", eid) or {}
+        ui_shelf.to_menu(ui, menu, "Move to...", "folder-input", "effects_move_to", eid, st.get("owner"))
+        ui_shelf.to_menu(ui, menu, "Copy to...", "fx-copy", "effects_copy_to", eid, None)
+    menu.aboutToShow.connect(fill)
+    b.setMenu(menu)
+    return b
+
+
+def _influence(ui, eid: int, inf: dict, section: bool = False) -> None:
     U = _ui()
     z, lay = ui.z, ui._props_lay
-    lay.addWidget(_caps(ui, "Influence"))
+    lay.addWidget(_caps(ui, "Where it acts"))
     lay.addWidget(ui_line())
-    scope = _combo(ui, list(enumerate(inf["owners"])), inf["owner_index"],
-                   lambda i: ui._fire("effects_set_scope", eid, int(i)),
-                   "Which locks it acts on: All locks, a group, the selected locks or one lock")
-    scope_tip = ("Which locks it acts on: All locks, a group, the selected locks or one lock"
-                 + (". Its value is set per lock (Locks › Settings); Scope, Masks and the ramp still narrow where it"
-                    " acts" if inf.get("base_linked") else ""))
-    lay.addWidget(_row(ui, "Scope", scope, scope_tip))   # W1 (note 21): the sentence is the tooltip
     mw = QWidget()
     mh = QHBoxLayout(mw)
     mh.setContentsMargins(0, 0, 0, 0)
@@ -1028,7 +943,16 @@ def _influence(ui, eid: int, inf: dict) -> None:
     add.setMenu(menu)
     add.setToolTip("A paint or fill mask under this effect: white = it acts, black = it does not")
     mh.addWidget(add, 0, Qt.AlignmentFlag.AlignTop)
-    lay.addWidget(_row(ui, "Masks", mw))
+    if not section:
+        lay.addWidget(_row(ui, "Masks", mw))
+    elif inf.get("mask_ids"):      # an older scene's masks on Section shape: they act; they can only be taken off here
+        add.setMenu(None)
+        add.setText("Remove")
+        add.setIcon(QIcon())
+        add.setPopupMode(QToolButton.ToolButtonPopupMode.DelayedPopup)
+        add.setToolTip("Section shape takes no new mask. Removes the last one; Ctrl+Z brings it back")
+        add.clicked.connect(lambda: ui._fire("effects_mask_remove", inf["mask_ids"][-1]))
+        lay.addWidget(_row(ui, "Masks", mw))
     ramp = inf.get("ramp")
     unit = (ramp or {}).get("unit", "share")
     top = QWidget()
@@ -1051,7 +975,13 @@ def _influence(ui, eid: int, inf: dict) -> None:
     holder = QWidget()
     hv = QVBoxLayout(holder)
     hv.setContentsMargins(z.px(4), z.px(2), z.px(4), z.px(4))
-    hv.addWidget(_Ramp(ui, ramp, inf.get("span_cm", 40.0), lambda r: ui._fire("effects_set_ramp", eid, r)))
+    span = max(inf.get("span_cm", 40.0), ramp["keys"][-1][0] if ramp and unit == "cm" else 0.0, 1e-6)
+    editor = RampEditor(ui, ramp or {"unit": "share", "keys": [[0.0, 1.0], [1.0, 1.0]]}, span,
+                       lambda r: ui._fire("effects_set_ramp", eid, r), name="Ramp along the strand",
+                       tip="Weight along the strand", ends=("root", f"tip, {span:g} cm" if unit == "cm" else "tip"),
+                       keep=f"{eid}/ramp")
+    editor.unset = ramp is None
+    hv.addWidget(editor)
     lay.addWidget(holder)
 
 
@@ -1061,9 +991,9 @@ def _ramp_unit(ui, eid: int, ramp: dict | None, unit: str, inf: dict) -> None:
     keys = (ramp or {"keys": [[0.0, 1.0], [1.0, 1.0]]})["keys"]
     span = max(inf.get("span_cm", 40.0), 1e-6)
     if unit == "cm":
-        keys = [[round(u * span, 3), v] for u, v in keys]
+        keys = [[round(k[0] * span, 3), *k[1:]] for k in keys]
     else:
-        keys = [[round(min(1.0, u / span), 4), v] for u, v in keys]
+        keys = [[round(min(1.0, k[0] / span), 4), *k[1:]] for k in keys]
     ui._fire("effects_set_ramp", eid, {"unit": unit, "keys": keys})
 
 
@@ -1123,12 +1053,14 @@ def section_props(ui, eid: int, s: dict) -> None:
     lay.addWidget(holder)
     k = s["picked"]
     if s["preset"] == "box":
-        lay.addWidget(_ParamRow(ui, {"label": "Roundness", "value": key.get("roundness", 0.2), "range": (0.0, 1.0)},
+        lay.addWidget(_ParamRow(ui, {"label": "Roundness", "value": key.get("roundness", 0.2), "range": (0.0, 1.0),
+                                 "limit": limits.SECTION_KEY["roundness"]},
                                 lambda v: ui._fire("section_set_key", k, roundness=v)))
     elif s["preset"] == "star":
         lay.addWidget(_ParamRow(ui, {"label": "Points", "value": key.get("points", 5), "range": (3, 12),
-                                     "integer": True}, lambda v: ui._fire("section_set_key", k, points=int(v))))
+                                     "integer": True, "limit": limits.SECTION_KEY["points"]}, lambda v: ui._fire("section_set_key", k, points=int(v))))
         lay.addWidget(_ParamRow(ui, {"label": "Inner", "value": key.get("inner", 0.45), "range": (0.05, 0.95),
+                                     "limit": limits.SECTION_KEY["inner"],
                                      "tip": "Depth between the points: the inner radius over the outer"},
                                 lambda v: ui._fire("section_set_key", k, inner=v)))
     # the outline editor and its side column (stacked under it when narrow)
@@ -1179,6 +1111,7 @@ def section_props(ui, eid: int, s: dict) -> None:
     lay.addWidget(ed)
     aspect = key.get("aspect")
     lay.addWidget(_ParamRow(ui, {"label": "Aspect", "value": 1.0 if aspect is None else aspect, "range": (0.05, 3.0),
+                                     "limit": limits.SECTION_KEY["aspect"],
                                  "tip": "Depth over width at this key; unset: the lock's own"},
                             lambda v: ui._fire("section_set_key", k, aspect=v)))
     if aspect is not None:
@@ -1250,7 +1183,8 @@ def mask_props(ui, props: dict) -> None:
                                           lambda m: ui._fire("effects_mask_set", mid, mode=m),
                                           "How this row blends with the mask rows under it")))
     bv.addWidget(_ParamRow(ui, {"label": "Opacity", "unit": "%", "value": props["opacity"], "range": (0.0, 1.0),
-                                "scale": 100.0}, lambda v: ui._fire("effects_mask_set", mid, opacity=v)))
+                                "scale": 100.0, "limit": limits.LAYER_OPACITY},
+                       lambda v: ui._fire("effects_mask_set", mid, opacity=v)))
     note = _ui()._label(props.get("note", ""), "small")
     note.setWordWrap(True)
     bv.addWidget(note)
@@ -1258,55 +1192,231 @@ def mask_props(ui, props: dict) -> None:
     lay.insertWidget(2, box)
 
 
-def lock_extras(ui, props: dict) -> None:
-    """A lock's (group's, All locks') properties: the Section row under the settings, then "Effects on this lock"."""
+def dropdown(ui, items: list, current, on_pick) -> QComboBox:
+    """v14: a setting picked from a list (Cross-section, Viewport color) is a combo box like the Display one, not a
+    button. `items`: (text, value, tip) or (text, value, tip, icon); a None value is a label (the current state the
+    list has no entry for: "mixed", "Star to flat box"); `on_pick(value)` runs on the artist's pick only."""
+    z = ui.z
+    c = QComboBox()
+    c.setMinimumHeight(max(24, z.px(28)))
+    c.setIconSize(QSize(z.px(14), z.px(14)))
+    pick = 0
+    for i, it in enumerate(items):
+        text, value, tip = it[:3]
+        if text == "-":
+            c.insertSeparator(c.count())
+            continue
+        if len(it) > 3 and it[3] is not None:
+            c.addItem(it[3], text, value)
+        else:
+            c.addItem(text, value)
+        if tip:
+            c.setItemData(c.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
+        if value == current or (value is None and current is None):
+            pick = c.count() - 1
+    c.setCurrentIndex(pick)
+    want = c.sizeHint().width()          # the list opens as wide as its longest entry; the field is one width
+    c.setFixedWidth(z.px(200))
+    c.view().setMinimumWidth(max(want, z.px(200)))
+
+    def picked(i: int) -> None:
+        v = c.itemData(i)
+        if v is None or v == current:
+            return
+        on_pick(v)
+    c.activated.connect(picked)
+    return c
+
+
+def effects_shape(props: dict) -> list:
+    """What must stay the same of the Effects tab for a refresh to set its rows in place (P1, t200): the rows, whose they
+    are and what they offer; never their numbers or why one does not act."""
+    empty = bool(props.get("effects_empty"))
+    return [empty, empty and props.get("effects_words"), empty and props.get("effects_none_at_all")] + [
+        (r["id"], r["effect"], r["name"], r["own"], r["source"], r["can_own"]) for r in props.get("effects_here") or []]
+
+
+def effect_flags(ui, row: QToolButton, why: QLabel, value: QLabel, r: dict) -> None:
+    """An Effects tab row's flags (P1, t200: its build and an in-place refresh set them alike): icon and name in the
+    primary colour where the effect runs on the selection, dimmed where not, its number and why."""
+    color = TEXT_PRIMARY if r["runs"] else _ui().DIM
+    sheet = f"color: {color}; text-align: left;"
+    if row.styleSheet() != sheet:
+        row.setIcon(K._crisp_icon(KIND_ICON.get(r["effect"], "fx-section"), ui.z.px(15), color))
+        row.setStyleSheet(sheet)
+    text = r["why"] if r["own"] else ", ".join(t for t in (f"from {r['source']}", r["why"]) if t)
+    if why.text() != text:
+        why.setText(text)
+    if value.text() != r["value"]:
+        value.setText(r["value"])
+
+
+def _add_list(ui, props: dict, lay) -> None:
+    """All locks with no effect: what an effect can do, one line each with its +."""
+    from tools.fx.grooming.effects_panel import ADD_LABELS, KIND_LINES, KIND_TIPS
     U = _ui()
-    z, lay = ui.z, ui._props_lay
-    sec = props.get("section_row")
+    z = ui.z
+    text = ("No effect yet. The strands follow the hair mesh as it was measured." if props.get("effects_none_at_all")
+            else "No effect on All locks. Some groups or locks have their own.")
+    lay.addWidget(_line_note(ui, text, icon="info"))
+    lay.addWidget(_caps(ui, "Add an effect", U._label(f"to {props.get('effects_words', '')}", "small")))
+    lay.addWidget(ui_line())
+    for kind, word in ADD_LABELS.items():
+        line = QWidget()
+        h = QHBoxLayout(line)
+        h.setContentsMargins(z.px(4), z.px(3), 0, z.px(3))
+        h.setSpacing(z.px(8))
+        h.addWidget(_pix(KIND_ICON[kind], z.px(16), TEXT_LABEL), 0, Qt.AlignmentFlag.AlignVCenter)
+        texts = QVBoxLayout()
+        texts.setContentsMargins(0, 0, 0, 0)
+        texts.setSpacing(0)
+        texts.addWidget(U._label(word, "name"))
+        about = U._label(KIND_LINES[kind], "small")
+        about.setWordWrap(True)
+        texts.addWidget(about)
+        h.addLayout(texts, 1)
+        b = ui._icon_button("fx-plus", f"Add {word}. {KIND_TIPS[kind]}")
+        b.setAccessibleName(f"Add {word} to {props.get('effects_name', '')}")
+        b.clicked.connect(lambda _c=False, k=kind: ui._fire("effects_add", k))
+        h.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
+        lay.addWidget(line)
+
+
+def effect_rows(ui, props: dict, lay) -> list:
+    """The Effects tab of a lock row: the effects lying on it, then the ones that reach it from the rows above, each with
+    Make own (a copy on this row, in place of the one above). Returns (button, why, value) a row."""
+    U = _ui()
+    z = ui.z
+    here = props.get("effects_here") or []
+    if props.get("effects_empty"):
+        _add_list(ui, props, lay)
+        return []
+    name = props.get("effects_name", "")
+    own = [r for r in here if r["own"]]
+    above = [r for r in here if not r["own"]]
+    made: list = []
+    named: list = []        # what says the row's name, set again by `name_effects` when another row is picked
+
+    def part(title: str, rows: list, none: str) -> None:
+        head = _caps(ui, title, U._label("top acts last", "small") if len(rows) > 1 else None)
+        if rows is own:
+            named.append((head.layout().itemAt(0).widget().setText, lambda n: own_caption(n).upper()))
+        lay.addWidget(head)
+        lay.addWidget(ui_line())
+        if not rows:
+            lab = U._label(none, "small")
+            lab.setWordWrap(True)
+            lab.setContentsMargins(z.px(4), z.px(6), 0, z.px(2))
+            lay.addWidget(lab)
+        for r in rows:
+            line = QWidget()
+            lh = QHBoxLayout(line)
+            lh.setContentsMargins(0, 0, 0, 0)
+            lh.setSpacing(z.px(8))
+            row = QToolButton()
+            row.setProperty("flat", True)
+            row.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            row.setText(f"  {r['name']}")
+            row.setToolTip("Open it in the tree" if r["own"] else f"Open it on {r['source']}")
+            row.setMinimumHeight(max(24, z.px(28)))
+            row.clicked.connect(lambda _c=False, i=r["id"]: ui._fire("open_effect", i))
+            lh.addWidget(row)
+            why = U._label("", "small")
+            why.setWordWrap(True)
+            lh.addWidget(why, 1)
+            value = U._label("", "small", TEXT_PRIMARY)
+            lh.addWidget(value)
+            effect_flags(ui, row, why, value, r)
+            if r["can_own"]:
+                b = QToolButton()
+                b.setText("Make own")
+                b.setProperty("toggle", True)
+                b.setMinimumHeight(max(24, z.px(26)))
+                tip = f"A copy on {{}}, in place of the one on {r['source']}. The other locks keep theirs"
+                b.setToolTip(tip.format(name))
+                named.append((b.setToolTip, tip.format))
+                b.setAccessibleName(f"Make own {r['name']}")
+                b.clicked.connect(lambda _c=False, i=r["id"]: ui._fire("effects_make_own", i))
+                lh.addWidget(b)
+            lay.addWidget(line)
+            made.append((row, why, value))
+
+    part(own_caption(name), own, "None of its own. Add one with the + of its row, or a right click on its Guide cell.")
+    if above:
+        part("From the rows above", above, "")
+    ui._fx_named = named
+    return made
+
+
+def own_caption(name: str) -> str:
+    return f"Effects on {name}"
+
+
+def name_effects(ui, name: str) -> None:
+    """The Effects tab says another row's name (P1, t200: a pick of another lock with the same effects sets its Properties
+    in place)."""
+    for put, words in ui._fx_named:
+        put(words(name))
+
+
+def lock_extras(ui, props: dict, lay=None, parts: tuple = ("section", "effects")) -> list:
+    """A lock's (group's, All locks') properties: its own shape (Section shape, Tilt) on the Settings tab's page, and
+    the effects on the Effects tab's (`lay`). Returns the effect rows made, (button, why, value) each (P1, t200: a refresh
+    sets them in place)."""
+    z = ui.z
+    lay = lay if lay is not None else ui._props_lay
+    sec = props.get("section_row") if "section" in parts else None
     if sec:
-        b = QToolButton()
-        b.setIcon(K._crisp_icon("fx-section", z.px(14), TEXT_LABEL))
-        b.setText(f"  {sec['text']}")
-        b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        b.setProperty("toggle", True)
-        b.setMinimumHeight(max(24, z.px(28)))
+        # v14: a dropdown. One key: the shapes for the whole strand; several (the shape changes along the strand) or
+        # a drawn outline: its words, and Edit opens the Section shape editor, as the row did before
+        from tools.fx.grooming.effects_panel import SHAPE_LABELS, SHAPE_TIPS
+        whole = sec.get("keys", 1) == 1 and not sec.get("mixed")
+        shown = sec.get("shape") if whole and sec.get("shape") in config.SECTION_PRESETS + (config.SECTION_AUTO,) \
+            else None
+        items = [(SHAPE_LABELS[k], ("whole", k), SHAPE_TIPS.get(k, "")) for k in (config.SECTION_AUTO,)
+                 + config.SECTION_PRESETS] if whole else []
+        current = ("whole", shown) if shown else None
+        if current is None:
+            items = [(sec["text"], None, "")] + items
+        items.append(("Edit in Section shape…", ("edit", ""), "Keys along the strand, roundness, a drawn outline"))
+        b = dropdown(ui, items, current, lambda v: ui._fire("section_whole", v[1]) if v[0] == "whole"
+                     else ui._fire("section_open"))
         # W1 (note 23): no source column; where the shape comes from is the tooltip, bold says "set here"
-        b.setToolTip(sec["tip"] + (f". From {sec['source']}" if sec.get("source") else ". Set here"))
+        b.setToolTip(sec["tip"].replace("click to edit it", "pick a shape, or Edit for keys along the strand")
+                     + (f". From {sec['source']}" if sec.get("source") else ". Set here"))
         b.setAccessibleName("Section shape")
         if sec.get("own"):
             f = b.font()
             f.setWeight(f.Weight.DemiBold)
             b.setFont(f)
-        b.clicked.connect(lambda: ui._fire("section_open"))
         holder = QWidget()
         hh = QHBoxLayout(holder)
         hh.setContentsMargins(0, 0, 0, 0)
         hh.setSpacing(z.px(10))
         hh.addWidget(b)
         hh.addStretch(1)
-        lay.addWidget(_row(ui, "Section", holder, "The cross-section shape of the strands (Section shape effect)"))
-    here = props.get("effects_here")
-    if here:
-        lay.addWidget(_caps(ui, "Effects on this lock" if len(props.get("state", {}).get("lock_ids", [1])) <= 1
-                            else "Effects on these locks", U._label("top acts last", "small")))
-        lay.addWidget(ui_line())
-        for r in here:
-            row = QToolButton()
-            row.setProperty("flat", True)
-            row.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            row.setIcon(K._crisp_icon(KIND_ICON.get(r["effect"], "fx-section"), z.px(15),
-                                      TEXT_PRIMARY if r["runs"] else U.DIM))
-            row.setText(f"  {r['name']}")
-            row.setStyleSheet(f"color: {TEXT_PRIMARY if r['runs'] else U.DIM}; text-align: left;")
-            row.setToolTip("Open it in the lock row's Guide stack")
-            row.setMinimumHeight(max(24, z.px(28)))
-            row.clicked.connect(lambda _c=False, i=r["id"]: ui._fire("open_effect", i))
-            line = QWidget()
-            lh = QHBoxLayout(line)
-            lh.setContentsMargins(0, 0, 0, 0)
-            lh.addWidget(row, 1)
-            lh.addWidget(U._label(r["why"], "small"))
-            lay.addWidget(line)
+        lay.addWidget(_row(ui, "Section shape", holder, "The shape of the lock's cross-section"))
+    tilt = props.get("tilt_row") if "section" in parts else None
+    if tilt:
+        edit = QToolButton()
+        edit.setText("Edit points")
+        edit.setProperty("toggle", True)
+        edit.setMinimumHeight(max(24, z.px(28)))
+        edit.setToolTip("Each handle's tilt is set in Edit points (Enter), in the viewport")
+        edit.clicked.connect(lambda: ui._fire("set_tool", "points"))
+        holder = QWidget()
+        hh = QHBoxLayout(holder)
+        hh.setContentsMargins(0, 0, 0, 0)
+        hh.setSpacing(z.px(10))
+        words = _ui()._label(tilt["text"], "small", TEXT_PRIMARY)
+        ui._props_parts["tilt"] = words   # t157: another lock's, set in place
+        hh.addWidget(words)
+        hh.addWidget(edit)
+        hh.addStretch(1)
+        lay.addWidget(_row(ui, "Tilt", holder, "How far the lock's section is turned about its own line, per handle"))
+    if "effects" in parts and "effects_here" in props:
+        return effect_rows(ui, props, lay)
+    return []
 
 
 # ---------------------------------------------------------------------------
@@ -1345,5 +1455,5 @@ def set_influence_choice(ui, name: str, on: bool) -> None:
     combo.setMinimumWidth(min(words + ui.z.px(84), ui.z.px(260)))   # padding, arrow and frame: measured in a grab
 
 
-__all__ = ["build_left", "build_tools", "show_effects_tab", "show_effects", "set_selection", "effect_props", "mask_props",
-           "lock_extras", "set_influence_choice", "sheet", "set_counts"]
+__all__ = ["build_left", "show_effects_tab", "show_effects", "set_selection", "effect_props", "mask_props",
+           "lock_extras", "effects_shape", "name_effects", "effect_flags", "set_influence_choice", "sheet", "set_counts"]

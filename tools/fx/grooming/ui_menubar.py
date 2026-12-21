@@ -63,10 +63,37 @@ def build_menu_bar(ui) -> QMenuBar:
         menu.setTitle(name)
         menu.setToolTipsVisible(True)
         menu.aboutToShow.connect(lambda m=menu, f=fill: (m.clear(), f(ui, m)))
-        bar.addMenu(menu)
         menus[name] = menu
+        menu._monofx_action = bar.addMenu(menu)
+    # A5 look B, tight (under 320 px of layout width): the last menus sit behind "…" (`set_tight`)
+    more = ui._menu()
+    more.setTitle("…")
+    more.setToolTip("More menus")
+    more.menuAction().setToolTip("More menus")
+    fills = {"Locks": _fill_locks, "Effects": _fill_effects, "Help": _fill_help}
+    for name in TIGHT_MORE:   # their own submenus: a QMenu's action is one, hiding it on the bar hid it here too
+        sub = ui._menu()
+        sub.setTitle(name)
+        sub.setToolTipsVisible(True)
+        sub.aboutToShow.connect(lambda m=sub, f=fills[name]: (m.clear(), f(ui, m)))
+        more.addMenu(sub)
+    ui._more_action = bar.addMenu(more)
+    ui._more_action.setVisible(False)
     ui._menus = menus
     return bar
+
+
+TIGHT_MORE = ("Locks", "Effects", "Help")   # behind "…" in tight mode
+
+
+def set_tight(ui, tight: bool) -> None:
+    """Tight: Locks, Effects and Help go behind "…" (a menu of the three); else each on the bar."""
+    menus = getattr(ui, "_menus", None)
+    if not menus:
+        return
+    for name in TIGHT_MORE:
+        menus[name]._monofx_action.setVisible(not tight)
+    ui._more_action.setVisible(bool(tight))
 
 
 def fill(ui, name: str) -> QMenu:
@@ -87,11 +114,17 @@ def _fill_file(ui, m: QMenu) -> None:
     _act(m, "Fit to the new scalp", fn=lambda: ui._fire("fit_new_scalp"), enabled=bool(note),
          tip=note or "The scalp is the one Update regions saw: nothing to fit")
     m.addSeparator()
-    _act(m, "Publish", fn=lambda: ui._fire("publish", ui._version_edit.text()),
-         tip="04_grooming/publish/vNNN: every lock, hidden or not; never overwrites")
+    if ui._in_shot_btn.isVisibleTo(ui):         # a shot's node: what the bottom bar shows there
+        _act(m, "Open in Shot", fn=lambda: ui._fire("open_in_shot"), tip=ui._in_shot_btn.toolTip())
+    else:
+        _act(m, "Publish", fn=lambda: ui._fire("publish", ui._version_edit.text()),
+             tip="04_grooming/publish/vNNN: every lock, hidden or not; never overwrites")
     m.addSeparator()
     m.addMenu(ui._settings_menus["font"])
     m.addMenu(ui._settings_menus["xray"])
+    m.addMenu(ui._settings_menus["others"])
+    if "measure" in ui._settings_menus:        # t165
+        m.addMenu(ui._settings_menus["measure"])
     _act(m, "Node settings and undo cache…", fn=lambda: ui.show_settings(ui._ask("settings_info") or {}))
     if not ui._docked:
         m.addSeparator()
@@ -104,6 +137,10 @@ def _fill_tools(ui, m: QMenu) -> None:
         c = cells.get(tool, {})
         _act(m, label, key, fn=lambda _c=False, t=tool: ui._fire("set_tool", t), checkable=True,
              checked=bool(c.get("on")), enabled=not c.get("dim"), tip=c.get("tip", ""))
+    from tools.fx.grooming import ui_shells as SHL
+    m.addSeparator()     # SHELLS is hidden until a node has one: the first is made from here
+    _act(m, "Add cap", fn=lambda: ui._fire("shell_add_cap"), tip=SHL.ADD_CAP_TIP)
+    _act(m, "Add sheet", fn=lambda: ui._fire("shell_add_sheet"), tip=SHL.ADD_SHEET_TIP)
 
 
 def _fill_display(ui, m: QMenu) -> None:
@@ -124,6 +161,10 @@ def _fill_display(ui, m: QMenu) -> None:
     _act(m, "X-ray", "X", fn=lambda: ui._fire("xray"), checkable=True, checked=ui._xray_toggle.isChecked())
     from tools.fx.grooming import ui_bones as BN
     BN.menu_action(ui, m, _act)   # v0.4 W3: Display > Bones (the view bar's bone toggle)
+    shade = getattr(ui, "_shade", None)
+    if shade is not None:   # t166 Quick shade (the view bar's Shade toggle)
+        _act(m, "Shade", fn=lambda on: ui._fire("set_shade", bool(on)), checkable=True,
+             checked=shade["button"].isChecked(), tip="Every lock as strands in the hair look (view only)")
     m.addSeparator()
     o = getattr(ui, "_overlays", {"scalp": False, "source": "off"})
     _act(m, "Scalp", fn=lambda on: ui._fire("set_overlay", "scalp", on), checkable=True, checked=o["scalp"],
@@ -134,9 +175,15 @@ def _fill_display(ui, m: QMenu) -> None:
         _act(src, label, fn=lambda _c=False, k=key: ui._fire("set_overlay", "source", k), checkable=True,
              checked=o["source"] == key, tip=SOURCE_TIPS[key] + (" (view only)" if key != "off" else ""))
     _fill_scalp_grid(ui, m)
+    m.addSeparator()     # parts of the panel, kept for this user
+    _act(m, "Shells", fn=lambda on: ui.set_shells_shown(on), checkable=True, checked=ui._shells_on, tip=SHELLS_TIP)
+    _act(m, "Effect shelf", fn=lambda on: ui.set_shelf_shown(on), checkable=True, checked=ui._shelf_on, tip=SHELF_TIP)
     _ = U
 
 
+SHELLS_TIP = "The SHELLS section over the LOCKS tree. Off, it still shows while the node has shells"
+SHELF_TIP = ("Buttons over the LOCKS tree that add to the picked cell: density and masks, or effects. Off: the + of a row, a"
+             " right click on its Skin or Guide cell, or the Effects menu")
 GRID_TIP = ("The scalp's grid for painting and regions; each level x4 polygons. Masks and regions are carried to the "
             "new grid; Update regions splits on it")
 
@@ -178,11 +225,20 @@ def _fill_locks(ui, m: QMenu) -> None:
 
 
 def _fill_effects(ui, m: QMenu) -> None:
-    _act(m, "Effects tab", fn=ui.show_effects_tab)
+    _act(m, "Show the picked row's effects", fn=ui.show_effects_tab)
+    from tools.fx.grooming.effects_panel import ADD_LABELS
+    sub = m.addMenu("Add effect")
+    for kind, word in ADD_LABELS.items():
+        _act(sub, word, fn=lambda _c=False, k=kind: ui._fire("effects_add", k))   # Qt hands `checked` over first
     m.addSeparator()
     _act(m, "New density layer", fn=lambda: ui._fire("add_density_layer"))
-    _act(m, "New influence layer", fn=lambda: ui._fire("add_influence_layer"))
-    _act(m, "New mask layer", fn=lambda: ui._fire("add_mask_layer"))
+    from tools.fx.grooming import ui_shelf as SF
+    if ui._layer_tools["paint"].isEnabled():       # a density layer (or one of its masks) is picked: on that one
+        _act(m, "New paint mask", fn=lambda: ui._fire("add_mask_layer", "paint"))
+        _act(m, "New fill mask", fn=lambda: ui._fire("add_mask_layer", "fill"))
+    else:
+        U, item = _ui(), ui._rows.get(getattr(ui, "_stack_owner", None))
+        SF.mask_actions(ui, m, "New", item.data(U.COL_NAME, U.ROLE_ROW) if item is not None else None)
 
 
 def _fill_help(ui, m: QMenu) -> None:
@@ -235,6 +291,8 @@ def set_rest_anim(ui, wired: bool, on: bool) -> None:
     anim.setChecked(bool(on and wired))
     anim.setEnabled(bool(wired))
     anim.setToolTip(ANIM_TIP if wired else NO_ANIM_TIP)
+    if getattr(ui, "_shot_anim", None) is not None:   # states v03 (6): "shot anim" while Anim runs
+        ui._show_shot_anim()
 
 
 __all__ = ["build_menu_bar", "build_rest_anim", "set_rest_anim", "fill", "SOURCE_LABELS", "TOOL_MENU"]

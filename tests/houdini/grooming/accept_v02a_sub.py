@@ -55,12 +55,11 @@ try:
         R["strands"] = rest.geometry().intrinsicValue("primitivecount")
         R["anim_wired"] = bool(node.evalParm("anim_wired"))
     elif MODE == "reopen":
-        from tools.fx.grooming import config, model
+        from tools.fx.grooming import config
         text = node.evalParm(config.DATA_PARM)
         R["stored_schema"] = json.loads(text).get("schema") if text.strip() else None
         data = ga.read_data(node)
         R["layers"] = [dict(m.__dict__) for m in data.masks]
-        R["dropped"] = ga.mask_dropped(node)
         G = lib.Groom(ga, node)
         R["strands"] = {str(k): v for k, v in G.strands_by_lock().items()}
         geo = node.parm(config.MASK_PARM).evalAsGeometry()

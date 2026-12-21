@@ -212,7 +212,7 @@ def s3_b_paints_the_panel_layer():
     layer = next((m for m in data.masks if m.kind == "paint"), None)
     made = None
     if layer is None:
-        dens = [m for m in data.masks if m.kind in ("density", "influence")]
+        dens = [m for m in data.masks if m.kind == "density"]
         if not dens:                                # helen_v01 has none: one undoable layer for the check
             did = c.add_density_layer()
             if did is None:

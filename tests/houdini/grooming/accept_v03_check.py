@@ -49,7 +49,8 @@ STAR = {"shape": "star", "points": 5, "inner": 0.45}
 DRAWN = [[1.00, -0.10], [0.92, 0.22], [0.70, 0.48], [0.38, 0.62], [0.12, 0.42], [-0.10, 0.66], [-0.45, 0.74],
          [-0.78, 0.52], [-0.98, 0.12], [-0.96, -0.22], [-0.70, -0.38], [-0.30, -0.44], [0.10, -0.46],
          [0.50, -0.46], [0.82, -0.36]]
-LOCKS = {"section": "hair_back_05", "length": "hair_bang_10", "frizz": "hair_bang_11", "curl": "hair_back_03",
+# length: 85 strands (hair_bang_10 has 9, under EFFECT_MIN_STRANDS: never judged)
+LOCKS = {"section": "hair_back_05", "length": "hair_bang_07", "frizz": "hair_bang_11", "curl": "hair_back_03",
          "kink": "hair_base_03", "bend": "hair_back_07", "curl_ramp": "hair_back_09"}
 
 
@@ -69,12 +70,14 @@ def lock_id(d, name):
 def build(d) -> dict:
     """The acceptance stack on groom data `d` (in place); {kind: effect id}."""
     ids = {e.kind: e.id for e in d.effects if e.base}
+    # schema 20: a new groom has no effects. One added starts as the Clump every groom had, which the v0.2b limits are for
+    ids["clump"] = d.put_effect("clump", ("all",))[0].id
     d.lock(lock_id(d, LOCKS["section"])).overrides["section"] = {"keys": [dict(STAR, u=0.0)], "override_mesh": True}
     lv = d.effect(ids["clump"]).params["levels"]
     d.set_effect(ids["clump"], params={"levels": [dict(lv[0]), {"size": lv[0]["size"] / 2, "tightness": 0.5,
                                                                 "profile": None}]})
-    d.lock(lock_id(d, LOCKS["length"])).overrides["length_mult"] = 0.8
-    d.lock(lock_id(d, LOCKS["frizz"])).overrides["frizz"] = 0.5
+    ids["length"] = d.put_effect("length", ("locks", (lock_id(d, LOCKS["length"]),)), params={"value": 0.8})[0].id
+    ids["frizz"] = d.put_effect("frizz", ("locks", (lock_id(d, LOCKS["frizz"]),)), params={"value": 0.5})[0].id
     ids["curl"] = d.add_effect("curl", scope="locks", locks=[lock_id(d, LOCKS["curl"])],
                                params={"radius_cm": 0.5, "turns_per_cm": 0.16}).id
     # Kink at a frequency its crossings can be judged at on Helen's 0.74 cm segments (4+ points a period)
@@ -171,7 +174,7 @@ def run_stack():
         d.set_effect(e.id, params={"levels": lv})
 
     def length_088(d):
-        d.lock(lid(LOCKS["length"])).overrides["length_mult"] = 0.88
+        d.set_effect(ids["length"], params={"value": 0.88})
 
     def section_ellipse(d):
         d.lock(lid(LOCKS["section"])).overrides["section"] = {"keys": [{"u": 0.0, "shape": "ellipse"}],

@@ -56,11 +56,20 @@ class BonesAdapter(FakeAdapter):
     def bones_shown(self, node) -> bool:
         return bool(self.overlay and self.overlay[-1])
 
+    unchanged: tuple = ()      # locks whose bones already match them
+    cancels: tuple = ()        # locks named back: a waiting rename is dropped
+
+    def rename_check(self, node, ids) -> dict:
+        have = {e.lock_id for e in self.read_data(None).rig.locks}
+        same = [i for i in ids if i in self.unchanged or i not in have]
+        cancel = [i for i in ids if i in self.cancels and i not in same]
+        return {"same": same, "cancel": cancel, "rename": [i for i in ids if i not in same + cancel]}
+
     def rename_bones(self, node, ids) -> str:
         self.renamed.append(list(ids))
         return "Bones of fringe_01 take their new names at the next publish"
 
-    def rig_bone_info(self, node, lock_id) -> str:
+    def rig_bone_info(self, node, lock_id, data=None) -> str:
         return {1: "4, frozen at v003"}.get(lock_id, "")
 
     def publish(self, node, version):
@@ -207,6 +216,18 @@ def test_publish_risks_come_first_then_the_strip(panel) -> None:
     assert adapter.published == 1
 
 
+def test_renamed_prims_are_said_before_publish_writes(panel) -> None:
+    adapter, ui, c = panel
+    _clear_risks(adapter)
+    adapter.summary = dict(SAME)
+    adapter.publish_changes = lambda node: "since v003: 1 group renamed (back -> rear)"
+    c.refresh()
+    ui._publish_btn.click()
+    assert adapter.published == 0 and "1 group renamed (back -> rear)" in ui.publish_warning()
+    ui._publish_btn.click()                       # a note, not a refusal
+    assert adapter.published == 1
+
+
 def test_show_filters_the_tree_with_a_word_per_row(panel, app) -> None:
     adapter, ui, c = panel
     _clear_risks(adapter)
@@ -265,6 +286,35 @@ def test_rename_bones_on_a_lock_without_bones_says_so(panel) -> None:
     assert "no published bones" in ui.message()
 
 
+def test_rename_bones_with_nothing_to_rename_says_so_calmly(panel) -> None:
+    """W8 L2: no warning, no second click that fails."""
+    adapter, ui, c = panel
+    adapter.unchanged = (1,)
+    ui._fire("rename_bones", [1])
+    assert adapter.renamed == [] and not ui._bones_warn.isVisibleTo(ui)
+    assert ui.message() == ("Rename bones: nothing to rename, the bones of fringe_01 already match its lock's name "
+                            "and side")
+    ui._fire("rename_bones", [1])
+    assert adapter.renamed == [] and not ui._bones_warn.isVisibleTo(ui)
+
+
+def test_rename_bones_leaves_out_the_locks_with_nothing_to_rename(panel) -> None:
+    adapter, ui, c = panel
+    adapter.unchanged = (1,)
+    ui._fire("rename_bones", [1, 2, 3])           # 3 has no published bones
+    warn = ui._bones_warn_label.text()
+    assert "fringe_02 follow its lock's name and side" in warn and "fringe_01" not in warn and "back_01" not in warn
+    ui._fire("rename_bones", [1, 2, 3])
+    assert adapter.renamed == [[2]]
+
+
+def test_rename_bones_named_back_runs_without_a_warning(panel) -> None:
+    adapter, ui, c = panel
+    adapter.cancels = (1,)
+    ui._fire("rename_bones", [1])
+    assert adapter.renamed == [[1]] and not ui._bones_warn.isVisibleTo(ui)
+
+
 def test_row_menu_has_rename_bones(panel) -> None:
     from PySide6.QtWidgets import QMenu
 
@@ -280,3 +330,67 @@ def test_properties_say_the_bones(panel) -> None:
     assert ("Bones", "4, frozen at v003") in ui._props["details"]
     c.select_locks([3])
     assert all(k != "Bones" for k, _v in ui._props["details"])
+
+
+# ---------------------------------------------------------------------------
+# W8 F1: a scene without the published record's copy
+
+ASK = dict(CHANGED, adopt={"version": "v003", "auto": False, "missing": ["drawn_09"], "renamed": [],
+                           "text": "v003 has a hair rig and this scene has no copy of it: 1 of its chains have no lock "
+                                   "here (drawn_09). Use v003's bone names to go on"})
+AUTO = dict(SAME, adopt={"version": "v003", "auto": True, "missing": [], "renamed": [],
+                         "text": "took v003's bone names from its publish"})
+
+
+def test_review_view_says_where_the_names_come_from() -> None:
+    v = B.review_view(ASK, "v004")
+    assert v["adopt"] == "v003" and "drawn_09" in v["warnings"][0]
+    a = B.review_view(dict(CHANGED, adopt=AUTO["adopt"]), "v004")
+    assert a["adopt"] == "" and a["warnings"][0] == B.ADOPT_AUTO.format(version="v003")
+    assert B.review_key(ASK) != B.review_key(CHANGED)
+
+
+def test_names_taken_by_themselves_publish_at_once(panel) -> None:
+    adapter, ui, c = panel
+    _clear_risks(adapter)
+    adapter.summary = dict(AUTO)
+    c.refresh()
+    ui._publish_btn.click()
+    assert adapter.published == 1 and not ui._bones_strip.isVisibleTo(ui)
+
+
+def test_names_publish_cannot_take_offer_use_names_in_publishs_place(panel, app) -> None:
+    from PySide6.QtWidgets import QPushButton
+
+    adapter, ui, c = panel
+    _clear_risks(adapter)
+    adapter.summary = dict(ASK)
+    took = []
+
+    def adopt_rig(node):
+        took.append(node)
+        adapter.summary = dict(CHANGED)          # what the next publish does once the names are in
+        return "Took v003's bone names from its publish; 1 of its chains have no lock here and go at the next publish"
+
+    adapter.adopt_rig = adopt_rig
+    c.refresh()
+    ui._version_edit.setText("v004")
+    ui._publish_btn.click()
+    app.processEvents()
+    parts = ui._bones_parts
+    assert adapter.published == 0 and ui._bones_strip.isVisibleTo(ui)
+    assert parts["adopt"].isVisibleTo(ui) and not parts["publish"].isVisibleTo(ui)
+    assert parts["adopt"].text().strip() == "Use v003's bone names"
+    shown = [b for b in ui.findChildren(QPushButton) if b.objectName() == "Publish" and b.isVisibleTo(ui)]
+    assert shown == [parts["adopt"]]                                  # one accent
+    parts["publish"].click()                                          # hidden: nothing; Publish again asks again
+    ui._publish_btn.click() if ui._publish_btn.isVisibleTo(ui) else None
+    assert adapter.published == 0
+    parts["adopt"].click()
+    app.processEvents()
+    assert took and adapter.published == 0                            # taking the names publishes nothing
+    assert ui._bones_strip.isVisibleTo(ui) and parts["publish"].isVisibleTo(ui) and not parts["adopt"].isVisibleTo(ui)
+    assert "Took v003's bone names" in ui.message()
+    parts["publish"].click()
+    app.processEvents()
+    assert adapter.published == 1

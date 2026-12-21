@@ -24,7 +24,8 @@ def test_menu_bar_has_the_menus_of_board_b(app, prefs) -> None:  # noqa: F811
     from tools.fx.grooming import ui_menubar as MB
     adapter, ui, c = _panel(app)
     try:
-        assert [a.text() for a in ui._menu_bar.actions()] == ["File", "Tools", "Display", "Locks", "Effects", "Help"]
+        shown = [a.text() for a in ui._menu_bar.actions() if a.isVisible()]   # "…" waits hidden for tight mode
+        assert shown == ["File", "Tools", "Display", "Locks", "Effects", "Help"]
         file_ = [a.text() for a in MB.fill(ui, "File").actions() if a.text()]
         assert file_[:4] == ["Detect locks", "Update regions", "Fit to the new scalp", "Publish"] and "Font size" in file_
         display = [a.text().split("\t")[0] for a in MB.fill(ui, "Display").actions() if a.text()]
@@ -163,5 +164,110 @@ def test_reset_settings_takes_every_override_of_the_picked_rows_in_one_step(app,
         assert all(key not in after.lock(i).overrides for i in ids)
         assert len(adapter.writes) == steps + 1 and "reset settings" in adapter.writes[-1]
         assert not c.reset_settings()       # nothing of their own left: said, nothing written
+    finally:
+        ui.close()
+
+
+def test_the_poll_draws_the_overlays_again_after_a_viewer_state_change(app, prefs) -> None:  # noqa: F811
+    """t164 (the user's report): Display > Scalp on, Esc out of Edit points, the scalp was gone and entering again did
+    not bring it back. A viewer state change disables the viewer's drawables (`adapter.overlays_lost`); the poll draws
+    them again whatever the step, never while Paint draws its own scalp, never when none is asked."""
+    adapter, ui, c = _panel(app)
+    try:
+        drawn, lost = [], [False]
+        adapter.set_overlays = lambda node, scalp, source: (drawn.append((scalp, source)), lost.__setitem__(0, False))
+        adapter.overlays_lost = lambda node: lost[0]
+        lost[0] = True
+        assert not c.poll_overlays() and drawn == []          # nothing asked: nothing drawn
+        c.set_overlay("scalp", True)
+        n = len(drawn)
+        assert not c.poll_overlays() and len(drawn) == n      # drawn and enabled: left alone
+        for step in ("enter Edit points", "Esc to Select", "Esc out of the state"):
+            adapter.viewer_states = lambda step=step: (step,)     # each step is a viewer state change
+            lost[0] = True
+            c.poll()
+            assert drawn[-1] == (True, "off") and not lost[0], step
+        c.paint_layer_id = 99                                  # Paint draws its own scalp
+        lost[0] = True
+        n = len(drawn)
+        assert not c.poll_overlays() and len(drawn) == n
+        c.paint_layer_id = None
+        assert c.poll_overlays() and drawn[-1] == (True, "off")
+        c.set_overlay("scalp", False)
+        lost[0] = True
+        n = len(drawn)
+        assert not c.poll_overlays() and len(drawn) == n
+    finally:
+        ui.close()
+
+
+def test_overlays_a_viewer_keeps_disabling_are_not_redrawn_on_every_poll(app, prefs) -> None:  # noqa: F811
+    """t172c (the user: Houdini's CPU high and its status line flickering while Edit points sat idle): drawables the
+    viewer disables again at once were copied and drawn again on every poll tick. At most OVERLAY_RETRIES in a row for
+    one viewer state; a state change, or overlays that stayed drawn once, let the poll try again."""
+    adapter, ui, c = _panel(app)
+    try:
+        drawn = []
+        adapter.set_overlays = lambda node, scalp, source: drawn.append((scalp, source))
+        adapter.overlays_lost = lambda node: True                # disabled again whatever is done
+        states = ["edit"]
+        adapter.viewer_states = lambda: tuple(states)
+        c.set_overlay("scalp", True)
+        n = len(drawn)
+        for _tick in range(20):
+            c.poll()
+        assert len(drawn) - n == c.OVERLAY_RETRIES
+        states[0] = "select"                                     # a real state change: drawn again
+        c.poll()
+        assert len(drawn) - n == c.OVERLAY_RETRIES + 1
+        adapter.overlays_lost = lambda node: False               # they stayed: the count starts again
+        c.poll()
+        adapter.overlays_lost = lambda node: True
+        for _tick in range(20):
+            c.poll()
+        assert len(drawn) - n == 2 * c.OVERLAY_RETRIES + 1
+    finally:
+        ui.close()
+
+
+def test_the_scalp_shows_while_a_shell_tool_is_on_and_goes_back_after(app, prefs) -> None:  # noqa: F811
+    """Lead 105 (2026-12-12): Draw lock and the Cap tool click on the skin, so the scalp shows by itself while one is
+    on; leaving puts back what the artist had; a toggle meanwhile is the artist's and is what comes back. View only."""
+    from tools.fx.grooming import shells_panel as SP
+    adapter, ui, c = _panel(app)
+    try:
+        drawn = []
+        adapter.set_overlays = lambda node, scalp, source: drawn.append((scalp, source))
+        writes = len(adapter.writes)
+        c.select_locks([1])
+        c.set_tool(S.TOOL_DRAW)
+        assert drawn[-1] == (True, "off") and ui._overlays["scalp"]       # on with the tool, the menu ticked
+        c.poll()
+        c.set_tool(S.TOOL_SELECT)
+        assert drawn[-1] == (False, "off") and not ui._overlays["scalp"]  # back as it was
+        c.set_overlay("scalp", True)                                       # on already: stays on, nothing put back
+        c.set_tool(S.TOOL_DRAW)
+        n = len(drawn)
+        c.set_tool(S.TOOL_SELECT)
+        assert ui._overlays["scalp"] and all(d[0] for d in drawn[n - 1:])
+        c.set_overlay("scalp", False)
+        c.set_tool(S.TOOL_DRAW)
+        c.set_overlay("scalp", False)                                      # the artist's pick while drawing holds
+        assert drawn[-1] == (False, "off")
+        c.poll()
+        assert drawn[-1] == (False, "off")
+        c.set_overlay("scalp", True)
+        c.set_tool(S.TOOL_SELECT)
+        assert ui._overlays["scalp"] and drawn[-1] == (True, "off")       # ... and is what comes back
+        c.set_overlay("scalp", False)
+        on = {"cap": False}                                                # the Cap tool, a mode of the viewer state
+        adapter.points_state.shell_tool_on = lambda node: on["cap"]
+        adapter.points_state.enter_cap = lambda node, sid: on.__setitem__("cap", True)
+        c.shell_add_cap()
+        assert drawn[-1] == (True, "off") and ui._overlays["scalp"]
+        on["cap"] = False                                                  # Enter / Esc in the viewport
+        c.poll()
+        assert drawn[-1] == (False, "off") and not ui._overlays["scalp"]
+        assert len(adapter.writes) == writes and not SP.TOOL_SCALP          # nothing written, nothing left held
     finally:
         ui.close()

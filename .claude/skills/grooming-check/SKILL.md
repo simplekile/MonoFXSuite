@@ -42,7 +42,9 @@ under 1 the checks and numbers are the ones before.
 
 **Hair inside / filling its mesh (v0.3 W2B, 2026-12-06).** Five checks on every lock with a mesh (`mesh_fill`, W2 phase
 A's rings): `lock_inside_worst` (share of the hair inside its mesh's cross-section, at least 0.45),
-`lock_fill_w_low` / `_high` (hair p5-p95 across the width over an even fill of the section, body, 0.80 .. 1.35) and
+`lock_fill_w_low` / `_high` (hair p5-p95 across the width over an even fill of the section, body, 0.80 .. 1.35),
+`lock_edge_reach_low` (t202: hair p1-p99 across the width over the same of an even fill of the section, body, at least 0.90: the outer
+strands reach the mesh's edges; `mesh_fill.reach_w_lowest` lists the lowest) and
 `lock_fill_d_low` / `_high` (the same in depth, 0.50 .. 1.50). Limits and their causes: `references/checks.md` and the
 plan's "W2 phase B part 1". The report's `mesh_fill` lists the lowest and the farthest locks.
 
@@ -96,7 +98,7 @@ before changing code for a failure.
 
 | what | function | limit |
 |---|---|---|
-| roots off the animated scalp | `root_gap`, `shot_lock_frame`, `judge_shot` | no lock-frame p95 over 0.1; single worst root under 0.02 |
+| roots off their bound scalp face (the face each root was bound to at rest, on the animated scalp; 2026-12-13) | `root_gap`, `shot_lock_frame`, `judge_shot` | no lock-frame p95 over 0.1; single worst root under 0.02 |
 | stretch of the first 35 % | `stretch_first` | 1.45 x rest, every strand (lock p95 beside) |
 | joint turn in the root half | `joint_turn` | 30 deg, graded on sh025 (`grade_joint`) |
 | frame to frame step | `consecutive_pairs`, `shot_step` | 1.4 x the tube's, every pair of frames |
