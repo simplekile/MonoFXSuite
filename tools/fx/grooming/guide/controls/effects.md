@@ -93,6 +93,8 @@ Also the + on the row.
 | **Frequency** (field) | Waves over the whole strand |
 | **Random frequency** (field) |  |
 | **Tip bias** (field) | 1: grows linearly to the tip (today's frizz) |
+| **Strand** (button) | Each strand its own wave |
+| **Clump** (button) | One wave a clump (its finest level): its strands as one body, as Guide Process on child guides. Needs a Clump before it |
 
 ## Length
 
@@ -104,6 +106,8 @@ Also the + on the row.
 | **Random min** (field) |  |
 | **Random max** (field) |  |
 | **Cull below** (field) | Strands shorter than this after the effect are removed |
+| **Strand** (button) | Each strand its own length factor |
+| **Clump** (button) | One length factor a clump (its finest level): its strands as one body, as Guide Process on child guides. Needs a Clump before it |
 
 ## Bend
 

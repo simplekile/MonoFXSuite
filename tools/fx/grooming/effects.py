@@ -485,10 +485,10 @@ def default_params(kind: str, base: bool = False, legacy: dict | None = None) ->
                 "preserve_length": True, "crossover": 0.0}
     if kind == "length":
         return {"mode": "multiply", "method": "cut", "value": 1.0,
-                "random_min": 1.0, "random_max": 1.0, "cull_below_cm": 0.0}
+                "random_min": 1.0, "random_max": 1.0, "cull_below_cm": 0.0, "per": "strand"}
     if kind == "frizz":
         return {"amplitude": float(lg["frizz_amp"]), "frequency": float(lg["frizz_freq"]),
-                "random_frequency": 0.0, "tip_bias": 1.0, "value": 1.0}
+                "random_frequency": 0.0, "tip_bias": 1.0, "value": 1.0, "per": "strand"}
     if kind == "curl":
         return {"radius_cm": 0.5, "turns_per_cm": config.CURL_TARGET_TURNS_PER_CM, "direction": "strand",
                 "axis": [0.0, 1.0, 0.0], "phase_random": 0.0, "radius_ramp": None, "turns_ramp": None}
@@ -503,6 +503,9 @@ PARAM_KEYS: dict[str, tuple[str, ...]] = {k: tuple(default_params(k)) for k in c
 LENGTH_MODES = ("multiply", "set", "add", "subtract")
 LENGTH_METHODS = ("cut", "scale")
 CURL_DIRECTIONS = ("strand", "axis")
+# Length's and Frizz's random draw (t251): each strand its own, or one a clump (its finest level), so a clump's strands
+# end at one length and wave as one body, as SideFX's Guide Process on child guides then Hair Clump
+PER_CHOICES = ("strand", "clump")
 BEND_AXES = ("down", "lock_width", "lock_thick", "random")
 # the settings an effect reads, by kind and param: the lock's section shape only (schema 20)
 LINKS: dict[tuple[str, str], str] = {("section", "value"): "section"}
@@ -541,13 +544,15 @@ def _clean_params(kind: str, raw, base: bool = False) -> dict:
                 "method": _choice(raw.get("method"), LENGTH_METHODS, "cut"),
                 "value": _num(raw.get("value"), 1.0, 0.0),
                 "random_min": min(lo, hi), "random_max": max(lo, hi),
-                "cull_below_cm": _num(raw.get("cull_below_cm"), 0.0, 0.0)}
+                "cull_below_cm": _num(raw.get("cull_below_cm"), 0.0, 0.0),
+                "per": _choice(raw.get("per"), PER_CHOICES, "strand")}
     if kind == "frizz":
         return {"amplitude": _num(raw.get("amplitude"), d["amplitude"], 0.0),
                 "frequency": _num(raw.get("frequency"), d["frequency"], 0.0),
                 "random_frequency": _num(raw.get("random_frequency"), 0.0, 0.0, 1.0),
                 "tip_bias": _num(raw.get("tip_bias"), 1.0, 0.0, 4.0),
-                "value": _num(raw.get("value"), 1.0, 0.0, 1.0)}
+                "value": _num(raw.get("value"), 1.0, 0.0, 1.0),
+                "per": _choice(raw.get("per"), PER_CHOICES, "strand")}
     if kind == "curl":
         axis = raw.get("axis")
         try:
@@ -824,7 +829,9 @@ class LockEffect:
     def digest(self) -> str:
         """Its part of the lock's key (S3 rule 3): kind, params as resolved, opacity, ramp, amount / variation /
         seed, field. Not its name, solo, Show influence or scope (scope only decides whether the lock has a part)."""
-        keyed = {"kind": self.kind, "params": self.params, "opacity": self.opacity, "amount": self.amount,
+        # `per` strand (t251) is the draw every older key was made with: left out, so those keys stay as they were
+        params = {k: v for k, v in self.params.items() if not (k == "per" and v == "strand")}
+        keyed = {"kind": self.kind, "params": params, "opacity": self.opacity, "amount": self.amount,
                  "variation": self.variation, "seed": self.seed, "ramp": self.ramp, "field": self.field}
         if self.classic:
             keyed["classic"] = True

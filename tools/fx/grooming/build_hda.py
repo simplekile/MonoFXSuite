@@ -2870,6 +2870,19 @@ float fx_rand(float key; float seed; float salt) {
     float r = rand(set(key, seed, salt));
     return r;
 }
+// the strand's finest clump (clumpid3 > clumpid2 > clumpid; before any Clump, clumpid is the lock's id)
+int fx_clump_of(int pr) {
+    if (hasprimattrib(0, "clumpid3")) return prim(0, "clumpid3", pr);
+    if (hasprimattrib(0, "clumpid2")) return prim(0, "clumpid2", pr);
+    if (hasprimattrib(0, "clumpid")) return prim(0, "clumpid", pr);
+    return 0;
+}
+// the key of a strand's random draw (t251): its own, or with `per` 1 its clump's, so a clump's strands draw alike
+// (Length / Frizz "per clump"; 1 only where a Clump ran before, effects_net.pack_lock). Curl's clump key, the same
+float fx_rkey(int lid; int pr; float per) {
+    if (per > 0.5) return lid * 7919.0 + fx_clump_of(pr) * 3.17 + 0.5;
+    return lid * 7919.0 + pr;
+}
 // the strand's weight before its ramp (plan section 3): opacity x the painted layer at its root x pick(amount, a
 // random draw per strand and seed); `var`, its strength factor from variation. Exactly 1 / 1 for a base effect with
 // no influence, so the v0.2b numbers pass through unchanged (byte-equal)
@@ -2993,7 +3006,7 @@ for (int i = 0; i < n; i++) {
 
 VEX_FX_LENGTH = VEX_FX_LIB + r"""// Length (v0.2b's length_mult cut, then Set Length's modes): multiply by `value`, or set / add / subtract a length;
 // cut or extend along the strand (v0.2b's code, unchanged), or scale about the root; a factor per strand between
-// random_min and random_max; strands shorter than cull_below go
+// random_min and random_max (one a clump with per clump, t251); strands shorter than cull_below go
 int pts[] = primpoints(0, @primnum);
 int n = len(pts);
 if (n < 2) return;
@@ -3013,7 +3026,7 @@ if (p[9] < 0.5) {
         lm = total > 0 ? max(tg, 0.0) / total : 1.0;
     }
     if (p[FX_P0 + 3] != 1 || p[FX_P0 + 4] != 1)
-        lm *= lerp(p[FX_P0 + 3], p[FX_P0 + 4], fx_rand(i@lock_id * 7919.0 + @primnum, p[3], 5.0));
+        lm *= lerp(p[FX_P0 + 3], p[FX_P0 + 4], fx_rand(fx_rkey(i@lock_id, @primnum, p[FX_P0 + 6]), p[3], 5.0));
     if (var != 1) lm = 1 + (lm - 1) * var;
     if (w != 1) lm = 1 + (lm - 1) * w;
     if (p[FX_P0 + 5] > 0 && total * lm < p[FX_P0 + 5]) { removeprim(0, @primnum, 1); return; }
@@ -3036,7 +3049,7 @@ if (mode != 0) {
     lm = total > 0 ? max(tg, 0.0) / total : 1.0;
 }
 if (p[FX_P0 + 3] != 1 || p[FX_P0 + 4] != 1)
-    lm *= lerp(p[FX_P0 + 3], p[FX_P0 + 4], fx_rand(i@lock_id * 7919.0 + @primnum, p[3], 5.0));
+    lm *= lerp(p[FX_P0 + 3], p[FX_P0 + 4], fx_rand(fx_rkey(i@lock_id, @primnum, p[FX_P0 + 6]), p[3], 5.0));
 if (var != 1) lm = 1 + (lm - 1) * var;
 if (w != 1) lm = 1 + (lm - 1) * w;
 if (p[FX_P0 + 5] > 0 && total * lm < p[FX_P0 + 5]) { removeprim(0, @primnum, 1); return; }
@@ -3089,7 +3102,8 @@ vector uv = primuvconvert(0, set(tot > 0 ? s / tot : 0.0, 0, 0), pr, PRIMUV_UNIT
 """
 
 VEX_FX_FRIZZ = VEX_FX_LIB + r"""// Frizz (v0.2b's frizz noise, unchanged): across the strand, growing to the tip (tip_bias 1 = linear), amplitude
-// x the lock's frizz (the base) or `value`, frequency in cycles over the strand
+// x the lock's frizz (the base) or `value`, frequency in cycles over the strand; per clump (t251) the same wave on a
+// clump's strands at the same u, across each strand's own tangent
 int pts[] = primpoints(0, @primnum);
 int n = len(pts);
 if (n < 2) return;
@@ -3104,7 +3118,10 @@ if (w <= 0) return;
 float amp = p[FX_P0] * fr, fq = p[FX_P0 + 1];
 if (var != 1) amp *= var;
 if (w != 1) amp *= w;
-if (p[FX_P0 + 2] > 0) fq *= 1 + p[FX_P0 + 2] * (2 * fx_rand(i@lock_id * 7919.0 + @primnum, p[3], 6.0) - 1);
+if (p[FX_P0 + 2] > 0) fq *= 1 + p[FX_P0 + 2] * (2 * fx_rand(fx_rkey(i@lock_id, @primnum, p[FX_P0 + 5]), p[3], 6.0) - 1);
+// per clump (t251): the noise's frequency, phase and direction from the clump, so its strands wave as one body
+float nk = @primnum * 1.37;
+if (p[FX_P0 + 5] > 0.5) nk = fx_clump_of(@primnum) * 1.37 + 0.5;
 float R[] = detail(1, "fx_r");
 int hr = p[5] >= 0;
 float s[];
@@ -3115,7 +3132,7 @@ vector Q[] = P;
 for (int i = 1; i < n; i++) {
     float u = float(i) / (n - 1);
     vector tg = normalize(P[min(i + 1, n - 1)] - P[i - 1]);
-    vector nz = noise(set(u * fq, @primnum * 1.37, i@lock_id * 0.71));
+    vector nz = noise(set(u * fq, nk, i@lock_id * 0.71));
     nz -= {0.5, 0.5, 0.5};
     nz -= tg * dot(nz, tg);
     float g = tb == 1 ? u : pow(u, tb);

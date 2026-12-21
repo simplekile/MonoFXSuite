@@ -41,6 +41,9 @@ SLOT_OPACITY, SLOT_AMOUNT, SLOT_VARIATION, SLOT_SEED, SLOT_MASK, SLOT_RAMP, SLOT
 SLOT_ID = 8                     # the effect's id (for Show influence / tests; not read by the hair)
 SLOT_BASE = 9                   # 1 for a classic Length (it keeps v0.2b's code: byte-equal)
 P0 = 10                         # first slot of the kind's own params
+# t251: Length's / Frizz's "per clump" slot, 1 only where a Clump runs before it on the lock (`pack_lock`): above any
+# Clump every strand still carries clumpid = its lock_id, one "clump" the whole lock, so it draws per strand there
+PER_CLUMP_SLOT: dict[str, int] = {"length": P0 + 6, "frizz": P0 + 5}
 LENGTH_MODES = {"multiply": 0, "set": 1, "add": 2, "subtract": 3}
 BEND_AXES = {"down": 0, "lock_width": 1, "lock_thick": 2, "random": 3}
 # a Curl or Kink starts from the root over this length (cm): a full offset at the second point made a corner at the
@@ -137,12 +140,14 @@ def pack_effect(e: fx.LockEffect, unit_cm: float, ramps: list[float]) -> tuple[l
         p[P0 + 3] = float(q["random_min"])
         p[P0 + 4] = float(q["random_max"])
         p[P0 + 5] = float(q["cull_below_cm"]) / u
+        p[P0 + 6] = 1.0 if q.get("per") == "clump" else 0.0
     elif k == "frizz":
         p[P0] = float(q["amplitude"])                # scene units (the v0.2b parm's)
         p[P0 + 1] = float(q["frequency"])            # cycles over the strand
         p[P0 + 2] = float(q["random_frequency"])
         p[P0 + 3] = float(q["tip_bias"])
         p[P0 + 4] = _num(q["value"])
+        p[P0 + 5] = 1.0 if q.get("per") == "clump" else 0.0
     elif k == "curl":
         p[P0] = float(q["radius_cm"]) / u
         p[P0 + 1] = float(q["turns_per_cm"]) * u     # turns per scene unit
@@ -313,8 +318,12 @@ def pack_lock(stack: list[fx.LockEffect], unit_cm: float, outlines: dict | None 
     kinds, p, s, ramps = [], [], [], []
     sec_u, sec_a, sec_R, sec = [], [], [], [0.0, 0.0, 0.0]
     keys_obj = None
+    clumped = False
     for e in stack:
         pe, se = pack_effect(e, unit_cm, ramps)
+        if e.kind in PER_CLUMP_SLOT and not clumped:
+            pe[PER_CLUMP_SLOT[e.kind]] = 0.0          # no clump ids yet: per strand
+        clumped = clumped or e.kind == "clump"
         kinds.append(KIND_CODES[e.kind])
         p.extend(pe)
         s.extend(se)
@@ -679,6 +688,17 @@ def _f32(v) -> float:
     return struct.unpack("f", struct.pack("f", float(v)))[0]
 
 
+def per_clump(stack: list[fx.LockEffect], effect_id: int) -> bool | None:
+    """t251: whether the effect `effect_id` of a lock's stack (bottom first) draws per clump there: it asks for it and a
+    Clump runs before it; None when it is not in the stack."""
+    clumped = False
+    for e in stack:
+        if e.id == effect_id:
+            return e.kind in PER_CLUMP_SLOT and e.params.get("per") == "clump" and clumped
+        clumped = clumped or e.kind == "clump"
+    return None
+
+
 def acts(e: fx.LockEffect) -> bool:
     """False for an effect whose numbers move no strand: the network's own early returns (Frizz at 0, Length x1 with
     no random factor or cull, Kink or Curl of no amplitude, Bend of 0 deg). Such an effect is neither run nor in the
@@ -718,5 +738,5 @@ def reaching_stack(stack: list[fx.LockEffect], layer_digests: dict | None = None
 ARRAY_ATTRIBS = ("fx_kind", "fx_p", "fx_s", "fx_r", "fx_sec_u", "fx_sec_a", "fx_sec_R", "fx_sec", "fx_sec_rays",
                  "fx_sec_lean")
 
-__all__ = ["KIND_CODES", "STRIDE", "STR_STRIDE", "P0", "ROOT_FADE_CM", "kink_gain", "acts", "pack_effect", "pack_lock", "section_full",
+__all__ = ["KIND_CODES", "STRIDE", "STR_STRIDE", "P0", "ROOT_FADE_CM", "kink_gain", "acts", "per_clump", "PER_CLUMP_SLOT", "pack_effect", "pack_lock", "section_full",
            "section_keys", "section_rays", "section_ring", "key_sizes", "stack_key", "reaching_stack", "ARRAY_ATTRIBS"]
