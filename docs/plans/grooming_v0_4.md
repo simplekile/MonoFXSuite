@@ -29,8 +29,8 @@ lock to a drawn lock was ruled out: the hair would ride the head rigidly and los
 
 | Việc | Trạng thái |
 |---|---|
-| Draw on card + Pen Bezier / cubic | ◐ 163 |
-| Length / Frizz per clump | ◐ 164 |
+| Draw on card + Pen Bezier / cubic | ◐ 163 c0f5b53c, GUI test waits on the user |
+| Length / Frizz per clump | ◐ 164 b39892b8, GUI checked; not merged |
 
 ## Decided
 
