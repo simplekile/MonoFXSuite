@@ -158,6 +158,18 @@ class CellsMixin:
         self.view.show_tree(self.tree_rows(self.data()))
         self.view.set_selection(self.selection)
 
+    def clear_cell(self) -> None:
+        """A click on a lock row's name (the user's ask, 2026-12-17): the picked cell is put down, so the toolbar and
+        the menus go by the selection, as before any cell was picked. Its stack stays open and nothing is built again:
+        the same click may be the first of the two that rename the row."""
+        if self.cell_row is None:
+            return
+        self.cell_row = None
+        unmark = getattr(self.view, "clear_cell_marks", None)
+        if unmark is not None:
+            unmark()
+        self.show_effects()        # the head's "adds to"; a click on the row already selected selects nothing
+
     def _open(self, key) -> None:
         """The row whose cell was just picked opens its stack (the view's fold state, `open_row`)."""
         opener = getattr(self.view, "open_row", None)

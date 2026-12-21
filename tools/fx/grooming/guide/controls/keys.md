@@ -12,7 +12,9 @@ The panel's keys and clicks.
 | **I** | Isolate the selection (again: show all), in the panel and over the viewport while Edit points is on |
 | **Esc** | Leave isolate, else deselect: the whole groom as strands |
 | **Alt+click an eye** | Show only that lock or group (again: the eyes as they were) |
-| **Right-click a row** | Display, Flip root, Exclude from hair, Rename bones, Confirm match, group color |
+| **Double-click a lock's name** | Rename it: Enter or a click elsewhere keeps the name, Esc leaves the old one |
+| **F2** | Rename the current lock, group or layer |
+| **Right-click a row** | Rename, Display, Flip root, Exclude from hair, Rename bones, Confirm match, group color |
 | **Drag rows** | Reorder, or move locks into another group |
 | **Ctrl+Z / Ctrl+Shift+Z** | Undo / redo |
 | **Shift / Ctrl click** | Select several locks |

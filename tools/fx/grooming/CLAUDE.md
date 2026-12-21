@@ -2262,6 +2262,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   refreshes open Guide stacks in place, deduped by the state's repr (a rebuild under a pressed row ends the press);
   `show_target` resets that cache. Lock rows expand only when in `expanded` or the row just opened
   (`ui._open_key`, set by `open_row`). Row heights differ: `setUniformRowHeights(False)`.
+- t247, a click on a lock row's name (All locks, a group, a lock; with Shift / Ctrl too) puts the picked cell down
+  (`clear_cell`: `cell_row` None, as before any pick; the open stacks, folds and Properties tab stay). Fired
+  synchronously from the press, before Qt selects, and it marks the items in place (`ui_stack.clear_marks`, the
+  view's `_tree_rows` too): a rebuild there would take the row from under the double click that renames it.
+  View state only.
 - The window's sheet is scoped by a property (`ui.ROOT` = `QWidget[monofxPanel="grooming"]`), never by its
   objectName: GUI Houdini renames a docked Python panel's root widget `QT_Feel`, and `QWidget#GroomingWindow ...`
   rules matched nothing live (labels at 12 px whatever their role) while offscreen they did (t128 probe).
@@ -2491,6 +2496,16 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     the panel prefs `keep_name`) and the same tick in the missing lock's Properties: the target takes the missing
     lock's name; `Lock.mesh_name` keeps the piece's own name so Detect (`logic.match_locks` by name) still matches
     it. A name another lock holds is not taken (the line says so).
+  - t247, rename a lock (the user, 2026-12-17): double-click on the name (`_LayerTree.on_name`: right of the Skin / Guide
+    cells, short of the +; the row neither folds nor opens), F2, or the lock menu's Rename; the row clicked only.
+    `GroomData.rename_lock` keeps the piece's name in `mesh_name` ("" again when renamed back). Refused: empty, another
+    lock's name or piece name, a missing lock's name; two names of one USD prim are not refused (`usd_paths` numbers
+    one, the line says it). Whatever finds a lock by a piece's name reads `mesh_name or name` (`logic.match_locks`,
+    `adapter.assign_pieces`, `spines_from_publish`; `apply_detect` numbers a new piece named like a renamed lock).
+    `name` is NOT in a lock's cache key (`_KEY_SKIP_ATTRIBS`): kept strands say the old name, `_stamp_names` writes the
+    current one on the merges (`hair_cache` / `groom_cache` and the captured groom). Anything new that reads kept
+    strands directly and shows or writes their `name` must stamp it too. Check: pytest
+    `tests/test_grooming_t247_rename_lock.py`, sandbox `t247_rename_lock/prove.py`.
   - A toggle item with an icon (Flip root, Exclude from hair, Keep the name) draws its icon in ACCENT while on: Qt draws
     no check mark beside an icon, so the state was invisible.
   - Viewport state menu (both points steps): the template holds each step's own items, then shared blocks with
@@ -4157,10 +4172,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Only a lock whose end is wide: over `MEASURED_TIP_END` 0.4 of its widest and `MEASURED_TIP_SLANT` a station long.
     A pointed card keeps its sections (tip rings on 38 pointed Goat locks gave 12 new crossings). Helen 12 locks, Goat 6.
   - Made mesh: the same topology, the rays picked for sections and tip rings together, the ones that cross least
-    (`effects_net.tip_ring`, `_strip_crossings`), the card's point always one of them. Hair: a lock on rails already followed
-    those edges; one without goes by `fx_section` onto the tip rings, by its share through the lock.
+    (`effects_net.tip_ring`, `_strip_crossings`), the card's point always one of them. Hair: a lock on rails follows them
+    (t248 below); one without goes by `fx_section` onto the tip rings, by its share through the lock.
   - A record made before has none: the lock keeps its old end until Measure again. NOT the rig mesh (output 3): its rings
-    stay square, and the guide of a lock without rails still runs past the card.
+    stay square, but it is built on the spine, so t248 moved its end to the middle of the end edge.
   - Where the lock bends tighter than it is wide, sections square to the spine go through each other inside the bend (Goat
     hair_neck_19 / 21, stations 30-32). i0 lay past it (35), so the tip rings start before the first station where a side of
     the sections runs on by less than `MEASURED_TIP_FOLD` 0.35 of the spine's step (`logic.section_advance`, under 0 =
@@ -4174,6 +4189,32 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Comparing a lock with its card: pair them by the piece Detect matched, never by the hair's nearest mesh: that paired
     hair_bang_16 with bang_17's card and hair_base_15 with base_06's, and read 1.9 / 2.9 cm where they are 0.1 / 0.2 off.
   - Check: `tests/test_grooming_tip_rings.py`.
+- The guide and the strands of a card cut on a slant (t248, 2026-12-17, the user on Helen's hair_back_08: "có 1 lọn vắt
+  ngang, có vẻ sai từ phần guide"; sandbox `tests/t248_slant_guide/`):
+  - Causes: `loop_record`'s tip followed the middle of what a plane across the lock still meets, so it jumped to the long
+    side where the short one had ended, then hooked to the point (40-69 deg); the narrow edge's rails ran on along the end
+    edge to the point and took a bundle of strands across the others' ends.
+  - `logic.slanted_record`: only for a lock that gets tip rings, the whole record is read again along `slant_rings` (every
+    rail at equal shares of what it has left past the last full loop): the spine ends in the MIDDLE of the end edge, the
+    rails end on the edge, and the tip rings are made on that spine. The long side lies past the spine's end, so a rail's
+    place may have u over 1: `rail_at` (VEX) runs the last segment on straight, frame and scale the end's. No schema change.
+  - Such a record's cap share is 1: past the cap share the HDA draws the strands inside out onto the two sides and smooths
+    the path, which left the lock hollow (Goat neck) and cut the card's bend. The share 1 also marks the lock for
+    `root_spread`, which ranks its strands edge to edge whatever `cross_spread` says (Helen's scene has 0.631:
+    hair_back_03's strands reached 0.78 of one side, the corner of its end stayed bare). Other locks on rails still follow
+    `cross_spread`, and have that bare edge when it is under 1.
+  - `_rail_turn_between`: strands may swing BETWEEN two rail places (a tube curled tighter than it is thick: u runs back),
+    which `rail_turn` does not see: Goat hair_neck_19 / 21 and hair_top_10 stay on sections by it. Asked only of slanted
+    locks; an unslanted one has the same blind spot, left as it was.
+  - Helen: 12 locks change (hair_back 01-05, 08, 11-13, 16, 19, 20), the Goat 6 (hair_neck_17 / 19 / 20 / 21, hair_top_10 /
+    11). Largest guide turn near the end 42 -> 16 deg on hair_back_08, 60 -> 8 on 02, 69 -> 27 on 04; 04 and 20 (26) keep the
+    card's own bend. No strand crosses the others; 03, 11 and 20 are on rails now. Old records need Measure again.
+  - Known: the made mesh of hair_back_13 goes through itself by 0.14 cm in its last ring (its end is a jagged wafer 0.1-0.2
+    cm thin), and Goat hair_neck_19's by 0.26 cm (was 0.07) at its Lock thickness 1.56, none at 1. hair_neck_19's strands
+    still kink where the tube curls (they did before; turn p95 95 -> 136 deg near the end).
+  - Comparing with main: one run in a few of the SAME build moves 11 Helen locks by up to 2.4e-5 cm (21 on the Goat, 1.2e-5):
+    run it again before calling it a change; four more runs gave 0.0 on all 49 other locks.
+  - Check: `tests/test_grooming_slant_guide.py`.
 - The groom USD's layout (F2 / F3, 2026-12-15, `usd_paths.py`; the user's call): every lock is one BasisCurves
   prim at `/groom/<group>/<lock>`, `/groom` (`config.GROOM_USD_ROOT`) the default prim, for Publish and a shot's cache alike, so lookdev binds
   a material on the group and it reaches the hair in the shot. It was `/groom/<lock>` (no compatibility path: grooming

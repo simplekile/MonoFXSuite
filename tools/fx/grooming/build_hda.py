@@ -2128,6 +2128,14 @@ for (int pr = 0; pr < n; pr++) {
     setprimattrib(0, "fit_s", pr, lerp(clamp(x[pr], -1, 1), ps[pr], spread));
     setprimattrib(0, "fit_t", pr, lerp(clamp(y[pr], -1, 1), pt[pr], spread));
 }
+// t248: a lock on the rails of a card cut on a slant (its cap share is 1) fills its card from edge to edge whatever
+// cross_spread says, as a lock laid out by sections does (fx_section ranks its strands again): at 0.63 the strands of
+// Helen's hair_back_03 reached 0.78 of the half width on one side, and that corner of the card's end stayed bare
+if (prim(1, "rail_n", 0) > 0 && !prim(1, "root_flip", 0)) {
+    float rd[] = prim(1, "rail_d", 0);
+    if (rd[3] >= 1)
+        for (int pr = 0; pr < n; pr++) { setprimattrib(0, "fit_s", pr, ps[pr]); setprimattrib(0, "fit_t", pr, pt[pr]); }
+}
 """.replace("@EM0@", repr(float(config.EDGE_RANK_M[0]))).replace("@EM1@", repr(float(config.EDGE_RANK_M[1]))) \
     .replace("@ORDER@", "1" if config.ROOT_ORDER else "0")
 
@@ -2201,15 +2209,22 @@ vector rail_at(float rd[]; int j; float x; int ns; float wm; float tm; int ok; v
     float u = lerp(rd[b], rd[b + 3], f), da = lerp(rd[b + 1], rd[b + 4], f), db = lerp(rd[b + 2], rd[b + 5], f);
     float fw = 1, ft = 1;
     vector c, a, m;
+    // t248: u over 1: past the spine's end, on its last segment run on straight, the frame and the scale the end's (a lock
+    // cut on a slant: its guide ends in the middle of the end edge, its long side reaches farther)
+    float ue = min(u, 1), w = min(max(u, rd[len(rd) - 1]), 1);
     if (ok) {
-        float w = max(u, rd[len(rd) - 1]);
         c = spine_v(SP, u);
         a = normalize(spine_v(SA, w));
         m = normalize(spine_v(SM, w));
-        if (len(SW)) { fw = spine_f(SW, u); ft = spine_f(ST, u); }
+        if (len(SW)) { fw = spine_f(SW, ue); ft = spine_f(ST, ue); }
     } else {
-        vector uv = set(u, 0, 0), uw = set(max(u, rd[len(rd) - 1]), 0, 0);
+        vector uv = set(ue, 0, 0), uw = set(w, 0, 0);
         c = primuv(1, "P", 0, uv);
+        if (u > 1) {
+            float k = max(primvertexcount(1, 0) - 1, 1);
+            vector q = primuv(1, "P", 0, set(1 - 1 / k, 0, 0));
+            c += (c - q) * ((u - 1) * k);
+        }
         a = normalize(primuv(1, "lock_axis", 0, uw));
         m = normalize(primuv(1, "lock_minor", 0, uw));
         if (haspointattrib(1, "edit_wf")) { fw = primuv(1, "edit_wf", 0, uv); ft = primuv(1, "edit_tf", 0, uv); }
@@ -5748,7 +5763,7 @@ def build_network(sub) -> None:
     roots_out = _node(sub, "switch", "roots_out", [place, mask_apart])
     roots_out.parm("input").setExpression('if(prim("../foreach_begin", 0, "mask_set", 0) >= 0, 1, 0)')
     take_keep = _wrangle(sub, "take_keep", VEX_TAKE_KEEP, PRIM, [roots_out, begin])
-    spread = _wrangle(sub, "root_spread", VEX_ROOT_SPREAD, DETAIL, [take_keep])
+    spread = _wrangle(sub, "root_spread", VEX_ROOT_SPREAD, DETAIL, [take_keep, begin])
     # the lock's own piece of the lookup cloud (SURFACE_PIECES: one packed fragment a piece; taking one out
     # costs its own faces): looked up in the whole cloud, fit_to_lock paid ~75 ms a lock whatever its size
     # (the lookup structure over every lock's mesh, built again in each pass of the loop), a third of a

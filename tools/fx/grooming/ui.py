@@ -1053,6 +1053,16 @@ class _RowDelegate(QStyledItemDelegate):
         row = index.siblingAtColumn(COL_NAME).data(ROLE_ROW)   # A5: lock rows 36, stack rows 30, masks 24
         return QSize(super().sizeHint(option, index).width(), self._tree.z.px(ST.row_px(row)))
 
+    def updateEditorGeometry(self, editor, option: QStyleOptionViewItem, index) -> None:  # noqa: N802
+        """t247: a lock's name is typed where it is painted, beside its cells, not over them."""
+        item = self._tree._item_of(index)
+        if (self._tree._state(index)[0] or {}).get("kind") != SEL_LOCKS or item is None:
+            super().updateEditorGeometry(editor, option, index)
+            return
+        r = QRect(option.rect)
+        r.setLeft(ST.name_left(self._tree, item) - self._tree.z.px(4))
+        editor.setGeometry(r)
+
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
         tree = self._tree
         r = option.rect
@@ -1403,7 +1413,7 @@ class _LayerTree(QTreeWidget):
             and self.state() != QAbstractItemView.State.EditingState
 
     def _rename_key(self, event) -> bool:
-        """t147: F2 renames the current row (a group, a layer): in Houdini a shortcut took it before the tree's own
+        """t147: F2 renames the current row (a lock, a group, a layer): in Houdini a shortcut took it before the tree's own
         EditKeyPressed (the GUI check's F2 opened no editor)."""
         return event.key() == Qt.Key.Key_F2 and not event.modifiers()             and self.state() != QAbstractItemView.State.EditingState
 
@@ -1417,6 +1427,11 @@ class _LayerTree(QTreeWidget):
         if self._delete_key(event):
             event.accept()
             self._ui._delete_key()
+            return
+        item = self.currentItem()
+        if self._rename_key(event) and item is not None and item.flags() & Qt.ItemFlag.ItemIsEditable:
+            event.accept()      # t247: the name, whichever column is current (the eye's or the strands')
+            self.editItem(item, COL_NAME)
             return
         super().keyPressEvent(event)
 
@@ -1556,6 +1571,9 @@ class _LayerTree(QTreeWidget):
             # the selection goes to the controller once, on the release (`_band`)
             self._band = True
             self.setDragEnabled(False)
+        if item is not None and event.button() == Qt.MouseButton.LeftButton and self.on_name(item, pos) \
+                and (item.data(COL_NAME, ROLE_ROW) or {}).get("kind") in ST.CELL_ROW_KINDS:
+            self._ui._fire("clear_cell")    # before Qt selects the row, so what follows sees no cell
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
@@ -1565,6 +1583,13 @@ class _LayerTree(QTreeWidget):
             self.setDragEnabled(True)
             self._ui._on_tree_selection()
 
+    def on_name(self, item, pos: QPoint) -> bool:
+        """`pos` is on a lock row's name: right of its two cells, short of the + (the fold arrow and the eye are
+        outside the name's column or left of it)."""
+        if self.columnAt(pos.x()) != COL_NAME or ST.plus_at(self, item, pos):
+            return False
+        return pos.x() >= ST.name_left(self, item)
+
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
         """On the eye a double-click is two clicks: the eye toggles back."""
         if self.columnAt(event.position().toPoint().x()) == COL_EYE:
@@ -1573,6 +1598,11 @@ class _LayerTree(QTreeWidget):
         item = self.itemAt(event.position().toPoint())
         row = item.data(COL_NAME, ROLE_ROW) if item is not None else None
         if row and ST.cell_at(self, item, event.position().toPoint()) is not None:   # two clicks on a cell: one pick
+            event.accept()
+            return
+        if row and row["kind"] == SEL_LOCKS and event.button() == Qt.MouseButton.LeftButton \
+                and self.on_name(item, event.position().toPoint()):   # t247: rename; the row neither folds nor opens
+            self.editItem(item, COL_NAME)
             event.accept()
             return
         if row and (row["kind"] == SEL_LAYER and row["layer"] != "base"
@@ -3760,7 +3790,7 @@ class GroomingUI(QWidget):
         flags = item.flags()
         if kind not in (SEL_GROUP, SEL_LOCKS) or row.get("deleted"):
             flags &= ~Qt.ItemFlag.ItemIsDragEnabled
-        if kind == SEL_GROUP and not row.get("deleted"):   # t147: F2 / the menu's Rename
+        if kind == SEL_LOCKS or kind == SEL_GROUP and not row.get("deleted"):   # t147, t247: F2 / Rename
             flags |= Qt.ItemFlag.ItemIsEditable
         item.setFlags(flags & ~Qt.ItemFlag.ItemIsDropEnabled)
         if kind in (SEL_GROUP, SEL_DEFAULTS, ORPHANS_ROW):
@@ -4787,6 +4817,10 @@ class GroomingUI(QWidget):
         if ST.show_guides(self, state):
             self._tree_dirty = True   # items changed in place: the next show_tree builds again
 
+    def clear_cell_marks(self) -> None:
+        """A click on a row's name: no cell is picked any more, shown in place."""
+        ST.clear_marks(self)
+
     def set_influence_state(self, name: str, on: bool) -> None:
         """Color by "Influence: <name>" (view state)."""
         E.set_influence_choice(self, name, on)
@@ -4916,7 +4950,7 @@ class GroomingUI(QWidget):
         row = item.data(COL_NAME, ROLE_ROW) or {}
         if ST.renamed(self, row, item.text(COL_NAME).strip()):   # A5: an effect or its mask
             return
-        if MN.renamed(self, row, item.text(COL_NAME).strip()):   # t147: a group
+        if MN.renamed(self, row, item.text(COL_NAME).strip()):   # t147: a group, t247: a lock
             return
         if row.get("kind") == SEL_LAYER and item.text(COL_NAME).strip() != row.get("name"):
             name = item.text(COL_NAME).strip()
