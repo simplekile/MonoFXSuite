@@ -1939,6 +1939,13 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-21, Length / Frizz per clump (session 164, t251, branch `claude/groom-fx-per-clump`; lead 160).** A Per
+  strip (Strand | Clump) on Length and Frizz: per clump a clump's strands share Length's random factor and Frizz's wave, as
+  the user's Guide Process on child guides; above any Clump it falls back to per strand and the panel says so. No schema
+  bump. Per strand = origin/main's bytes (whole groom, Helen fx and goat_look, single thread). Numbers in
+  `tools/fx/grooming/CLAUDE.md`. pytest grooming 2793 passed, 3 skipped; accept_v03 `--only opts` 29 checks, 1 known.
+  Not tested: the GUI (offscreen grabs only, t251 `grabs/`). Follow-up: Guide Process's noise mask.
+
 - **2026-12-14, Motion Modelled mesh per lock built (t210, branch `claude/grooming-modelled-per-lock`; plan 5.6b).**
   Engine and the menu's third value done; the panel row's look waits for the user's pick of t210 `mockups/` (A third
   menu item / B + a line under the row, amber when the card is missing (recommended) / C three-way switch).

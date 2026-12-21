@@ -4296,3 +4296,22 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     shelf's buttons turn it on first (`ui.set_shelf_shown(True)`, it writes the prefs).
   - View: `ui_shelf.py` (the buttons, the +'s menu, cell menus), `ui_stack.plan_effect_drop` (what a drop does, its tag).
     Not built: pinning kinds on the shelf, saved effects.
+- Length / Frizz per clump (t251, session 164, 2026-12-21; the user's stock SideFX lock: Guide Process with Frizz and Set
+  Length on 14 child guides, then Hair Clump 2). Param `per` = `strand` (default) | `clump` (`effects.PER_CHOICES`), no
+  schema bump: an older groom reads `strand`, an older build drops the key (per strand). Per clump, every strand of a clump
+  (its finest level: clumpid3 > clumpid2 > clumpid, VEX `fx_clump_of`) draws with the clump's key (`fx_rkey`, Curl's
+  `ckey`): Length's random factor, Frizz's random frequency and its noise row (`nk`, so phase and direction), at the
+  strand's own u, across its own tangent. Tip bias, the ramp along the strand, Amount and Variation stay per strand.
+  - Before any Clump every strand carries clumpid = lock_id (`VEX_STRAND_TAGS`): "per clump" there would make the whole
+    lock one clump. So `effects_net.pack_lock` sets the slot (`PER_CLUMP_SLOT`, length P0 + 6, frizz P0 + 5) only after a
+    Clump in the lock's packed stack, and the panel says where it falls back (`effects_net.per_clump`,
+    `EffectsMixin._per_rows`: "No Clump acts before it: per strand." / "... on N of M locks: per strand there.").
+  - `LockEffect.digest` leaves `per: strand` out, so every key an older build made is the same (no regrow on open).
+  - Panel: the `segment` row type (`ui_effects._segmented`, joined Strand | Clump) under each effect's own numbers.
+  - Measured (hython, single thread, t251 `out/`): goat_look's drawn lock forehead_01 (606 strands, a Clump of 0.9 cm,
+    6 clumps): Length random 0.7-1.1, spread of the length factor within a clump per strand 0.112 / per clump 0.0024
+    (arc length read back after resampling, not the factor itself), across clumps 0.010 / 0.053; Frizz, mean
+    |member - clump mean| offset 0.080 cm per strand / 0.0088 cm per clump, against |offset| 0.08-0.09 cm (the rest is
+    each strand's own tangent). Helen hair_back_01 (6,870 strands, 8 clumps): 0.113 / 0.00016, frizz 0.076 / 0.0036 cm.
+    Per strand, and per clump above the Clump, give origin/main's bytes (whole groom, both scenes).
+  - Not built: Guide Process's noise mask (a follow-up); a wave along the clump's centre (the strand's u is used).
