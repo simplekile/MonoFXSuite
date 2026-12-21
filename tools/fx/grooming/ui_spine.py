@@ -778,6 +778,8 @@ def _curve_row(ui, shape: dict) -> None:
     combo = U._Combo()
     for kind in lock_curve.KINDS:
         combo.addItem(lock_curve.LABELS[kind], kind)
+    # _Combo asks for 8 characters; with the sheet's padding Houdini cut "Through points" to "Through poir" (t250 GUI)
+    combo.setMinimumContentsLength(max(len(lock_curve.LABELS[k]) for k in lock_curve.KINDS) + 1)
     now = shape.get("curve")
     combo.setCurrentIndex(lock_curve.KINDS.index(now) if now in lock_curve.KINDS else -1)
     if now is None:

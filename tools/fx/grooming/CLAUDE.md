@@ -4328,3 +4328,13 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     undo step on release through `set_points(arms=)`), right-click Hair > Draw from its card / Measure from its card
     (`card_ready`), Properties' Curve row and Measure button (`ui_spine._curve_row`). Not built: a Card mode in Draw
     lock that converts the card under the cursor.
+  - GUI pass (2026-12-21, Helen copy in a GUI Houdini; grabs in the sandbox `t250_draw/grabs/`), three faults found
+    and fixed: (1) the Pen drew no live lock while no shell was picked (`grooming_shell_draw_state.redraw` hid every
+    drawable when `surfaces` was None, from 12/12); (2) a viewer state's toolbar MENU keeps its value as an item number
+    in `state_parms` (Tool's reads 0): our token "smooth" there made the toolbar Houdini rebuilds a moment after
+    entering show item 0, so the record holds `pk.curve_index` (`_show_toolbar`); (3) `bar_put` (t172c) is forgotten on
+    every enter and for a field that turns visible: a value written while the field was hidden never reached it. Also
+    the Properties Curve box asks for its longest label (`_Combo`'s 8 characters cut "Through points"). Driving it:
+    Houdini redraws the viewport and the toolbar only between MCP calls (grab in a call of its own), a code write to a
+    toolbar menu fires no `onParmChangeEvent` (call it, as the artist's pick does) but one to a toggle does, and a
+    code write of a stale value comes back as a change (it turned a Bezier lock into Through points once).

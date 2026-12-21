@@ -598,6 +598,10 @@ class PointsTool(object):
     def _enter_node(self, node) -> None:
         LIVE["state"] = self
         STATS["enters"] += 1
+        # t250 GUI: Houdini gives every enter a new toolbar at its defaults; what was written before is not on it, so
+        # nothing counts as written (a Smooth lock's Curve read "Through points" after Edit points was entered again)
+        self.bar_put = {}
+        self.bar_visible = {}
         if node is None:
             return
         rec = pk.STATE
@@ -1677,8 +1681,14 @@ class PointsTool(object):
         STATS["bar"] = values
         put = getattr(self.scene_viewer, "_setCurrentStateParm", None)
         ours = self.scene_viewer.currentState() == STATE
+        was_visible = getattr(self, "bar_visible", None) or {}
+        self.bar_visible = dict(visible)
         for name in pk.TOOLBAR_PARMS:
             value = values.get(name)
+            if visible.get(name) and not was_visible.get(name):
+                # t250 GUI: a value written while the field was hidden (Curve in Edit points' select step) did not
+                # reach it; the field showed its default ("Through points" over a Smooth lock) until written again
+                self.bar_put.pop(name, None)
             if self.parms is not None:
                 try:
                     p = self.parms[name]
@@ -1686,8 +1696,13 @@ class PointsTool(object):
                         p["visible"] = visible[name]
                     if name in enabled and p.get("enable") != enabled[name]:
                         p["enable"] = enabled[name]
-                    if value is not None and name != "tool" and p["value"] != value:
-                        p["value"] = value
+                    held = value
+                    if name == "curve" and value is not None:
+                        # t250 GUI: a menu's record holds its index (Tool's is 0); the token "smooth" there made
+                        # Houdini's rebuild of the toolbar, a moment after entering, show item 0, "Through points"
+                        held = pk.curve_index(value)
+                    if held is not None and name != "tool" and p["value"] != held:
+                        p["value"] = held
                 except (KeyError, TypeError, AttributeError):
                     pass
             if value is None or put is None or not ours:

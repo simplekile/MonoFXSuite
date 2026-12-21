@@ -1339,6 +1339,13 @@ def curve_value(value) -> str | None:
     return lock_curve.KINDS[i] if 0 <= i < len(lock_curve.KINDS) else None
 
 
+def curve_index(value) -> int:
+    """t250: a Curve value as the toolbar menu's record holds it, its item number (Houdini keeps a menu's value as
+    one; anything that is no kind is item 0, Through points)."""
+    kind = curve_value(value)
+    return lock_curve.KINDS.index(kind) if kind is not None else 0
+
+
 def curve_shown(rec: ToolRecord, locks: dict | None = None) -> str:
     """t250: what the Curve menu shows: in Edit points the edited drawn locks' kind (the first one's when they
     differ), else the next lock's."""
@@ -1945,7 +1952,7 @@ __all__ = ["TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOLS", "MO
            "scale_factor", "wheel_width", "signed_angle", "is_drag", "map_handle", "nearest",
            "handles_text", "locks_text", "hud_template", "hud_values", "bar_values", "bar_visible", "field_change",
            "status_text", "menu_items", "menu_blocks", "step_own_items", "hair_labels", "VIEW_ITEMS", "HAIR_ITEMS",
-           "card_ready", "CURVE_ITEMS", "curve_value", "curve_shown",
+           "card_ready", "CURVE_ITEMS", "curve_value", "curve_index", "curve_shown",
            "FRAME_HOTKEY", "menu_fields", "BAR", "HAIR_PICK_PX", "DRAG_PX",
            "STEP_SELECT", "STEP_EDIT", "STEP_OFF", "STEPS", "PICK_REPLACE", "PICK_ADD", "PICK_REMOVE", "PICK_TOGGLE",
            "PICK_MODES", "FILTER_KEYS", "HOVER_DELAY_S", "TILT_SNAP_DEG", "Picks", "pick_mode", "apply_pick",

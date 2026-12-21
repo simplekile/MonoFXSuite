@@ -208,12 +208,15 @@ def redraw(state) -> None:
     """The picked shell, the other shown ones, and while drawing the live lock, its handles and the dashed part."""
     ds = _drawables(state)
     got = surfaces(state.node) if state.node is not None else None
-    if got is None:
+    live = getattr(state, "shell_live", None) or {}
+    if got is None and not live:
         hide(state)
         return
-    picked, others, _scalp, _mesh = got
+    # t250 GUI: a Pen lock with no shell picked (root on the scalp, handles on the view plane) is drawn too; before,
+    # no shell hid everything and the Pen showed nothing until the lock was finished
+    picked, others = (got[0], got[1]) if got is not None else (None, [])
     np = _np()
-    ds["picked"].setGeometry(_tri_geo(picked.P, picked.T))
+    ds["picked"].setGeometry(_tri_geo(picked.P, picked.T) if picked is not None else hou.Geometry())
     if others:
         P = np.concatenate([o.P for o in others])
         base = np.cumsum([0] + [len(o.P) for o in others[:-1]])
