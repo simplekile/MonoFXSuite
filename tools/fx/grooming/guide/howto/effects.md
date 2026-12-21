@@ -16,4 +16,5 @@ Check: Alt + click the effect's eye shows it alone. Again: the whole stack. Publ
 - The lock already had that kind from its group or All locks: the new one takes its place there. Other cases, moving and
   copying: [effect_levels.md](effect_levels.md).
 - The menu says `Add density` instead: that was the Skin cell. Right click the Guide cell beside it.
+- A click on a row's name puts the picked cell down: the menus and buttons then go by the rows selected.
 - Buttons for them over the tree: `Display` > Effect shelf. They add to the cell picked, or drag one onto any row.

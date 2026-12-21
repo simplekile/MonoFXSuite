@@ -262,6 +262,12 @@ def _name_rect(tree, item) -> QRect:
     return QRect(name.left(), rect.top(), name.width(), rect.height())
 
 
+def name_left(tree, item) -> int:
+    """Where a lock row's name starts (after its cells, as `paint_cells` leaves it)."""
+    row = item.data(_ui().COL_NAME, _ui().ROLE_ROW)
+    return cell_rects(tree.z, _name_rect(tree, item), row)[CELL_GUIDE].right() + tree.z.px(8)
+
+
 def plus_rect(z, rect: QRect) -> QRect:
     """The + in a lock row's name cell (paint and hit test share it)."""
     size = max(24, z.px(PLUS_PX))
@@ -805,6 +811,27 @@ def build_on_line(ui) -> QWidget:
     ui._fx_solo_bar = off
     line.setFixedHeight(max(24, z.px(24)))
     return line
+
+
+def clear_marks(ui) -> None:
+    """No row is the one the toolbar acts on: the accent outline of its cell, its tint and its stack's accent line go,
+    on the items themselves (a rebuild would take the row from under a double click)."""
+    U = _ui()
+    ui._filling, was = True, getattr(ui, "_filling", False)
+    try:
+        for item in ui._rows.values():
+            row = item.data(U.COL_NAME, U.ROLE_ROW) or {}
+            marked = [k for k in ("cell_cur", "owner_cur") if row.get(k)]
+            if marked:
+                item.setData(U.COL_NAME, U.ROLE_ROW, dict(row, **dict.fromkeys(marked, False)))
+    finally:
+        ui._filling = was
+    for row in ui._tree_rows:       # what the next rows are compared with
+        for r in [row] + list(row.get("children", [])):
+            if r.get("cell_cur"):
+                r["cell_cur"] = False
+    show_target(ui, ui._tree_rows)
+    ui._tree.viewport().update()
 
 
 def show_target(ui, rows: list[dict]) -> None:

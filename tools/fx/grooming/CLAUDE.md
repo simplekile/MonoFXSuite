@@ -2262,6 +2262,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   refreshes open Guide stacks in place, deduped by the state's repr (a rebuild under a pressed row ends the press);
   `show_target` resets that cache. Lock rows expand only when in `expanded` or the row just opened
   (`ui._open_key`, set by `open_row`). Row heights differ: `setUniformRowHeights(False)`.
+- t247, a click on a lock row's name (All locks, a group, a lock; with Shift / Ctrl too) puts the picked cell down
+  (`clear_cell`: `cell_row` None, as before any pick; the open stacks, folds and Properties tab stay). Fired
+  synchronously from the press, before Qt selects, and it marks the items in place (`ui_stack.clear_marks`, the
+  view's `_tree_rows` too): a rebuild there would take the row from under the double click that renames it.
+  View state only.
 - The window's sheet is scoped by a property (`ui.ROOT` = `QWidget[monofxPanel="grooming"]`), never by its
   objectName: GUI Houdini renames a docked Python panel's root widget `QT_Feel`, and `QWidget#GroomingWindow ...`
   rules matched nothing live (labels at 12 px whatever their role) while offscreen they did (t128 probe).
@@ -2491,6 +2496,16 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     the panel prefs `keep_name`) and the same tick in the missing lock's Properties: the target takes the missing
     lock's name; `Lock.mesh_name` keeps the piece's own name so Detect (`logic.match_locks` by name) still matches
     it. A name another lock holds is not taken (the line says so).
+  - t247, rename a lock (the user, 2026-12-17): double-click on the name (`_LayerTree.on_name`: right of the Skin / Guide
+    cells, short of the +; the row neither folds nor opens), F2, or the lock menu's Rename; the row clicked only.
+    `GroomData.rename_lock` keeps the piece's name in `mesh_name` ("" again when renamed back). Refused: empty, another
+    lock's name or piece name, a missing lock's name; two names of one USD prim are not refused (`usd_paths` numbers
+    one, the line says it). Whatever finds a lock by a piece's name reads `mesh_name or name` (`logic.match_locks`,
+    `adapter.assign_pieces`, `spines_from_publish`; `apply_detect` numbers a new piece named like a renamed lock).
+    `name` is NOT in a lock's cache key (`_KEY_SKIP_ATTRIBS`): kept strands say the old name, `_stamp_names` writes the
+    current one on the merges (`hair_cache` / `groom_cache` and the captured groom). Anything new that reads kept
+    strands directly and shows or writes their `name` must stamp it too. Check: pytest
+    `tests/test_grooming_t247_rename_lock.py`, sandbox `t247_rename_lock/prove.py`.
   - A toggle item with an icon (Flip root, Exclude from hair, Keep the name) draws its icon in ACCENT while on: Qt draws
     no check mark beside an icon, so the state was invisible.
   - Viewport state menu (both points steps): the template holds each step's own items, then shared blocks with

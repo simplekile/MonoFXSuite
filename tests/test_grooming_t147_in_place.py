@@ -61,10 +61,10 @@ def test_a_tree_item_changed_in_place_is_built_again(app, prefs) -> None:
         rows = c.tree_rows(c.data())
         ui.show_tree(rows)
         item = ui._rows[("locks", 1)]
-        item.setText(0, "typed")                                       # itemChanged: _on_item_renamed
+        item.setText(0, "fringe_02")                                   # itemChanged: a name another lock holds
         app.processEvents()
         ui.show_tree(c.tree_rows(c.data()))
         assert ui._rows[("locks", 1)] is not item
-        assert ui._rows[("locks", 1)].text(0) != "typed"
+        assert ui._rows[("locks", 1)].text(0) == "fringe_01"
     finally:
         ui.close()

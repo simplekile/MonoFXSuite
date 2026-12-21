@@ -16,6 +16,7 @@ from typing import Any
 
 from tools.fx.grooming import config
 from tools.fx.grooming import model
+from tools.fx.grooming import usd_paths
 
 SEL_GROUP, SEL_LOCKS = "group", "locks"
 UNDO_PREFIX = f"{config.HDA_LABEL}: "
@@ -164,6 +165,52 @@ class MenusMixin:
             text += f"; {_plural(len(holder['back']), 'lock')} back in the hair"
         self.view.set_message(text + "; regions out of date")
         return gid
+
+    # ---- Rename a lock (t247) ----
+    def rename_lock(self, lock_id: int, name: str) -> bool:
+        """The row's new name, ONE undo step; a refused one writes nothing and says why. A lock the last publish holds
+        under another prim is named: materials are bound on that prim."""
+        data = self.data()
+        lk = data.lock(lock_id)
+        clean = " ".join(str(name).split())
+        if lk is None or clean == lk.name:
+            self.refresh()           # the row shows the name it has
+            return False
+        try:
+            old = data.rename_lock(lock_id, name)       # on this copy first: the refusals, before anything is written
+        except ValueError as e:
+            self.view.set_message(f"Not renamed: {e}", error=True)
+            self.refresh()
+            return False
+
+        def change(stored: model.GroomData):
+            if stored.lock(lock_id) is None:
+                return False
+            stored.rename_lock(lock_id, clean)
+
+        if not self._edit(f"{UNDO_PREFIX}rename lock", change):
+            return False
+        self.view.set_message(f"Renamed {old} to {clean}" + self._renamed_prim_note(lock_id, clean))
+        return True
+
+    def _renamed_prim_note(self, lock_id: int, name: str) -> str:
+        """What a rename changes in the USD: the published prim it leaves, and the number a shared prim name gets."""
+        data = self.data()
+        now = usd_paths.prims_of(data).locks.get(lock_id, "")     # "" for a lock left out of the hair
+        leaf, wanted = now.rpartition("/")[2], usd_paths.prim_name(name)
+        note = ""
+        if leaf and leaf != wanted:
+            note += f"; in the USD it is {leaf} (another lock has {wanted})"
+        published = getattr(self.adapter, "published_prim", None)
+        was = None
+        if published is not None:
+            try:
+                was = published(self.node, lock_id)
+            except Exception:       # no project around the scene: Publish itself says so
+                was = None
+        if was and was[1].rpartition("/")[2] != (leaf or wanted):
+            note += f"; {was[0]} has it as /{usd_paths.ROOT.strip('/')}/{was[1]}: materials bound there need binding again"
+        return note
 
     # ---- Rename, Exclude, Delete group ----
     def rename_group(self, gid: str, name: str) -> bool:
