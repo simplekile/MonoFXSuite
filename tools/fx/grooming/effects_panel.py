@@ -26,7 +26,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from tools.fx.grooming import config, limits, model
+from tools.fx.grooming import config, effects_net, limits, model
 from tools.fx.grooming import effects as fx
 
 SEL_EFFECT, SEL_EFFECT_MASK = "effect", "effect_mask"
@@ -444,6 +444,37 @@ class EffectsMixin:
         return {"type": "choice", "key": key, "label": label, "value": value, "choices": choices, "tip": tip}
 
     @staticmethod
+    def _segment(key: str, label: str, value: str, choices: list[tuple[str, str, str]], tip: str = "") -> dict:
+        """Joined buttons, one checked: (value, text, tip) each."""
+        return {"type": "segment", "key": key, "label": label, "value": value, "choices": choices, "tip": tip}
+
+    def _per_rows(self, data: model.GroomData, e: fx.Effect, what: str) -> list[dict]:
+        """t251: Length's / Frizz's draw per strand or per clump, and a line where per clump falls back to per strand."""
+        out = [self._segment("per", "Per", e.params.get("per", "strand"),
+                             [("strand", "Strand", f"Each strand its own {what}"),
+                              ("clump", "Clump", f"One {what} a clump (its finest level): its strands as one body,"
+                                                 " as Guide Process on child guides. Needs a Clump before it")],
+                             "Who shares the random draw")]
+        if e.params.get("per") == "clump":
+            reached = alone = 0
+            for lk in data.locks:
+                try:
+                    stack = [x for x in data.lock_stack(lk.id, self.solo_ids) if effects_net.acts(x)]
+                except KeyError:
+                    continue
+                per = effects_net.per_clump(stack, e.id)
+                if per is None:
+                    continue
+                reached += 1
+                alone += 0 if per else 1
+            if alone and alone == reached:
+                out.append(self._note("No Clump acts before it: per strand.", warn=True))
+            elif alone:
+                out.append(self._note(f"No Clump acts before it on {alone} of {reached} locks: per strand there.",
+                                      warn=True))
+        return out
+
+    @staticmethod
     def _note(text: str, warn: bool = False) -> dict:
         return {"type": "warn" if warn else "note", "text": text}
 
@@ -568,6 +599,7 @@ class EffectsMixin:
             out.append(self._slider("random_frequency", "Random frequency", p["random_frequency"], (0.0, 1.0)))
             out.append(self._slider("tip_bias", "Tip bias", p["tip_bias"], (0.0, 4.0), "",
                                     "1: grows linearly to the tip (today's frizz)"))
+            out += self._per_rows(data, e, "wave")
             out.insert(0, self._slider("value", "Strength", p["value"], (0.0, 1.0), "", "0 no frizz, 1 the whole"
                                        " Amplitude"))
         elif e.kind == "length":
@@ -581,6 +613,7 @@ class EffectsMixin:
             out.append(self._slider("random_max", "Random max", p["random_max"], (0.0, 2.0)))
             out.append(self._slider("cull_below_cm", "Cull below", p["cull_below_cm"], (0.0, 10.0), "cm",
                                     "Strands shorter than this after the effect are removed"))
+            out += self._per_rows(data, e, "length factor")
         elif e.kind == "bend":
             out.append(self._choice("axis", "Toward", p["axis"],
                                     [("down", "World down (at rest)"), ("lock_width", "Lock width axis"),

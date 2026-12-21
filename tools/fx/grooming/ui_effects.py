@@ -752,6 +752,10 @@ def _params(ui, eid: int, params: list[dict], lay: QVBoxLayout) -> None:
             hl.addWidget(b)
             hl.addStretch(1)
             lay.addWidget(_row(ui, s["label"], holder, s.get("tip", "")))
+        elif t == "segment":
+            seg = _segmented(ui, [(v, text, tip, None) for v, text, tip in s["choices"]], s["value"],
+                             lambda v, k=s["key"]: ui._fire("effects_set_param", eid, k, v))
+            lay.addWidget(_row(ui, s["label"], seg, s.get("tip", "")))
         elif t == "levels":
             lo, hi = s["range"]
             seg = _segmented(ui, [(n, f"{n}", f"{n} clump level{'s' if n != 1 else ''}", None)
