@@ -1,14 +1,14 @@
 """ZTL drag and drop in a real Blender window (docs/architecture/ztl_import.md). Not collected by pytest.
 
 blender --factory-startup --enable-event-simulate --no-window-focus --window-geometry <x> <y> <w> <h>
-        --python tests/blender/accept_ztl_drop_gui.py -- <out_dir> [<big_file.ztl>]
+        --python tests/blender/accept_ztl_drop_gui.py -- <out_dir> [<big_file.ztl> [pick]]
 
 Windows only. The drop goes to the window's own OLE drop target, the call Explorer makes at the end of a
 drag, and keys go through ``Window.event_simulate``: the mouse, the keyboard and the focus stay with
 whoever works on the PC. Without a file: the dialog, undo, two files, a broken one, File > Import, on small
 files made here. With one of 100 subtools or so: Esc while reading and while building, undo, New File
 meanwhile, and Blender quits in the middle of an import (``out_dir/temp`` must then hold no
-``monofx_ztl_*``). The two can run at the same time.
+``monofx_ztl_*``). With ``pick``: its previews, then three of them, the heaviest too. They can run at the same time.
 Pictures of the window and ``result.txt`` go to ``out_dir``; Blender closes at the end.
 """
 
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import sys
 import time
 import traceback
@@ -198,9 +199,12 @@ def leftovers() -> list[str]:
     return found + (["job"] if ztl_import._JOB else [])
 
 
+def area_view() -> bpy.types.RegionView3D:
+    return next(a for a in window().screen.areas if a.type == "VIEW_3D").spaces.active.region_3d
+
+
 def orbit_view():
-    area = next(a for a in window().screen.areas if a.type == "VIEW_3D")
-    return tuple(round(v, 4) for v in area.spaces.active.region_3d.view_rotation)
+    return tuple(round(v, 4) for v in area_view().view_rotation)
 
 
 # ---------------------------------------------------------------------------
@@ -292,6 +296,8 @@ def small_steps():
     key("ESC")
     yield 0.4
 
+    yield from pick(tool, spot, empty, [0])
+
     # File > Import, with the file browser inside this window and not in one of its own.
     bpy.context.preferences.view.filebrowser_display_type = "SCREEN"
     with bpy.context.temp_override(window=window()):
@@ -311,6 +317,67 @@ def small_steps():
     check("File > Import", scene_names() == sorted([*empty, "spike"]), scene_names())
     key("Z", ctrl=True)
     yield 0.6
+
+
+def pick(path, spot, empty, wanted):
+    """Previews first, then only the ``wanted`` subtools (numbers), from the menu of a right click."""
+    drag = Drag([path], *spot)
+    yield 0.4
+    drag.over()
+    yield 0.2
+    drag.drop()
+    yield 1.0
+    was = area_view().view_location.copy()
+    key("P")
+    yield 0.5
+    picture("20_dialog_pick")
+    key("RET")
+    began = time.time()
+    yield lambda: ztl_import.preview_collections() and not importing()
+    yield 1.0
+    say(f"     previews after {time.time() - began - 1:.0f} s")
+    picture("21_previews")
+    previews = [o for o in bpy.context.scene.objects if o.get(ztl_import.TAG_PREVIEW)]
+    location = area_view().view_location.copy()
+    check("the view frames them", (location - was).length > 0.01)
+    check("previews come in, none selected", len(previews) >= 2 and not window().view_layer.objects.selected[:])
+    area = next(a for a in window().screen.areas if a.type == "VIEW_3D")
+    side = next(r for r in area.regions if r.type == "UI")
+    check("the sidebar opens on the MonoFX tab", side.width > 1 and side.active_panel_category == "MonoFX",
+          (side.width, side.active_panel_category))
+    names = []
+    for ob in previews:
+        tag = ob[ztl_import.TAG_PREVIEW]
+        ob.select_set(tag["subtool"] in wanted)
+        names += [tag["name"]] if tag["subtool"] in wanted else []
+    with bpy.context.temp_override(window=window()):
+        bpy.ops.ed.undo_push(message="Select")
+    yield 0.5
+    picture("22_selected")
+    move(*spot)
+    key("RIGHTMOUSE")
+    yield 0.6
+    picture("23_menu")
+    key("I")
+    yield 0.8
+    picture("24_picked_dialog")
+    key("RET")
+    began = time.time()
+    yield lambda: not ztl_import.preview_collections() and not importing()
+    yield 0.6
+    picture("25_picked")
+    here = [o for o in scene_names() if o not in empty]
+    check("only the picked ones come in, under their own names",
+          sorted(re.sub(r"\.\d{3}$", "", o) for o in here) == sorted(names),
+          f"{here} after {time.time() - began - 0.6:.0f} s")
+    key("Z", ctrl=True)
+    yield 0.6
+    check("Ctrl+Z gives the previews back", len(scene_names()) == len(empty) + len(previews)
+          and bool(ztl_import.preview_collections()))
+    for _ in range(2):  # the selection, the previews
+        key("Z", ctrl=True)
+        yield 0.6
+    check("and Ctrl+Z again takes them away", scene_names() == empty, scene_names())
 
 
 def drop_big(spot):
@@ -426,7 +493,11 @@ def big_steps():
 
 def steps():
     yield 1.5
-    yield from (big_steps() if BIG else small_steps())
+    if "pick" in ARGS[2:]:
+        lowest = [s.faces_at(1) for s in ztl_import.reader.scan(BIG)]
+        yield from pick(BIG, middle("VIEW_3D"), scene_names(), [0, 1, lowest.index(max(lowest))])
+    else:
+        yield from (big_steps() if BIG else small_steps())
 
 
 # A running generator, not a timer's own loop: Blender draws and handles events between two steps.

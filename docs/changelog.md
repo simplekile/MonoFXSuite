@@ -13,6 +13,7 @@
 
 ### Blender
 - **Drop a ZBrush file**: drag a `.ztl` onto the 3D View (or File > Import > ZBrush Tool) and its subtools come in as meshes, without ZBrush: names, polypaint, UVs, and polygroups as Face Sets. The dialog shows how many faces to expect before you import; Detail picks how much of the sculpt to take. Blender stays usable while the file is read, Esc cancels, and one Ctrl+Z takes the import back. Tick Flip V when a texture lands upside down. Hidden subtools come in too.
+- **Pick ZBrush subtools by eye**: choose Pick in View when dropping a `.ztl` and every subtool comes in as a light preview. Select the ones you need, then Import in the MonoFX tab or on the right-click menu: only those are read, at the Detail you choose, and the previews go. A heavy subtool saved without lower levels is previewed light too, and Reduce brings it in lighter (without UVs and polygroups).
 
 
 ## [0.1.56] - 2026-12-17

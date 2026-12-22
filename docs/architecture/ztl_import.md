@@ -5,11 +5,11 @@ a mesh, without ZBrush. Code in `tools/fx/monofx_pipeline_blender/monofx_pipelin
 
 - `ztl_reader.py`: the format and the decoder, no bpy. The add-on imports it for the headers (`scan`, no
   numpy); it also runs as a script in processes of its own to decode.
-- `ztl_import.py`: file handler, dialog, job, mesh building.
+- `ztl_import.py`: file handler, dialogs, job, mesh building, previews and their panel.
 
 Checks: `tests/test_ztl_reader.py` (files written by `tests/ztl_sample.py`, no client data);
-`tests/blender/accept_ztl_import.py <out> [<file.ztl> [faces]]` in Blender `-b`;
-`tests/blender/accept_ztl_drop_gui.py <out> [<file.ztl>]` in a window: a real OLE drop on it, the dialog, Esc, undo,
+`tests/blender/accept_ztl_import.py <out> [<file.ztl> [faces | preview]]` in Blender `-b`;
+`tests/blender/accept_ztl_drop_gui.py <out> [<file.ztl> [pick]]` in a window: a real OLE drop on it, the dialog, Esc, undo,
 without the mouse or the focus (`--enable-event-simulate --no-window-focus`).
 
 ## What comes in
@@ -25,6 +25,23 @@ without the mouse or the focus (`--enable-event-simulate --no-window-focus`).
 Not read: textures, masks, layers, morph targets, creases, ZBrush materials, and whether a subtool is
 hidden (all of them come in, reference planes too). A lower level is the first vertices of the highest
 one, not the shape ZBrush kept for that level. There is no real-world size in the file: Scale is 0.1.
+
+## Picking subtools (Pick in View)
+
+Drop > Pick in View: every subtool comes in as a light preview, the 3D View frames them and its sidebar
+opens on MonoFX > ZBrush Preview. Select some, Import (there or on the right-click menu), choose Detail:
+only those are read from the file, and the previews go. One undo step each way.
+
+- **By eye, not by a list of names**: names are often `temp_01`, `a2_12`, `10` (98 of 120 in 50615), while
+  every part is easy to know at its lowest level.
+- A preview is the lowest level. A subtool without lower levels can still have millions of faces: over 1.5
+  times `PREVIEW_FACES` (25 K) it is `reduced` (vertices clustered on a grid), to look at only. There are few
+  such ones (5 of 202 subtools held 3.8 of 4.0 M faces). Measured in background Blenders: 202 subtools
+  298 K faces, 120 / 274 K, 89 / 210 K, each 0.28 GB in 12 to 24 s: the file is still read once.
+- The same subtool imported for real comes in whole, since the file has nothing lighter. **Reduce** in the
+  dialog (shown only when it applies) reduces it to about Detail faces, without UVs and polygroups.
+- A preview holds its place in the file (`monofx_ztl_preview`: file, subtool number and name, scale,
+  flip_v), so it survives saving and undo. A file moved or changed since is refused, never guessed.
 
 ## Decisions
 

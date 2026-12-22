@@ -24,7 +24,7 @@ import struct
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterator, List, Optional, Tuple
+from typing import Collection, Dict, Iterator, List, Optional, Tuple
 
 MAGIC = b"ZBrush File"
 TAG = b"\x03\x80\x01\x00"  # opens every chunk: TAG, u16 type, u32 size (counted from TAG)
@@ -40,6 +40,7 @@ T_TOOL = 1004
 
 FULL = 0  # ``cap`` value: the highest level
 MAX_LEVELS = 12
+REDUCE_OVER = 1.5  # a mesh is reduced only when it has this many times the faces asked for
 UNPAINTED = 200  # grey (0-255) for vertices whose polypaint is exactly black: ZBrush's "not painted"
 
 Chunk = Tuple[int, int, int]  # offset, type, size
@@ -84,6 +85,10 @@ class Subtool:
         while cap and n > cap and n / 4 >= 0.7 * self.faces.count:
             n //= 4
         return n
+
+    def too_heavy(self, cap: int, target: int) -> bool:
+        """Even its lowest level is well over ``target`` faces: ``reduced`` is all that makes it light."""
+        return self.faces_at(cap) > REDUCE_OVER * target
 
 
 # ---------------------------------------------------------------------------
@@ -352,6 +357,7 @@ class Mesh:
     levels: int = 1
     note: str = ""
     edges: List[float] = field(default_factory=list)
+    reduced: bool = False
 
 
 def decode(m, sub: Subtool, cap: int) -> Mesh:
@@ -403,6 +409,44 @@ def decode(m, sub: Subtool, cap: int) -> Mesh:
     return Mesh(points, q, rgb, uv, groups, pick + 1, len(sizes) or 1, note, edges)
 
 
+def reduced(mesh: Mesh, target: int) -> Mesh:
+    """``mesh`` in about ``target`` triangles: the vertices in one cell of a grid become one.
+
+    Quick, and good enough to know a part by, or for a sculpt that has no lower level. Detail smaller
+    than a cell, UVs and polygroups are gone.
+    """
+    import numpy as np
+
+    p, q = mesh.points, mesh.faces
+    tri = np.concatenate([q[:, :3], q[q[:, 3] >= 0][:, [0, 2, 3]]])
+    a, b, c = (p[tri[:, i]].astype(np.float64) for i in range(3))
+    area = 0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1).sum()
+    if not area > 0:
+        return mesh
+    cell = math.sqrt(2.6 * area / target)  # 14 sculpts came out at 0.8 to 1.1 times the target
+    grid = np.floor((p - p.min(0)) / cell).astype(np.int64)
+    size = grid.max(0) + 1
+    _, to, count = np.unique((grid[:, 0] * size[1] + grid[:, 1]) * size[2] + grid[:, 2],
+                             return_inverse=True, return_counts=True)
+    to = to.reshape(-1)
+
+    def middle(values):
+        return np.stack([np.bincount(to, values[:, i]) / count for i in range(3)], 1)
+
+    tri = to[tri]
+    tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])]
+    if not len(tri):
+        return mesh
+    _, first = np.unique(np.sort(tri, 1), axis=0, return_index=True)
+    tri = tri[np.sort(first)]
+    used, corners = np.unique(tri, return_inverse=True)
+    faces = np.full((len(tri), 4), -1, np.int64)
+    faces[:, :3] = corners.reshape(-1, 3)
+    rgb = None if mesh.rgb is None else np.round(middle(mesh.rgb)[used]).astype(np.uint8)
+    return Mesh(middle(p)[used].astype(np.float32), faces, rgb, level=mesh.level, levels=mesh.levels,
+                note=mesh.note, reduced=True)
+
+
 # ---------------------------------------------------------------------------
 # Worker: one .bin per array, read by ztl_import with the standard library
 
@@ -437,11 +481,13 @@ def _say(**event) -> None:
     print(json.dumps(event, ensure_ascii=False), flush=True)
 
 
-def share(found: List[Subtool], cap: int, part: int, parts: int) -> List[int]:
+def share(found: List[Subtool], cap: int, part: int, parts: int,
+          only: Optional[Collection[int]] = None) -> List[int]:
     """The subtools worker ``part`` of ``parts`` decodes: the heaviest first, each to the least loaded."""
     cost = [s.verts.count + s.faces_at(cap) if s.has_mesh else 0 for s in found]
     load, mine = [0] * parts, []
-    for i in sorted(range(len(found)), key=lambda i: -cost[i]):
+    wanted = range(len(found)) if only is None else sorted(i for i in set(only) if i < len(found))
+    for i in sorted(wanted, key=lambda i: -cost[i]):
         w = load.index(min(load))
         load[w] += cost[i]
         if w == part:
@@ -450,15 +496,18 @@ def share(found: List[Subtool], cap: int, part: int, parts: int) -> List[int]:
 
 
 def convert(path: str, out_dir: Path, cap: int, scale: float, file_index: int = 0,
-            part: int = 0, parts: int = 1, flip_v: bool = False) -> None:
+            part: int = 0, parts: int = 1, flip_v: bool = False, reduce: int = 0,
+            only: Optional[Collection[int]] = None) -> None:
     m = open_ztl(path)
     found = subtools(m)
-    _say(event="file", file=file_index, subtools=len(found), version=zbrush_version(m))
-    for i in share(found, cap, part, parts):
+    _say(event="file", file=file_index, subtools=len(share(found, cap, 0, 1, only)), version=zbrush_version(m))
+    for i in share(found, cap, part, parts, only):
         sub = found[i]
         event = {"event": "subtool", "file": file_index, "index": i, "name": sub.name}
         try:
             mesh = decode(m, sub, cap)
+            if reduce and len(mesh.faces) > REDUCE_OVER * reduce:
+                mesh = reduced(mesh, reduce)
         except (ZtlError, struct.error) as exc:
             _say(**event, error=str(exc))
             continue
@@ -467,7 +516,7 @@ def convert(path: str, out_dir: Path, cap: int, scale: float, file_index: int = 
         for key, a in arrays.items():
             a.tofile(out_dir / f"{stem}_{key}.bin")
         _say(**event, stem=stem, arrays=sorted(arrays), faces=len(mesh.faces), level=mesh.level,
-             levels=mesh.levels, note=mesh.note)
+             levels=mesh.levels, note=mesh.note, reduced=mesh.reduced)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -478,14 +527,24 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--scale", type=float, default=0.1)
     ap.add_argument("--flip-v", action="store_true")
     ap.add_argument("--part", default="0/1", help="k/n: this worker's share of the subtools")
+    ap.add_argument("--reduce", type=int, default=0, metavar="FACES",
+                    help="a mesh still well over this many faces is reduced to about as many")
+    ap.add_argument("--only", action="append", default=[], metavar="FILE:SUBTOOL,...",
+                    help="only these subtools of that file, by their numbers; the other files are left out")
     args = ap.parse_args(argv)
+    only: Dict[int, List[int]] = {}
+    for text in args.only:
+        file_index, _, numbers = text.partition(":")
+        only[int(file_index)] = [int(n) for n in numbers.split(",")]
     part, parts = (int(x) for x in args.part.split("/"))
     if not (args.scale > 0 and math.isfinite(args.scale)):
         ap.error("--scale must be above 0")
     sys.stdout.reconfigure(encoding="utf-8")  # -I ignores PYTHONIOENCODING; names are often Chinese
     for i, path in enumerate(args.files):
+        if only and i not in only:
+            continue
         try:
-            convert(path, args.out, args.cap, args.scale, i, part, parts, args.flip_v)
+            convert(path, args.out, args.cap, args.scale, i, part, parts, args.flip_v, args.reduce, only.get(i))
         except (ZtlError, OSError, struct.error) as exc:
             _say(event="file_error", file=i, error=str(exc))
     _say(event="done")

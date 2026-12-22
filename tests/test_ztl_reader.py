@@ -155,6 +155,58 @@ def test_shares_cover_every_subtool_once(tmp_path):
     assert sorted(i for s in shares for i in s) == list(range(9))
 
 
+def test_shares_of_the_picked_subtools_only(tmp_path):
+    found = reader.scan(_tool(tmp_path, *[sample.cube(str(i)) for i in range(6)]))
+    shares = [reader.share(found, 1, part, 2, only=[4, 1, 4, 99]) for part in range(2)]
+    assert sorted(shares[0] + shares[1]) == [1, 4]
+
+
+def _volume(mesh):
+    """Signed: turning faces inside out changes its sign."""
+    q = mesh.faces
+    tri = np.concatenate([q[:, :3], q[q[:, 3] >= 0][:, [0, 2, 3]]])
+    a, b, c = (mesh.points[tri[:, i]].astype(float) for i in range(3))
+    return np.einsum("ij,ij->i", np.cross(a, b), c).sum() / 6
+
+
+def test_a_reduced_mesh_keeps_its_shape_and_colours(tmp_path):
+    path = _tool(tmp_path, sample.cube("a", levels=6, uvs=UVS, groups=[1, 1, 2, 2, 3, 9], paint=(255, 0, 51)))
+    full = _decode(path)
+    light = reader.reduced(full, 600)
+    assert len(full.faces) == 6144
+    assert 300 < len(light.faces) < 1200
+    faces = _faces(light)
+    assert all(len(set(f)) == 3 for f in faces)
+    assert {i for f in faces for i in f} == set(range(len(light.points)))
+    assert np.allclose(light.points.min(0), full.points.min(0), atol=0.15)
+    assert np.allclose(light.points.max(0), full.points.max(0), atol=0.15)
+    assert _volume(light) == pytest.approx(_volume(full), rel=0.15)
+    assert (light.rgb == (255, 0, 51)).all()
+    assert light.uvs is None and light.groups is None and light.reduced
+
+
+def test_a_mesh_with_no_area_is_not_reduced(tmp_path):
+    flat = reader.Mesh(np.zeros((3, 3), np.float32), np.array([[0, 1, 2, -1]]))
+    assert reader.reduced(flat, 10) is flat
+
+
+def test_worker_reads_the_picked_subtools_and_reduces_the_heavy(tmp_path):
+    first = sample.write_ztl(tmp_path / "a.ztl", [sample.cube("a")])
+    dense = sample.at_level(sample.cube("dense", levels=5), 5)
+    second = sample.write_ztl(tmp_path / "b.ztl", [
+        sample.cube("left out"), sample.Sample("dense", *dense, uvs=None), sample.pyramid("small", levels=3)])
+    out = tmp_path / "out"
+    out.mkdir()
+    run = subprocess.run([sys.executable, "-I", str(READER), str(first), str(second), "--out", str(out),
+                          "--cap", "1", "--reduce", "200", "--only", "1:2,1"], capture_output=True, check=True)
+    events = [json.loads(line) for line in run.stdout.decode("utf-8").splitlines()]
+    assert [(e["file"], e["subtools"]) for e in events if e["event"] == "file"] == [(1, 2)]
+    got = {e["name"]: e for e in events if e["event"] == "subtool"}
+    assert set(got) == {"dense", "small"}
+    assert got["dense"]["reduced"] and got["dense"]["faces"] < 500 and not got["small"]["reduced"]
+    assert {p.name[:7] for p in out.iterdir()} == {"01_0001", "01_0002"}
+
+
 def test_worker_writes_flat_arrays_for_blender(tmp_path):
     path = _tool(tmp_path, sample.cube("头发", levels=2, uvs=UVS, groups=[1, 2, 1, 2, 1, 2], paint=(255, 0, 51)),
                  sample.Sample("folder"), sample.pyramid("b"))
