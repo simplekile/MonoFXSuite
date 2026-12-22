@@ -617,6 +617,12 @@
   Cliff01's 12 meshes were listed as none and none got a scheme);
   Helen's lookdev only overrides, so her UV model stays under it. Checked on env_Envi lookdev v005: its 14
   hand-placed props rebuilt with loaders + the same xform nodes give the same 1040 meshes and the same bounds.
+  Asked of the composed file with its payloads loaded (2026-12-22): Component Builder keeps the meshes behind a payload,
+  char_Mermaid V001 behind a reference; the sublayers alone showed none, so the UV publish was loaded beside them (a
+  Component Builder prop had every mesh twice) or asked for.
+  `subd_opinions` and `show_opinions` load payloads for the same reason (else such an asset's meshes fell on USD's
+  catmullClark fallback and the inspector was empty). grn_vp97's 33 lookdevs: only char_Mermaid V001 changes answer.
+  Check: hython `tests/houdini/anim_loader/accept_payload_asset.py <out> [<other checkout>]`.
 - A locked LOP HDA makes its inner nodes on first cook: `node.children()` is empty before.
 - Source Asset (the user's decisions, 2026-11-17; design `docs/plans/anim_loader_asset_source.md`): the node (label
   **MonoFX Loader**, type still `mono_anim_loader::2.2`) loads either a shot's anim (`mx_source` shot) or the asset's
@@ -648,6 +654,15 @@
   there while the points moved with the body at (82, 31, 327); a camera framed on the bounds saw sky. Without an
   extent USD and Hydra compute bounds from the points. A `$F` cache that authors its own extent keeps it. The same
   check covers it (a rest extent in the fake lookdev; fails with the HDA before this).
+- Cloth drives the anim's own prims (/Geo/...), so the same one-layer rule hit it (2026-12-22): right at the loader, the
+  anim again from the first Merge / Graft Stages on, and in the USD a render reads. `cloth_unanimate`, a Python LOP after
+  `groom_unanimate` on the graft's layer, takes off the anim (and the lookdev) only the attributes the cache animates,
+  read from its first frame's file: visibility, primvars, topology the cache does not animate stay the anim's (unlike
+  the groom, whose prims are all the cache's). A cache without time samples lost at the loader already: in the branch the
+  anim is above the `$F` sublayer (a Sublayer LOP's last file is the strongest) and the graft kept the anim's samples;
+  there the current file's values replace the anim's samples, visibility aside. A cache file that cannot be read takes
+  nothing off. Compare a garment with its cache file, never with the loader's own output. Check: hython
+  `tests/houdini/anim_loader/accept_cloth_graft.py <fake_project> <out> [<other checkout>]` (29 checks, 16 before).
 - MONO Grooming's publish and caches (2026-12-15): one curves prim a lock at `/groom/<group>/<lock>` in both sources
   (`config.GROOM_ROOT`, the user's call), materials on the group. `logic.groom_targets` goes by the file's layout: every
   curves prim at that depth under `/groom` -> it stays; any other cache loads at `/Groom/<name>` as before

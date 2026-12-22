@@ -249,43 +249,25 @@ _COMPLETE_CACHE: dict[tuple[str, float], bool] = {}
 
 
 def lookdev_defines_geometry(path: str) -> bool:
-    """True when a lookdev publish defines meshes itself (a prop's or environment's complete asset), not only
-    overrides on the UV model (Helen). Read from its layers' specs, cached by modification time."""
+    """True when a lookdev publish shows meshes by itself (a prop's or environment's complete asset), not only
+    overrides on the UV model (Helen). Asked of the composed file, payloads loaded: Component Builder keeps the meshes
+    behind a payload, char_Mermaid V001 behind a reference; looking through the sublayers alone found none, and the UV
+    publish was loaded beside them (every mesh twice). Cached by modification time."""
     import os
 
-    from pxr import Sdf
+    from pxr import Usd, UsdGeom
 
     if not path or not os.path.isfile(path):
         return False
     key = (path, os.path.getmtime(path))
-    if key in _COMPLETE_CACHE:
-        return _COMPLETE_CACHE[key]
-    found = False
-    seen: set[str] = set()
-
-    def layer_has_mesh(layer) -> bool:
-        if layer is None or layer.identifier in seen:
-            return False
-        seen.add(layer.identifier)
-        hit = []
-
-        def visit(p):
-            if hit:
-                return
-            spec = layer.GetPrimAtPath(p) if p.IsPrimPath() else None
-            if spec is not None and spec.specifier == Sdf.SpecifierDef and spec.typeName == "Mesh":
-                hit.append(p)
-        layer.Traverse(Sdf.Path.absoluteRootPath, visit)
-        if hit:
-            return True
-        return any(layer_has_mesh(Sdf.Layer.FindOrOpen(layer.ComputeAbsolutePath(sub))) for sub in layer.subLayerPaths)
-
-    try:
-        found = layer_has_mesh(Sdf.Layer.FindOrOpen(path))
-    except Exception:
-        found = False
-    _COMPLETE_CACHE[key] = found
-    return found
+    if key not in _COMPLETE_CACHE:
+        try:
+            stage = Usd.Stage.Open(path, Usd.Stage.LoadAll)
+            prims = Usd.PrimRange(stage.GetPseudoRoot(), Usd.TraverseInstanceProxies())  # defined prims only
+            _COMPLETE_CACHE[key] = any(p.IsA(UsdGeom.Mesh) for p in prims)
+        except Exception:
+            _COMPLETE_CACHE[key] = False
+    return _COMPLETE_CACHE[key]
 
 
 def _show_comment(node, text: str) -> None:
@@ -2022,7 +2004,8 @@ DICING_PRIMVAR = "karma:object:dicingquality"
 
 def subd_opinions(path: str) -> tuple[list[str], dict[str, str], dict[str, int]]:
     """(mesh paths, authored subdivisionScheme per prim, face count per mesh) of one publish file and its
-    sublayers, read from the file itself (cached by modification time)."""
+    sublayers, read from the file itself, payloads loaded (Component Builder's meshes are behind one; cached by
+    modification time)."""
     import os
 
     from pxr import Usd, UsdGeom
@@ -2031,7 +2014,7 @@ def subd_opinions(path: str) -> tuple[list[str], dict[str, str], dict[str, int]]
         return [], {}, {}
     key = (path, os.path.getmtime(path))
     if key not in _SUBD_CACHE:
-        stage = Usd.Stage.Open(path, Usd.Stage.LoadNone)
+        stage = Usd.Stage.Open(path, Usd.Stage.LoadAll)
         meshes, schemes, faces = [], {}, {}
         tubes, others = [], []
         for prim in stage.TraverseAll():  # lookdev holds overs, which Traverse() skips
@@ -2136,8 +2119,8 @@ def _show_settings(node) -> dict:
 
 
 def show_opinions(path: str) -> dict[str, dict]:
-    """{prim (no leading "/"): {"visibility", "purpose"}} authored in a publish file and its sublayers (cached by
-    modification time; lookdev holds overs, read with TraverseAll)."""
+    """{prim (no leading "/"): {"visibility", "purpose"}} authored in a publish file and its sublayers, payloads
+    loaded (cached by modification time; lookdev holds overs, read with TraverseAll)."""
     import os
 
     from pxr import Usd
@@ -2146,7 +2129,7 @@ def show_opinions(path: str) -> dict[str, dict]:
         return {}
     key = (path, os.path.getmtime(path))
     if key not in _SHOW_CACHE:
-        stage = Usd.Stage.Open(path, Usd.Stage.LoadNone)
+        stage = Usd.Stage.Open(path, Usd.Stage.LoadAll)
         out: dict[str, dict] = {}
         for prim in stage.TraverseAll():
             for name in ("visibility", "purpose"):
