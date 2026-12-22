@@ -2,7 +2,7 @@
 Drop a ZBrush ``.ztl`` on the 3D View (or File > Import): its subtools become meshes, no ZBrush needed.
 
 ``ztl_reader`` decodes in Python processes of its own, so Blender stays usable meanwhile; then the
-meshes are built here, one a timer tick. Esc stops either part and leaves nothing behind.
+meshes are built here, a few a timer tick. Esc stops either part and leaves nothing behind.
 
 The built arrays go to ``foreach_set`` as ``array.array``, never numpy: Blender 5.2.2 crashes at random
 on numpy arrays there (docs/architecture/ztl_import.md).
@@ -36,6 +36,7 @@ TAG_MATERIAL = "monofx_ztl_polypaint"
 TAG_LEVEL = "zbrush_level"
 MAX_WORKERS = 4
 HEAVY_FACES = 20_000_000
+BUILD_SECONDS = 0.1  # of each timer tick: the window redraws, and takes Esc, between two
 GB_PER_MILLION_FACES = 0.25  # measured in open files: 8 M faces 1.7 GB, 16 M 4.3 GB
 _ONLINE_ONLY = 0x1000 | 0x400000  # FILE_ATTRIBUTE_OFFLINE, RECALL_ON_DATA_ACCESS (Dropbox, OneDrive)
 
@@ -57,6 +58,10 @@ def is_online_only(path: str) -> bool:
 
 def millions(faces: int) -> str:
     return f"{faces / 1e6:.1f} M" if faces >= 100_000 else f"{faces:,}"
+
+
+def subtools(count: int) -> str:
+    return "1 subtool" if count == 1 else f"{count} subtools"
 
 
 # ---------------------------------------------------------------------------
@@ -215,9 +220,12 @@ class ZtlJob:
             self.items.sort(key=lambda e: (e["file"], e["index"]))
             self.building = True
             return
-        if self.built < len(self.items):
+        until = time.perf_counter() + BUILD_SECONDS
+        while self.built < len(self.items):
             self._build(context, self.items[self.built])
             self.built += 1
+            if time.perf_counter() > until:
+                break
         if self.built >= len(self.items):
             self._finish(context)
 
@@ -286,10 +294,10 @@ class ZtlJob:
     def status(self) -> str:
         name = self._file_name(0) if len(self.files) == 1 else f"{len(self.files)} files"
         if self.building:
-            return f"{name}: building {self.built} of {len(self.items)} subtools   |   Esc: cancel"
+            return f"{name}: building {self.built} of {subtools(len(self.items))}   |   Esc: cancel"
         if not self.total:
             return f"{name}: opening   |   Esc: cancel"
-        return f"{name}: reading {len(self.items)} of {sum(self.total.values())} subtools   |   Esc: cancel"
+        return f"{name}: reading {len(self.items)} of {subtools(sum(self.total.values()))}   |   Esc: cancel"
 
     def report(self) -> tuple[str, str]:
         """(report type, one line); every problem goes to the console."""
@@ -297,7 +305,7 @@ class ZtlJob:
             print("MonoFX ZTL:", line)
         if not self.objects:
             return "ERROR", self.problems[0] if self.problems else "Nothing to import"
-        line = f"{len(self.objects)} subtools, {millions(self.faces)} faces in {time.time() - self.started:.0f} s"
+        line = f"{subtools(len(self.objects))}, {millions(self.faces)} faces in {time.time() - self.started:.0f} s"
         if not self.problems:
             return "INFO", line
         more = f" (+{len(self.problems) - 1} more in the console)" if len(self.problems) > 1 else ""
@@ -350,7 +358,10 @@ class MONOFX_OT_ztl_import(Operator, ImportHelper):
         return [self.filepath] if self.filepath else []
 
     def invoke(self, context: Context, event) -> set[str]:
-        self._scans = []
+        if _JOB is not None:
+            self.report({"WARNING"}, "A ZTL is already being imported")
+            return {"CANCELLED"}
+        self._scans, broken = [], []
         if self.properties.is_property_set("filepath"):
             for path in self.paths():
                 if is_online_only(path):
@@ -360,6 +371,10 @@ class MONOFX_OT_ztl_import(Operator, ImportHelper):
                     self._scans.append((path, reader.scan(path), ""))
                 except (reader.ZtlError, OSError) as exc:
                     self._scans.append((path, None, str(exc)))
+                    broken.append(f"{Path(path).name}: {exc}")
+        if broken and len(broken) == len(self._scans):  # nothing to ask about
+            self.report({"ERROR"}, broken[0])
+            return {"CANCELLED"}
         return self.invoke_popup(context, confirm_text="Import")
 
     def draw(self, _context: Context) -> None:
@@ -381,7 +396,8 @@ class MONOFX_OT_ztl_import(Operator, ImportHelper):
             top = sum(s.top_faces for s in subs)
             here = sum(s.faces_at(cap) for s in subs)
             faces += here
-            col.label(text=f"{len(subs)} subtools, about {millions(here)} of {millions(top)} faces", icon="MESH_DATA")
+            line = f"{subtools(len(subs))}, about {millions(here)} of {millions(top)} faces"
+            col.label(text=f"{Path(path).name}: {line}" if len(scans) > 1 else line, icon="MESH_DATA")
         if faces > HEAVY_FACES:
             row = col.row()
             row.alert = True

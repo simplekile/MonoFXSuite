@@ -8,7 +8,9 @@ a mesh, without ZBrush. Code in `tools/fx/monofx_pipeline_blender/monofx_pipelin
 - `ztl_import.py`: file handler, dialog, job, mesh building.
 
 Checks: `tests/test_ztl_reader.py` (files written by `tests/ztl_sample.py`, no client data);
-`tests/blender/accept_ztl_import.py <out> [<file.ztl> [faces]]` in Blender `-b`.
+`tests/blender/accept_ztl_import.py <out> [<file.ztl> [faces]]` in Blender `-b`;
+`tests/blender/accept_ztl_drop_gui.py <out> [<file.ztl>]` in a window: a real OLE drop on it, the dialog, Esc, undo,
+without the mouse or the focus (`--enable-event-simulate --no-window-focus`).
 
 ## What comes in
 
@@ -33,6 +35,8 @@ one, not the shape ZBrush kept for that level. There is no real-world size in th
 - **Two operators.** `wm.mono_fx_ztl_import` holds the dialog and starts the job;
   `wm.mono_fx_ztl_progress` is modal and is the undo step. While reading, events pass through; while
   meshes are being added they do not, since an undo would remove them from under the job.
+- **No dialog when there is nothing to ask**: a file that cannot be read, or a drop while another import
+  runs, is said at once.
 - **Default detail 250 K faces a subtool**: client tools have 27 to 202 subtools, so that is 4 to 13 M
   faces; 1 M a subtool would give 13 to 32 M. The dialog shows the estimate before anything is read.
 - **UV V is left as stored.** ZBrush keeps V the way the mesh came in, and files differ. Measured by the
