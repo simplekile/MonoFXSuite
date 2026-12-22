@@ -11,6 +11,9 @@
 - **MONO Grooming, curves for drawn locks**: Curve on the Draw lock toolbar, in Edit points and in Properties picks Through points (as before), Smooth (a B-spline the handles pull on) or Bezier (two arms a handle). With the Pen, click and drag pulls a Bezier point's arms out; in Edit points drag an arm's tip (Alt: one arm alone). Changing the curve keeps the shape as closely as it can. Scenes saved before open the same. The Pen now shows the lock as it is drawn when no shell is picked, and the Curve box in the toolbar shows the lock's own curve each time Edit points is entered.
 - **MONO Grooming, guides of locks cut on a slant**: the guide of such a lock now runs down its middle to the middle of the end edge, instead of hooking out to the card's point, and the strands flow with it: each one ends at the edge and none runs across the others. The hair fills the card's end from corner to corner. The published rig mesh and bones of these locks end there too. Measure again from the mesh to get it on locks measured before.
 
+### Blender
+- **Drop a ZBrush file**: drag a `.ztl` onto the 3D View (or File > Import > ZBrush Tool) and its subtools come in as meshes, without ZBrush: names, polypaint, UVs, and polygroups as Face Sets. The dialog shows how many faces to expect before you import; Detail picks how much of the sculpt to take. Blender stays usable while the file is read, Esc cancels, and one Ctrl+Z takes the import back. Tick Flip V when a texture lands upside down. Hidden subtools come in too.
+
 
 ## [0.1.56] - 2026-12-17
 

@@ -339,6 +339,12 @@
 - FX department's Publish Crowd USD writes a PointInstancer, never File > Export: decision and rules in
   `docs/architecture/crowd_usd_publish.md`.
 
+## Blender add-on ZTL import (`ztl_import.py`, `ztl_reader.py`)
+
+- Drop a ZBrush `.ztl` on the 3D View: format, decisions and checks in `docs/architecture/ztl_import.md`. Chunk type
+  numbers change with the ZBrush version (find chunks by what they hold), and no numpy in `ztl_import.py`
+  (Blender 5.2.2 crashes at random when `foreach_set` reads numpy arrays).
+
 ## Mono Anim Loader 2.2 (Houdini, `tools/fx/anim_loader/` + `apps/houdini/anim_loader_adapter.py`)
 
 - Spec and decisions: `docs/plans/anim_loader_v2_2.md` (spikes S1/S2 in its section 6); plan
