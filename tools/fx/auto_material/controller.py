@@ -402,9 +402,9 @@ def run(focus: str | None = None) -> None:
                 if group is None:
                     continue
                 if ui.folder_status_of(plan) == STATUS_OK:
-                    # Same version: left alone, unless it still has Houdini's %(UDIM)d
+                    # Same version: left alone, unless an older version of the tool set something wrong
                     builder = stage.node(f"{lib_name}/{plan.name}")
-                    if builder is not None and sa._uses_houdini_udim(builder):
+                    if builder is not None and sa._needs_rewrite(builder):
                         sa.update_material(builder, group.slots, [])
                     continue
                 ui.show_loading(f"Creating material {idx + 1}/{len(plans)}:  {plan.name}")

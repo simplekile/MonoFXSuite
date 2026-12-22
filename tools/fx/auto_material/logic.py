@@ -41,6 +41,15 @@ def colorspace_from_filename(filepath: str) -> str | None:
     return parts[-1] or None
 
 
+def colorspace_word(filepath: str) -> str | None:
+    """
+    The colour space word ending a texture name (ACEScg, Raw, sRGB, Linear), else None: for names
+    outside the pipeline naming, whose last token may be anything (``body_color_4k``).
+    """
+    token = colorspace_from_filename(filepath)
+    return token if token and token.lower() in SUBSTANCE_COLORSPACE_WORDS else None
+
+
 @dataclass
 class ParseResult:
     filepath: str
@@ -248,7 +257,7 @@ def try_generic_parse(filepath: str) -> ParseResult | None:
         filepath=filepath,
         prefix=prefix,
         slot=slot_internal,
-        colorspace=None,
+        colorspace=colorspace_word(filepath),
         udim=has_udim,
         parse_mode="generic",
     )

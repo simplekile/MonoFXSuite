@@ -1437,7 +1437,7 @@ def update_folder_library(
 ) -> "ApplyResult":
     """
     Move the materials already in *lib_name* to *groups* (a folder scan). Only materials whose
-    version changes (or that still use Houdini's %(UDIM)d) are touched; none is created.
+    version changes (or that _needs_rewrite) are touched; none is created.
     *names*: only these materials. cancelled: optional callable, checked between materials.
     """
     from tools.fx.auto_material.logic import folder_status, group_version
@@ -1454,7 +1454,7 @@ def update_folder_library(
             if cancelled is not None and cancelled():
                 break
             builder = lib.node(name)
-            if folder_status(have[name], group_version(group)) != "update" and not _uses_houdini_udim(builder):
+            if folder_status(have[name], group_version(group)) != "update" and not _needs_rewrite(builder):
                 continue
             notes: list[str] = []
             update_material(builder, group.slots, notes)
@@ -1490,9 +1490,28 @@ def branch_library(selected: Any, libraries: list[Any]) -> Any:
     return None
 
 
-def _uses_houdini_udim(builder: Any) -> bool:
-    """Whether the tool set a file with Houdini's %(UDIM)d on any image of *builder* (before <UDIM>)."""
-    return any("%(UDIM)d" in (_user_data(img, FILE_TAG) or "") for img in _image_slots(builder).values())
+def _needs_rewrite(builder: Any) -> bool:
+    """
+    Whether an image of *builder* still holds what an older version of the tool set, so it is
+    updated even with no version change: a file with Houdini's %(UDIM)d (before <UDIM>), or a
+    colour space other than the one its file name says (_Color_ACEScg was given sRGB). A file or
+    colour space changed by hand since does not count for the colour space.
+    """
+    from tools.fx.auto_material.logic import colorspace_word
+
+    for slot, img in _image_slots(builder).items():
+        set_file = _user_data(img, FILE_TAG) or ""
+        if "%(UDIM)d" in set_file:
+            return True
+        word = colorspace_word(set_file)
+        set_cs = _user_data(img, COLORSPACE_TAG)
+        if not word or not set_cs or set_cs == colorspace_token_for_slot(slot, word):
+            continue
+        file_parm = img.parm("file")
+        if (file_parm is not None and file_parm.unexpandedString() == set_file
+                and _get_filecolorspace(img) == set_cs):
+            return True
+    return False
 
 
 class ApplyResult:
@@ -1574,12 +1593,12 @@ def apply_painter_plan(
                 paths[plan.name] = built.path
             else:
                 paths[plan.name] = f"/materials/{plan.name}"
-                # Same version, but built when the tool still wrote Houdini's %(UDIM)d: move it to
-                # <UDIM> (update_material keeps paths changed by hand). Not counted as an update.
+                # Same version, but holding what an older version of the tool set: put it right
+                # (update_material keeps what was changed by hand). Not counted as an update.
                 lib = stage_node.node(mat_lib_name)
                 builder = lib.node(plan.name) if lib is not None else None
                 group = data[plan.chosen].groups.get(plan.name)
-                if builder is not None and group is not None and _uses_houdini_udim(builder):
+                if builder is not None and group is not None and _needs_rewrite(builder):
                     update_material(builder, group.slots, [])
             records[plan.name] = MaterialRecord(plan.chosen, plan.pinned)
 
