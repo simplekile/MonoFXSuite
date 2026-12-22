@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -558,11 +559,14 @@ def test_material_libraries_reads_versions(stage: FakeNode) -> None:
     assert sa.material_libraries(stage) == {"mtl_char": {"M_char_Body": "v001", "M_by_hand": ""}}
 
 
-def _publish(root, version: str, materials: list[str]) -> None:
+def _publish(
+    root, version: str, materials: list[str],
+    names: tuple[str, ...] = ("BaseColor_sRGB.1001.png", "Roughness_Raw.1001.png"),
+) -> None:
     tex = root / "publish" / version / "textures"
     tex.mkdir(parents=True)
     for m in materials:
-        for name in ("BaseColor_sRGB.1001.png", "Roughness_Raw.1001.png"):
+        for name in names:
             (tex / f"{m}_{name}").write_bytes(b"")
 
 
@@ -679,3 +683,65 @@ def test_pasted_older_material_shows_its_version(stage: FakeNode, tmp_path) -> N
     [(found, text)] = sa.substance_libraries(stage)
     meta, records = sa.library_record(found, text)
     assert meta["version"] == "v008" and records["M_char_Body"].version == "v008"
+
+
+# ---------------------------------------------------------------------------
+# A colour space the tool got wrong: Painter's "Color" map (_Color_ACEScg) was given the
+# slot's default, sRGB
+# ---------------------------------------------------------------------------
+
+_PAINTER_NAMES = ["Color_ACEScg", "Roughness_Raw"]
+
+
+def _built_before_the_fix(stage: FakeNode) -> FakeNode:
+    """As the tool built it: no colour space read from the name, so sRGB, and recorded as such."""
+    slots = _slots("v001", _PAINTER_NAMES)
+    slots["base_color"].colorspace = None
+    sa.build_material(stage, "M_char_Body", slots)
+    b = _builder(stage)
+    assert _image(b, "base_color").parm("filecolorspace").eval() == "srgb_texture"
+    return b
+
+
+def test_update_corrects_the_colour_space_the_tool_got_wrong(stage: FakeNode) -> None:
+    b = _built_before_the_fix(stage)
+    res = sa.build_material(stage, "M_char_Body", _slots("v001", _PAINTER_NAMES))
+    img = _image(b, "base_color")
+    assert img.parm("filecolorspace").eval() == "ACEScg"
+    assert img.userData(sa.COLORSPACE_TAG) == "ACEScg"
+    assert res.notes == []
+
+
+def test_update_keeps_a_colour_space_set_by_hand_on_a_color_map(stage: FakeNode) -> None:
+    b = _built_before_the_fix(stage)
+    _image(b, "base_color").parm("filecolorspace").set("lin_rec709")
+    res = sa.build_material(stage, "M_char_Body", _slots("v001", _PAINTER_NAMES))
+    assert _image(b, "base_color").parm("filecolorspace").eval() == "lin_rec709"
+    assert "base_color: kept the colour space set by hand (lin_rec709)" in res.notes
+
+
+def test_update_corrects_a_color_map_built_before_tags(stage: FakeNode) -> None:
+    b = _built_before_the_fix(stage)
+    _image(b, "base_color")._user.clear()
+    sa.build_material(stage, "M_char_Body", _slots("v001", _PAINTER_NAMES))
+    assert _image(b, "base_color").parm("filecolorspace").eval() == "ACEScg"
+
+
+def test_update_at_the_same_version_corrects_only_what_the_tool_set(stage: FakeNode, tmp_path) -> None:
+    materials = ["M_char_Body", "M_char_Cape", "M_char_Head"]
+    _publish(tmp_path, "v006", materials, names=("Color_ACEScg.1001.exr", "Roughness_Raw.1001.exr"))
+    groups, _ = scan_and_group(str(tmp_path / "publish"))
+    for name, group in groups.items():
+        before = {**group.slots, "base_color": replace(group.slots["base_color"], colorspace=None)}
+        sa.build_material(stage, name, before, mat_lib_name="mtl_char")
+    body, cape, head = (stage.node("mtl_char").node(n) for n in materials)
+    _image(head, "base_color").parm("filecolorspace").set("lin_rec709")  # colour space set by hand
+    _image(cape, "base_color").parm("file").set("/my/own/paint.exr")     # own file in that node
+
+    res = sa.update_folder_library(stage, "mtl_char", groups)
+
+    assert res.updated == ["M_char_Body"]
+    assert _image(body, "base_color").parm("filecolorspace").eval() == "ACEScg"
+    assert _image(head, "base_color").parm("filecolorspace").eval() == "lin_rec709"
+    assert _image(cape, "base_color").parm("filecolorspace").eval() == "srgb_texture"
+    assert sa.update_folder_library(stage, "mtl_char", groups).updated == []

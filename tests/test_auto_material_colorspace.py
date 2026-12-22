@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from apps.houdini import solaris_adapter as sa
-from tools.fx.auto_material.logic import colorspace_from_filename
+from tools.fx.auto_material.logic import auto_parse, colorspace_from_filename, scan_and_group
 
 
 @pytest.mark.parametrize(
@@ -23,6 +23,36 @@ from tools.fx.auto_material.logic import colorspace_from_filename
 )
 def test_colorspace_from_filename(path, expected):
     assert colorspace_from_filename(path) == expected
+
+
+# Monos Painter calls base colour "Color", which only the generic naming knows: the colour space
+# in the name still has to win over the slot's default (sRGB).
+@pytest.mark.parametrize(
+    "filename, slot, colorspace, token",
+    [
+        ("M_char_Body_Color_ACEScg.1001.exr", "base_color", "ACEScg", "ACEScg"),
+        ("M_char_Body_Color_sRGB.1001.png", "base_color", "sRGB", "srgb_texture"),
+        ("M_char_Body_Color_Linear.1001.exr", "base_color", "Linear", "lin_rec709"),
+        ("M_char_Body_Color.1001.png", "base_color", None, "srgb_texture"),
+        ("M_char_Body_BaseColor_ACEScg.1001.exr", "base_color", "ACEScg", "ACEScg"),
+        ("M_char_Body_CoatColor_ACEScg.1001.exr", "coat_color", "ACEScg", "ACEScg"),
+        # A last word that is not a colour space is not one (publish.json may still give it)
+        ("body_color_4k.png", "base_color", None, "srgb_texture"),
+        ("body_sss.png", "subsurface", None, "Raw"),
+    ],
+)
+def test_colour_space_of_the_name_wins(filename, slot, colorspace, token):
+    r = auto_parse(filename)
+    assert (r.slot, r.colorspace) == (slot, colorspace)
+    assert sa.colorspace_token_for_slot(r.slot, r.colorspace) == token
+
+
+def test_painter_color_map_groups_with_its_set_and_keeps_its_space(tmp_path):
+    for name in ("Color_ACEScg.1001.exr", "Roughness_Raw.1001.exr"):
+        (tmp_path / f"M_char_Body_{name}").write_bytes(b"")
+    groups, unmatched = scan_and_group(str(tmp_path))
+    assert unmatched == [] and list(groups) == ["M_char_Body"]
+    assert groups["M_char_Body"].slots["base_color"].colorspace == "ACEScg"
 
 
 class _Parm:

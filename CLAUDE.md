@@ -8,7 +8,10 @@
 - Texture names follow Monos Painter publishes: `{set}_{name}_{colorspace}.{UDIM}.{ext}`. The colour
   space word (sRGB, Linear, ACEScg, Raw) is what Painter really wrote, so it sets the image's
   filecolorspace; the slot default is only for names without one. `vNNN/publish.json`
-  `cleaned.maps` fills the space when a name has none.
+  `cleaned.maps` fills the space when a name has none. This holds in both namings: Painter's base colour is
+  `_Color_<space>`, which only the generic parser knows (`logic.colorspace_word`, the four words only, so
+  `body_color_4k` has none). `Color` is not a pipeline name on purpose: `update_mtlx_image` reads an untagged
+  image's old space with the pipeline parser, so it would take the wrong sRGB for one set by hand.
 - A Monos publish folder (children `v001`, `v002`...) is scanned only at its highest version's `textures/`.
 - Subsurface slots accept Painter's OpenPBR names and SSS forms (`SubsurfaceWeight`/`Subsurface`/`SSS`,
   `SubsurfaceColor`/`SSSColor`, `SubsurfaceRadius`/`SSSRadius`). Map names in Monos Settings ›
@@ -121,8 +124,13 @@
   leaves it empty. A value already there is never changed; one undo step.
 - UDIM paths use `<UDIM>` (MaterialX / USD), for the folder scan too. Houdini writes a parm's
   `%(UDIM)d` verbatim into the stage, which other USD readers do not resolve. Materials built before
-  with `%(UDIM)d` move to `<UDIM>` on the next Create / Update, even with no version change
-  (`_uses_houdini_udim`); paths changed by hand stay. Reading versions and the UI accept both tokens.
+  with `%(UDIM)d` move to `<UDIM>` on the next Create / Update, even with no version change; paths changed
+  by hand stay. Reading versions and the UI accept both tokens.
+- A Create / Update that reaches a material at the same version still updates it when an older tool version
+  set something wrong (`_needs_rewrite`): `%(UDIM)d`, or a tool-set colour space other than the file name's
+  (file and colour space untouched by hand). A library wholly at the latest publish is not reached from the
+  window ("Nothing to change"), the sidebar or the node menu; dragging the textures folder into the Network
+  Editor with that library selected does reach it.
 
 ## Drag & drop from the file browser (Houdini, `scripts/externaldragdrop.py` + `apps/houdini/drag_drop.py`)
 
