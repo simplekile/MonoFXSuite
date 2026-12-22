@@ -129,7 +129,8 @@
 - A Create / Update that reaches a material at the same version still updates it when an older tool version
   set something wrong (`_needs_rewrite`): `%(UDIM)d`, or a tool-set colour space other than the file name's
   (file and colour space untouched by hand). A library wholly at the latest publish is not reached from the
-  window ("Nothing to change"), the sidebar or the node menu; dropping the textures folder on it is.
+  window ("Nothing to change"), the sidebar or the node menu; dragging the textures folder into the Network
+  Editor with that library selected does reach it.
 
 ## Drag & drop from the file browser (Houdini, `scripts/externaldragdrop.py` + `apps/houdini/drag_drop.py`)
 
