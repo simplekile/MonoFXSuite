@@ -176,6 +176,54 @@ if mode in ("clip", "sublayer"):
                 unanimate(spec, has, animated)
 '''.replace("@MODE@", config.P_FX["groom"]["mode"]).replace("@TOPO@", config.P_GROOM_TOPO)
 
+# The cloth, on the same flattened layer: its cache drives the anim's own prims (/Geo/...), and there the anim won.
+# - Clips: at the loader they sit on a layer above the anim and win; a Merge or a Graft Stages below puts both into one
+#   layer, where the anim's time samples (and a default) beat a clip: the garment went back to the anim, with no error.
+#   So what the cache animates comes off the anim.
+# - A cache without time samples ($F sublayer): the branch has the anim above it, and the graft leaves the anim's
+#   samples beside the cache's values: the garment was the anim at the loader already. So where the anim holds samples
+#   and this frame's file a value, the value stays alone. Not visibility: a cache often authors a plain "inherited".
+# Attribute by attribute: anything else on the garment (visibility, primvars, topology) stays the anim's. No cache file
+# to read: nothing is taken off.
+CLOTH_UNANIMATE_CODE = '''import re
+from pxr import Sdf
+hda = hou.pwd().parent()
+@ROOT@
+mode = hda.evalParm("@MODE@") if root is not None else ""
+path = ""
+if mode == "clip":  # any frame's file does: the first, so this node does not depend on time
+    first = str(hda.evalParm("@FIRST@"))
+    path = re.sub("#+", lambda m: first.zfill(len(m.group())), hda.evalParm("@TEMPLATE@"))
+elif mode == "sublayer":
+    path = hda.evalParm("@PATH@")
+cache = Sdf.Layer.FindOrOpen(path) if path else None
+driven = []  # (attribute in the cache, its value when the cache has no time samples)
+if cache is not None:
+    def visit(p):
+        attr = cache.GetAttributeAtPath(p) if p.IsPrimPropertyPath() else None
+        if attr is None:
+            return
+        if mode == "clip" and cache.GetNumTimeSamplesForPath(p):
+            driven.append((p, None))
+        elif mode == "sublayer" and attr.HasDefaultValue() and attr.name != "visibility":
+            driven.append((p, attr.default))
+    cache.Traverse(Sdf.Path.absoluteRootPath, visit)
+layer = hou.pwd().editableLayer() if driven else None
+for p, value in driven:
+    attr = layer.GetAttributeAtPath(root + p.pathString)
+    samples = layer.ListTimeSamplesForPath(attr.path) if attr is not None else []
+    if attr is None or (mode == "sublayer" and not samples):
+        continue
+    for t in list(samples):
+        layer.EraseTimeSample(attr.path, t)
+    if mode == "clip":
+        attr.ClearDefaultValue()
+    else:
+        attr.default = value
+'''.replace("@ROOT@", ROOT_CODE).replace("@MODE@", config.P_FX["cloth"]["mode"]).replace(
+    "@FIRST@", config.P_FX["cloth"]["first"]).replace("@TEMPLATE@", config.P_FX["cloth"]["template"]).replace(
+    "@PATH@", config.P_PATH["cloth"])
+
 # Heavy parts render only (the user's call, 2026-11-17: Helen's lookdev pulls 956 EXR UDIM tiles, 2.1 GB, and the
 # viewport took 27 GB and hung). Houdini GL reads preview / all-purpose bindings and default / proxy purpose; Karma
 # reads full bindings and render purpose. So, unless "Show in viewport" is on: every material binding of the
@@ -301,7 +349,8 @@ def build_network(sub) -> None:
     topo.parm("groom_file").setExpression(f'chs("../{config.P_GROOM_TOPO}")', hou.exprLanguage.Hscript)
     graft = _node(sub, "graftstages", "graft", (src, topo), primpath=GRAFT_AT, destpath="")
     unanimate = _node(sub, "pythonscript", "groom_unanimate", (graft,), python=GROOM_UNANIMATE_CODE)
-    new_layer = _node(sub, "configurelayer", "fx_layer", (unanimate,), startnewlayer=1)
+    cloth_unanimate = _node(sub, "pythonscript", "cloth_unanimate", (unanimate,), python=CLOTH_UNANIMATE_CODE)
+    new_layer = _node(sub, "configurelayer", "fx_layer", (cloth_unanimate,), startnewlayer=1)
     clips = _node(sub, "pythonscript", "fx_clips", (new_layer,), python=CLIP_CODE)
     purpose = _node(sub, "pythonscript", "render_only", (clips,), python=PURPOSE_CODE)
     # Prim Name off: no /<inst> to scale, so the branch's own root prims are scaled before the graft (input 0's
