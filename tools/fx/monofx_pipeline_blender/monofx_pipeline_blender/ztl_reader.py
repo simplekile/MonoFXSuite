@@ -263,7 +263,11 @@ def read_array(m, ref: ArrayRef, first: Optional[int] = None):
 
 
 def _corner_children(corner, edge, centre, tri, last):
-    """The 4 children (3 of a triangle) of each face, in ZBrush's order, from per-corner values."""
+    """The 4 children (3 of a triangle) of each face, in ZBrush's order, from per-corner values.
+
+    The last corner comes fourth in its child, a triangle's too. Any other turn of that child numbers the
+    next level right all the same, and tears the surface there from the one after it.
+    """
     import numpy as np
 
     a, b, c, d = (corner[:, k] for k in range(4))
@@ -277,6 +281,7 @@ def _corner_children(corner, edge, centre, tri, last):
         ],
         1,
     )
+    kids[tri, 2] = np.stack((last, centre, e1, c), 1)[tri]
     keep = np.ones((len(corner), 4), bool)
     keep[tri, 3] = False
     return kids[keep]

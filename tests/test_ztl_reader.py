@@ -83,7 +83,7 @@ def test_a_triangles_uvs(tmp_path):
     s = sample.pyramid("a", levels=2, uvs=[UVS[0], tri, tri, tri, tri])
     mesh = _decode(_tool(tmp_path, s))
     assert np.allclose(mesh.uvs[4], [[0, 0], [0.3, 0], [0.2, 0.2], [0, 0.3]])
-    assert np.allclose(mesh.uvs[6], [[0.2, 0.2], [0.3, 0.3], [0, 0.6], [0, 0.3]])
+    assert np.allclose(mesh.uvs[6], [[0, 0.3], [0.2, 0.2], [0.3, 0.3], [0, 0.6]])
 
 
 def test_paint_is_rgb_and_black_is_unpainted(tmp_path):

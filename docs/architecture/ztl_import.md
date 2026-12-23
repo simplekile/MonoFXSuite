@@ -98,7 +98,11 @@ difference under 2 of 255).
 
 **Subdivision order.** Only the lowest level's faces are stored. Old vertices keep their index; then face by face
 its edges `ab, bc, cd, da` not met before, then its centre. Face `f` gives `[a,e0,c,e3] [e0,b,e1,c] [c,e1,C,e2]
-[e3,c,e2,d]` (`c` centre, `C` third corner); a triangle three quads the same way, `e2` for `e3`. The vertex count
+[e3,c,e2,d]` (`c` centre, `C` third corner). A triangle gives three: `[a,e0,c,e2] [e0,b,e1,c] [e2,c,e1,C]`, its last
+corner fourth, as a quad's `d`. With that third child turned any other way the next level is still numbered right
+and the surface tears two levels up, in a patch the size of the child: 196 of 309 subtools of four client files
+had such patches until 2026-12-23 (43,287 vertices out of place around triangles in 18410, 2 after). The checks
+below missed it (few faces, right vertex count, right median edge); a close look at the surface did not. The vertex count
 must match the file exactly. Matching count with a wrong order shows in the edge lengths, which must about
 halve each level.
 

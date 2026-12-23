@@ -77,7 +77,7 @@ def subdivide(points: list, faces: list) -> tuple[list, list]:
             mids.append(edges[key])
         centre = len(points)
         points.append(tuple(sum(points[i][c] for i in face) / n for c in range(3)))
-        # corner k keeps place k in its child
+        # corner k keeps place k in its child, but the last corner always comes fourth: a triangle's too
         for k in range(n):
             before = mids[k - 1]
             new_faces.append(
@@ -86,7 +86,7 @@ def subdivide(points: list, faces: list) -> tuple[list, list]:
                     (before, face[k], mids[k], centre),
                     (centre, before, face[k], mids[k]),
                     (mids[k], centre, before, face[k]),
-                ][k]
+                ][k if k < n - 1 else 3]
             )
     return points, new_faces
 
