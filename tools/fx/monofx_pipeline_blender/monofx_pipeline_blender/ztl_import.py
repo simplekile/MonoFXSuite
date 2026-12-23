@@ -1,12 +1,12 @@
 """
-Drop a ZBrush ``.ztl`` on the 3D View (or File > Import): its subtools become meshes, no ZBrush needed.
+Read the subtools of a ZBrush ``.ztl`` into meshes, no ZBrush needed.
 
 ``ztl_reader`` decodes in Python processes of its own, so Blender stays usable meanwhile; then the
 meshes are built here, a few a timer tick. Esc stops either part and leaves nothing behind.
 
-Everything at once, or picked by eye: a light preview of every subtool first, objects that know their
-place in the file (``TAG_PREVIEW``); the selected ones are then read at the detail asked for, and the
-previews go.
+A drop on the 3D View shows a light preview of every subtool, objects that know their place in the file
+(``TAG_PREVIEW``), to pick from by eye (``ztl_pick``): the picked ones are then read at the detail asked
+for and take their previews' place. File > Import reads the whole file at once.
 
 The built arrays go to ``foreach_set`` as ``array.array``, never numpy: Blender 5.2.2 crashes at random
 on numpy arrays there (docs/architecture/ztl_import.md).
@@ -25,12 +25,13 @@ import time
 from array import array
 from collections import deque
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Collection, Dict, List, Optional
 
 import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, StringProperty
-from bpy.types import Context, FileHandler, Operator, OperatorFileListElement, Panel
+from bpy.types import Context, FileHandler, Operator, OperatorFileListElement
 from bpy_extras.io_utils import ImportHelper, poll_file_object_drop
+from bpy_extras.view3d_utils import region_2d_to_location_3d
 
 from . import ztl_reader as reader
 
@@ -38,13 +39,17 @@ COLOR = "Col"
 MATERIAL = "ZTL_Polypaint"
 TAG_MATERIAL = "monofx_ztl_polypaint"
 TAG_LEVEL = "zbrush_level"
-TAG_PREVIEW = "monofx_ztl_preview"  # on a preview: its file, subtool, scale, flip_v; on its collection: True
+TAG_PREVIEW = "monofx_ztl_preview"  # on a preview: its place in the file; on its collection: the file
+TAG_INTO = "monofx_ztl_into"  # on a preview collection: the collection its picked subtools go to
+TAG_COUNT = "monofx_ztl_count"  # and how many did
+TAG_LOOK = "monofx_ztl_look"  # on the two preview materials
+GHOST = ("ZTL_Preview", (0.30, 0.38, 0.52, 0.30))
+PICKED = ("ZTL_Preview_Picked", (0.90, 0.36, 0.04, 1.0))
 PREVIEW_FACES = 25_000  # a preview of a subtool without lower levels is reduced to this
 MAX_WORKERS = 4
 HEAVY_FACES = 20_000_000
 BUILD_SECONDS = 0.1  # of each timer tick: the window redraws, and takes Esc, between two
 GB_PER_MILLION_FACES = 0.25  # measured in open files: 8 M faces 1.7 GB, 16 M 4.3 GB
-_ONLINE_ONLY = 0x1000 | 0x400000  # FILE_ATTRIBUTE_OFFLINE, RECALL_ON_DATA_ACCESS (Dropbox, OneDrive)
 
 DETAIL_ITEMS = [
     ("1", "Lowest Level", "The lowest subdivision level of every subtool"),
@@ -53,13 +58,6 @@ DETAIL_ITEMS = [
     ("4000000", "4 M Faces", "The highest level with at most 4 million faces, for each subtool"),
     (str(reader.FULL), "Highest Level", "Everything the file has. Can take many GB of memory"),
 ]
-
-
-def is_online_only(path: str) -> bool:
-    try:
-        return bool(getattr(os.stat(path), "st_file_attributes", 0) & _ONLINE_ONLY)
-    except OSError:
-        return False
 
 
 def millions(faces: int) -> str:
@@ -83,16 +81,34 @@ def preview_collections() -> List[bpy.types.Collection]:
     return [c for c in bpy.data.collections if c.get(TAG_PREVIEW)]
 
 
+def previews(context: Context) -> List[bpy.types.Object]:
+    """Those in the scene that are not hidden."""
+    return [ob for coll in preview_collections() for ob in coll.objects
+            if ob.get(TAG_PREVIEW) and ob.visible_get(view_layer=context.view_layer)]
+
+
 def selected_previews(context: Context) -> List[bpy.types.Object]:
     return [ob for ob in context.selected_objects or [] if ob.get(TAG_PREVIEW)]
 
 
-def remove_previews(files: Optional[List[str]] = None) -> None:
-    """The previews of ``files`` (None: all), their meshes, and the collections they leave empty."""
-    gone = [ob for ob in bpy.data.objects if ob.get(TAG_PREVIEW)
-            and (files is None or ob[TAG_PREVIEW]["file"] in files)]
-    meshes = {ob.data for ob in gone if ob.data is not None}
-    for ob in gone:
+def look_material(look: tuple) -> bpy.types.Material:
+    """See-through for a preview, orange for a picked one: a viewport colour, for Solid view."""
+    name, color = look
+    for mat in bpy.data.materials:
+        if mat.get(TAG_LOOK) == name and mat.library is None:
+            return mat
+    mat = bpy.data.materials.new(name)
+    mat[TAG_LOOK] = name
+    mat.diffuse_color = color
+    return mat
+
+
+def remove_previews(gone: Optional[Collection[tuple]] = None) -> None:
+    """The previews of ``gone`` ((file, subtool), None: all), their meshes, and the collections left empty."""
+    going = [ob for ob in bpy.data.objects if ob.get(TAG_PREVIEW)
+             and (gone is None or (ob[TAG_PREVIEW]["file"], ob[TAG_PREVIEW]["subtool"]) in gone)]
+    meshes = {ob.data for ob in going if ob.data is not None}
+    for ob in going:
         bpy.data.objects.remove(ob)
     for me in meshes:
         if not me.users:
@@ -101,7 +117,17 @@ def remove_previews(files: Optional[List[str]] = None) -> None:
         if not coll.all_objects:
             bpy.data.collections.remove(coll)
         elif not any(ob.get(TAG_PREVIEW) for ob in coll.all_objects):
-            del coll[TAG_PREVIEW]  # someone put their own objects in it
+            for tag in (TAG_PREVIEW, TAG_INTO, TAG_COUNT):  # someone put their own objects in it
+                if tag in coll:
+                    del coll[tag]
+    remove_looks()
+    if not preview_collections():
+        restore_view()
+
+
+def remove_looks() -> None:
+    for mat in [m for m in bpy.data.materials if m.get(TAG_LOOK) and not m.users]:
+        bpy.data.materials.remove(mat)
 
 
 # ---------------------------------------------------------------------------
@@ -134,13 +160,14 @@ def polypaint_material() -> bpy.types.Material:
     return mat
 
 
-def build_mesh(folder: Path, item: dict) -> tuple[bpy.types.Mesh, bool]:
-    """The mesh of one decoded subtool, and whether Blender had to repair it."""
+def build_mesh(folder: Path, item: dict, look: Optional[tuple] = None) -> tuple[bpy.types.Mesh, bool]:
+    """The mesh of one decoded subtool, and whether Blender had to repair it. ``look``: a preview's material."""
     stem, has = item["stem"], set(item["arrays"])
     co = _load(folder, stem, "co", "f")
     loops = _load(folder, stem, "loops", "i")
     starts = _load(folder, stem, "starts", "i")
-    me = bpy.data.meshes.new(item["name"])
+    # A preview has a name of its own: what is imported beside it gets the subtool's.
+    me = bpy.data.meshes.new(item["name"] if look is None else f"{item['name']} (preview)")
     me.vertices.add(len(co) // 3)
     me.vertices.foreach_set("co", co)
     me.loops.add(len(loops))
@@ -157,7 +184,10 @@ def build_mesh(folder: Path, item: dict) -> tuple[bpy.types.Mesh, bool]:
         color = me.color_attributes.new(COLOR, "BYTE_COLOR", "POINT")
         color.data.foreach_set("color_srgb", _load(folder, stem, "rgba", "f"))
         me.color_attributes.active_color = color
-        me.materials.append(polypaint_material())
+        if look is None:
+            me.materials.append(polypaint_material())
+    if look is not None:
+        me.materials.append(look_material(look))
     me.shade_smooth()
     return me, me.validate()
 
@@ -169,7 +199,7 @@ def build_mesh(folder: Path, item: dict) -> tuple[bpy.types.Mesh, bool]:
 class ZtlJob:
     def __init__(self, files: List[str], cap: int, scale: float, flip_v: bool = False, reduce: bool = False,
                  only: Optional[Dict[int, List[int]]] = None, preview: bool = False) -> None:
-        """``only``: file -> its subtools to read, picked from the previews, which go when it is done."""
+        """``only``: file -> its subtools to read, picked from the previews: they take their previews' place."""
         self.files = list(files)
         self.cap = cap
         self.scale = scale
@@ -190,7 +220,8 @@ class ZtlJob:
         self.built = 0
         self.faces = 0
         self.objects: List[bpy.types.Object] = []
-        self.collections: Dict[int, bpy.types.Collection] = {}
+        self.collections: Dict[int, bpy.types.Collection] = {}  # file -> where its objects go
+        self.made: List[bpy.types.Collection] = []
         self.started = time.time()
 
     # -- decoding
@@ -277,25 +308,47 @@ class ZtlJob:
         if self.built >= len(self.items):
             self._finish(context)
 
+    def _source(self, index: int) -> Optional[bpy.types.Collection]:
+        """The previews this job picks from."""
+        if not self.only:
+            return None
+        return next((c for c in preview_collections() if c[TAG_PREVIEW] == self.files[index]), None)
+
+    def _collection(self, context: Context, index: int) -> bpy.types.Collection:
+        everywhere = [context.scene.collection, *context.scene.collection.children_recursive]
+        source = self._source(index)
+        into = source.get(TAG_INTO) if source else None
+        if into is not None and into in everywhere:  # picked from the same previews before
+            return into
+        name = Path(self.files[index]).stem
+        coll = bpy.data.collections.new(f"{name} (preview)" if self.preview else name)
+        if self.preview:
+            coll[TAG_PREVIEW] = self.files[index]
+        self.made.append(coll)
+        parent = context.collection
+        if source is not None:
+            parent = next((c for c in everywhere if source.name in c.children), None)
+        if parent is None or not parent.is_editable:
+            parent = context.scene.collection
+        parent.children.link(coll)
+        return coll
+
     def _build(self, context: Context, item: dict) -> None:
         coll = self.collections.get(item["file"])
         if coll is None:
-            name = Path(self.files[item["file"]]).stem
-            coll = bpy.data.collections.new(f"{name} (preview)" if self.preview else name)
-            if self.preview:
-                coll[TAG_PREVIEW] = True
-            self.collections[item["file"]] = coll
-            parent = context.collection
-            if parent is None or not parent.is_editable:
-                parent = context.scene.collection
-            parent.children.link(coll)
-        me, repaired = build_mesh(self.folder, item)
+            coll = self.collections[item["file"]] = self._collection(context, item["file"])
+        me, repaired = build_mesh(self.folder, item, GHOST if self.preview else None)
         if repaired:  # a doubled or folded face in the sculpt: worth a line, not a warning
             print(f"MonoFX ZTL: {item['name']}: Blender repaired its mesh")
         ob = bpy.data.objects.new(me.name, me)
         if self.preview:
             ob[TAG_PREVIEW] = {"file": self.files[item["file"]], "subtool": item["index"], "name": item["name"],
-                               "scale": self.scale, "flip_v": self.flip_v}
+                               "scale": self.scale, "size": item["size"]}
+            # The orange waits in the object's own slot: picking only turns the slot to it.
+            slot = ob.material_slots[0]
+            slot.link = "OBJECT"
+            slot.material = look_material(PICKED)
+            slot.link = "DATA"
         else:
             ob[TAG_LEVEL] = "reduced" if item["reduced"] else f"{item['level']}/{item['levels']}"
         coll.objects.link(ob)
@@ -306,17 +359,19 @@ class ZtlJob:
         self.done = True
         self._clean()
         if self.only and self.objects:
-            remove_previews(self.files)
-            for ob, item in zip(self.objects, self.items):  # the previews had the names
-                ob.name = ob.data.name = item["name"]
+            for index, coll in self.collections.items():
+                source = self._source(index)
+                if source is not None:
+                    source[TAG_INTO] = coll
+                    source[TAG_COUNT] = source.get(TAG_COUNT, 0) + sum(i["file"] == index for i in self.items)
+            remove_previews({(self.files[i["file"]], i["index"]) for i in self.items})
         if self.objects and context.mode == "OBJECT":
             layer = context.view_layer
             for ob in list(context.selected_objects):
                 ob.select_set(False)
-            # Previews are there to pick from: nothing is picked yet.
             here = [] if self.preview else [ob for ob in self.objects if ob.name in layer.objects]
-            for ob in here:
-                ob.select_set(True)
+            for ob in here:  # while there are previews to pick from, selected means picked
+                ob.select_set(not preview_collections())
             if here:
                 layer.objects.active = here[0]
 
@@ -336,9 +391,10 @@ class ZtlJob:
             bpy.data.objects.remove(ob)
         for me in meshes:
             bpy.data.meshes.remove(me)
-        for coll in self.collections.values():
+        for coll in self.made:
             bpy.data.collections.remove(coll)
-        self.objects, self.collections = [], {}
+        self.objects, self.collections, self.made = [], {}, []
+        remove_looks()
 
     def _clean(self) -> None:
         for thread in self.readers:
@@ -351,13 +407,18 @@ class ZtlJob:
 
     # -- words
 
+    def progress(self) -> tuple[str, float]:
+        """What it is doing, and how much of the subtools is through that (0 to 1)."""
+        if self.building:
+            return f"Building {self.built} of {subtools(len(self.items))}", self.built / max(1, len(self.items))
+        total = sum(self.total.values())
+        if not total:
+            return "Opening the file", 0.0
+        return f"Reading {len(self.items)} of {subtools(total)}", len(self.items) / total
+
     def status(self) -> str:
         name = self._file_name(0) if len(self.files) == 1 else f"{len(self.files)} files"
-        if self.building:
-            return f"{name}: building {self.built} of {subtools(len(self.items))}   |   Esc: cancel"
-        if not self.total:
-            return f"{name}: opening   |   Esc: cancel"
-        return f"{name}: reading {len(self.items)} of {subtools(sum(self.total.values()))}   |   Esc: cancel"
+        return f"{name}: {self.progress()[0]}   |   Esc: cancel"
 
     def report(self) -> tuple[str, str]:
         """(report type, one line); every problem goes to the console."""
@@ -366,7 +427,7 @@ class ZtlJob:
         if not self.objects:
             return "ERROR", self.problems[0] if self.problems else "Nothing to import"
         if self.preview:
-            return "INFO", f"Preview of {subtools(len(self.objects))}: select the ones you need, right-click, Import"
+            return "INFO", f"{subtools(len(self.objects))} to pick from"
         line = f"{subtools(len(self.objects))}, {millions(self.faces)} faces in {time.time() - self.started:.0f} s"
         if not self.problems:
             return "INFO", line
@@ -412,13 +473,19 @@ def run_job(op: Operator, context: Context, job: ZtlJob) -> set[str]:
     return {"FINISHED"} if job.objects else {"CANCELLED"}
 
 
+def _redraw(_self, context: Context) -> None:
+    """The bar in the view counts with these; a panel's edit redraws the panel only."""
+    redraw_views(context)
+
+
 class Detail:
-    """How much of each subtool: the two import operators ask the same."""
+    """How much of each subtool: the whole import and the picking ask the same."""
 
     detail: EnumProperty(
         name="Detail",
         description="Which subdivision level to take from each subtool",
         items=DETAIL_ITEMS,
+        update=_redraw,
         default="250000",  # client tools have 100 to 200 subtools: 4 to 13 M faces in all
     )
     reduce: BoolProperty(
@@ -426,35 +493,54 @@ class Detail:
         description="A subtool without a level as low as Detail comes in whole. Tick to reduce it to about "
         "Detail faces: it loses its UVs, its polygroups and small detail",
         default=False,
+        update=_redraw,
+    )
+    scale: FloatProperty(
+        name="Scale",
+        description="Blender metres for one ZBrush unit. ZBrush files have no real-world size",
+        default=0.1, min=1e-6, soft_min=0.001, soft_max=10.0, precision=3,
+    )
+    flip_v: BoolProperty(
+        name="Flip V",
+        description="Turn the UVs upside down. A .ztl keeps V the way the mesh came into ZBrush, so some "
+        "files need it: tick it when a texture lands upside down",
+        default=False,
     )
 
-    def heavy(self, found: List[reader.Subtool]) -> List[reader.Subtool]:
+    def heavy(self, sizes: List[reader.Size]) -> List[reader.Size]:
         cap = int(self.detail)
-        return [] if cap == reader.FULL else [s for s in found if s.too_heavy(cap, light_enough(cap))]
+        return [] if cap == reader.FULL else [s for s in sizes if s.too_heavy(cap, light_enough(cap))]
 
-    def faces_of(self, found: List[reader.Subtool]) -> int:
+    def faces_of(self, sizes: List[reader.Size]) -> int:
+        """Estimated faces these subtools come in with."""
         cap = int(self.detail)
-        saved = sum(s.faces_at(cap) - light_enough(cap) for s in self.heavy(found)) if self.reduce else 0
-        return sum(s.faces_at(cap) for s in found) - saved
-
-    def draw_detail(self, layout, found: Optional[List[reader.Subtool]]) -> None:
-        """``found``: the subtools it is about, None when the file is not known yet."""
-        layout.prop(self, "detail")
-        if found is None:
-            layout.prop(self, "reduce")
-        elif heavy := self.heavy(found):
-            layout.prop(self, "reduce", text=f"Reduce {len(heavy)} Heavy {'Subtool' if len(heavy) == 1 else 'Subtools'}")
+        saved = sum(s.faces_at(cap) - light_enough(cap) for s in self.heavy(sizes)) if self.reduce else 0
+        return sum(s.faces_at(cap) for s in sizes) - saved
 
 
-def draw_memory(layout, faces: int) -> None:
-    if faces > HEAVY_FACES:
-        row = layout.row()
-        row.alert = True
-        row.label(text=f"Needs about {faces / 1e6 * GB_PER_MILLION_FACES:.0f} GB of memory", icon="ERROR")
+def memory_warning(faces: int) -> str:
+    return f"about {faces / 1e6 * GB_PER_MILLION_FACES:.0f} GB RAM" if faces > HEAVY_FACES else ""
+
+
+def dropped_paths(op) -> List[str]:
+    """The files of an operator that has ``filepath``, ``directory`` and ``files``."""
+    names = [f.name for f in op.files if f.name]
+    if names and op.directory:
+        paths = [os.path.join(op.directory, n) for n in names]
+    else:
+        paths = [op.filepath] if op.filepath else []
+    return [p for p in paths if os.path.isfile(p)]
+
+
+def busy(op: Operator) -> bool:
+    if _JOB is not None:
+        op.report({"WARNING"}, "A ZTL is already being imported")
+    return _JOB is not None
 
 
 class MONOFX_OT_ztl_import(Detail, Operator, ImportHelper):
-    """Import the subtools of a ZBrush tool (.ztl) as meshes, with polypaint, UVs and polygroups"""
+    """Import every subtool of a ZBrush tool (.ztl) as a mesh, with polypaint, UVs and polygroups.
+To pick some of them by eye, drop the file on the 3D View instead"""
 
     bl_idname = "wm.mono_fx_ztl_import"
     bl_label = "Import ZTL"
@@ -466,173 +552,43 @@ class MONOFX_OT_ztl_import(Detail, Operator, ImportHelper):
     files: CollectionProperty(type=OperatorFileListElement, options={"HIDDEN", "SKIP_SAVE"})
     directory: StringProperty(subtype="DIR_PATH", options={"HIDDEN", "SKIP_SAVE"})
 
-    choose: EnumProperty(
-        name="Import",
-        description="Which subtools come in",
-        items=[
-            ("ALL", "All Subtools", "Everything in the file"),
-            ("PICK", "Pick in View", "A light preview of every subtool first: select the ones you need, then "
-             "only those are imported"),
-        ],
-        default="ALL",
-    )
-    scale: FloatProperty(
-        name="Scale",
-        description="Blender metres for one ZBrush unit. ZBrush files have no real-world size",
-        default=0.1, min=1e-6, soft_min=0.001, soft_max=10.0, precision=3,
-    )
-
-    flip_v: BoolProperty(
-        name="Flip V",
-        description="Turn the UVs upside down. A .ztl keeps V the way the mesh came into ZBrush, so some "
-        "files need it: tick it when a texture lands upside down",
-        default=False,
-    )
-
-    def paths(self) -> List[str]:
-        names = [f.name for f in self.files if f.name]
-        if names and self.directory:
-            return [os.path.join(self.directory, n) for n in names]
-        return [self.filepath] if self.filepath else []
-
-    def invoke(self, context: Context, event) -> set[str]:
-        if _JOB is not None:
-            self.report({"WARNING"}, "A ZTL is already being imported")
-            return {"CANCELLED"}
-        self._scans, broken = [], []
-        if self.properties.is_property_set("filepath"):
-            for path in self.paths():
-                if is_online_only(path):
-                    self._scans.append((path, None, "Online only: it is downloaded first"))
-                    continue
-                try:
-                    self._scans.append((path, reader.scan(path), ""))
-                except (reader.ZtlError, OSError) as exc:
-                    self._scans.append((path, None, str(exc)))
-                    broken.append(f"{Path(path).name}: {exc}")
-        if broken and len(broken) == len(self._scans):  # nothing to ask about
-            self.report({"ERROR"}, broken[0])
-            return {"CANCELLED"}
-        return self.invoke_popup(context, confirm_text="Import")
-
     def draw(self, _context: Context) -> None:
         layout = self.layout
         layout.use_property_split = True
         layout.use_property_decorate = False
-        scans = getattr(self, "_scans", [])
-        layout.row().prop(self, "choose", expand=True)
-        pick, faces = self.choose == "PICK", 0
-        if not pick:
-            self.draw_detail(layout, [s for _, subs, _ in scans for s in subs or []] if scans else None)
-        layout.prop(self, "scale")
-        layout.prop(self, "flip_v")
-        col = layout.column(align=True)
-        for path, subs, problem in scans:
-            if subs is None:
-                col.label(text=f"{Path(path).name}: {problem}", icon="INFO")
-                continue
-            top = sum(s.top_faces for s in subs)
-            line = f"{subtools(len(subs))} as light previews, {millions(top)} faces in the file"
-            if not pick:
-                here = self.faces_of(subs)
-                faces += here
-                line = f"{subtools(len(subs))}, about {millions(here)} of {millions(top)} faces"
-            col.label(text=f"{Path(path).name}: {line}" if len(scans) > 1 else line, icon="MESH_DATA")
-        draw_memory(col, faces)
+        for name in ("detail", "reduce", "scale", "flip_v"):
+            layout.prop(self, name)
 
     def execute(self, context: Context) -> set[str]:
-        if _JOB is not None:
-            self.report({"WARNING"}, "A ZTL is already being imported")
+        if busy(self):
             return {"CANCELLED"}
-        paths = [p for p in self.paths() if os.path.isfile(p)]
+        paths = dropped_paths(self)
         if not paths:
             self.report({"ERROR"}, "Pick a .ztl file")
             return {"CANCELLED"}
-        if self.choose == "PICK":
-            job = ZtlJob(paths, 1, self.scale, self.flip_v, reduce=True, preview=True)
-        else:
-            job = ZtlJob(paths, int(self.detail), self.scale, self.flip_v, self.reduce)
-        return run_job(self, context, job)
+        return run_job(self, context, ZtlJob(paths, int(self.detail), self.scale, self.flip_v, self.reduce))
 
 
-class MONOFX_OT_ztl_picked(Detail, Operator):
-    """Read the selected subtools from their ZBrush file and take the previews away"""
+class MONOFX_OT_ztl_preview(Operator):
+    """Show every subtool of a ZBrush tool (.ztl) as a light preview, to pick the ones to import"""
 
-    bl_idname = "wm.mono_fx_ztl_picked"
-    bl_label = "Import Selected Subtools"
-    bl_options = set()  # as above: the progress operator is the undo step
+    bl_idname = "wm.mono_fx_ztl_preview"
+    bl_label = "Pick from ZTL"
+    bl_options = set()  # as above
 
-    @classmethod
-    def poll(cls, context: Context) -> bool:
-        if _JOB is not None:
-            cls.poll_message_set("A ZTL is already being imported")
-            return False
-        if not selected_previews(context):
-            cls.poll_message_set("Select the previews of the subtools you need")
-            return False
-        return True
-
-    def _find(self, context: Context) -> str:
-        """The files and subtools of the selected previews; what is wrong with them, or nothing."""
-        tags = [ob[TAG_PREVIEW].to_dict() for ob in selected_previews(context)]
-        self._tag = tags[0]
-        if any((t["scale"], t["flip_v"]) != (tags[0]["scale"], tags[0]["flip_v"]) for t in tags):
-            return "These previews were made with different Scale or Flip V: import them one preview at a time"
-        self._files, self._only, self._found = [], {}, []
-        for path in dict.fromkeys(t["file"] for t in tags):
-            picked = {t["subtool"]: t["name"] for t in tags if t["file"] == path}
-            try:
-                found = reader.scan(path)
-            except (reader.ZtlError, OSError):
-                found = []
-            if any(i >= len(found) or found[i].name != name for i, name in picked.items()):
-                return f"{Path(path).name} was moved or changed since the preview: drop it again"
-            self._only[len(self._files)] = sorted(picked)
-            self._files.append(path)
-            self._found += [found[i] for i in sorted(picked)]
-        return ""
-
-    def invoke(self, context: Context, _event) -> set[str]:
-        problem = self._find(context)
-        if problem:
-            self.report({"ERROR"}, problem)
-            return {"CANCELLED"}
-        return context.window_manager.invoke_props_dialog(
-            self, title=f"Import {subtools(len(self._found)).title()}", confirm_text="Import")
-
-    def draw(self, _context: Context) -> None:
-        layout = self.layout
-        layout.use_property_split = True
-        layout.use_property_decorate = False
-        self.draw_detail(layout, self._found)
-        col = layout.column(align=True)
-        faces, top = self.faces_of(self._found), sum(s.top_faces for s in self._found)
-        col.label(text=f"About {millions(faces)} of {millions(top)} faces", icon="MESH_DATA")
-        draw_memory(col, faces)
+    filepath: StringProperty(subtype="FILE_PATH", options={"SKIP_SAVE"})
+    files: CollectionProperty(type=OperatorFileListElement, options={"HIDDEN", "SKIP_SAVE"})
+    directory: StringProperty(subtype="DIR_PATH", options={"HIDDEN", "SKIP_SAVE"})
 
     def execute(self, context: Context) -> set[str]:
-        problem = self._find(context)
-        if problem:
-            self.report({"ERROR"}, problem)
+        if busy(self):
             return {"CANCELLED"}
-        return run_job(self, context, ZtlJob(self._files, int(self.detail), self._tag["scale"],
-                                             bool(self._tag["flip_v"]), self.reduce, only=self._only))
-
-
-class MONOFX_OT_ztl_discard(Operator):
-    """Take the ZBrush previews out of the scene without importing anything"""
-
-    bl_idname = "wm.mono_fx_ztl_discard"
-    bl_label = "Remove Previews"
-    bl_options = {"UNDO"}
-
-    @classmethod
-    def poll(cls, _context: Context) -> bool:
-        return _JOB is None
-
-    def execute(self, _context: Context) -> set[str]:
-        remove_previews()
-        return {"FINISHED"}
+        paths = dropped_paths(self)
+        if not paths:
+            self.report({"ERROR"}, "Drop a .ztl file")
+            return {"CANCELLED"}
+        scale = context.scene.monofx_ztl.scale
+        return run_job(self, context, ZtlJob(paths, 1, scale, reduce=True, preview=True))
 
 
 class MONOFX_OT_ztl_progress(Operator):
@@ -651,6 +607,7 @@ class MONOFX_OT_ztl_progress(Operator):
         self._timer = wm.event_timer_add(0.05, window=context.window)
         wm.modal_handler_add(self)
         context.workspace.status_text_set(_JOB.status())
+        redraw_views(context)
         return {"RUNNING_MODAL"}
 
     def modal(self, context: Context, event) -> set[str]:
@@ -676,6 +633,7 @@ class MONOFX_OT_ztl_progress(Operator):
             return {"CANCELLED"}
         if not job.done:
             context.workspace.status_text_set(job.status())
+            redraw_views(context)
             return {"RUNNING_MODAL"}
         self._end(context)
         if job.preview and job.objects:
@@ -698,12 +656,13 @@ class MONOFX_OT_ztl_progress(Operator):
             self._timer = None
         if context.workspace is not None:
             context.workspace.status_text_set(None)
+        redraw_views(context)
 
 
 class MONOFX_FH_ztl(FileHandler):
     bl_idname = "MONOFX_FH_ztl"
     bl_label = "ZBrush Tool"
-    bl_import_operator = MONOFX_OT_ztl_import.bl_idname
+    bl_import_operator = MONOFX_OT_ztl_preview.bl_idname
     bl_file_extensions = ".ztl"
 
     @classmethod
@@ -711,13 +670,41 @@ class MONOFX_FH_ztl(FileHandler):
         return poll_file_object_drop(context)
 
 
+def redraw_views(context: Context) -> None:
+    """The bar of ``ztl_pick`` says how far the job is."""
+    for window in context.window_manager.windows:
+        for area in window.screen.areas:
+            if area.type == "VIEW_3D":
+                area.tag_redraw()
+
+
+def _room_for_bar(region, view: bpy.types.RegionView3D, scale: float) -> None:
+    """Higher in the view, and a little smaller: the bar of ``ztl_pick`` stands on its lower 68 pixels."""
+    if view.view_perspective == "CAMERA" or view.lock_rotation:
+        return
+    bar = 72 * scale
+    view.view_distance *= region.height / max(region.height - 1.3 * bar, region.height / 2)
+    view.update()
+    x, y = region.width / 2, region.height / 2
+    at = [region_2d_to_location_3d(region, view, (x, h), view.view_location) for h in (y, y - bar / 2)]
+    view.view_location += at[1] - at[0]
+
+
+_VIEW: Optional[tuple] = None  # (its space, shading type, colour type) of the view the previews changed
+
+
 def show_previews(context: Context, objects: List[bpy.types.Object]) -> None:
-    """Every preview in the 3D View, and its sidebar on the MonoFX tab: the next step is to pick by eye."""
+    """Every preview in the 3D View, in a shading that tells picked from not picked."""
     areas = [a for a in context.screen.areas if a.type == "VIEW_3D"]
     area = context.area if context.area in areas else max(areas, key=lambda a: a.width * a.height, default=None)
     if area is None:
         return
-    area.spaces.active.show_region_ui = True
+    global _VIEW
+    space = area.spaces.active
+    if _VIEW is None and (space.shading.type, space.shading.color_type) != ("SOLID", "MATERIAL"):
+        _VIEW = (space.as_pointer(), space.shading.type, space.shading.color_type)
+    space.shading.type = "SOLID"
+    space.shading.color_type = "MATERIAL"
     here = [ob for ob in objects if ob.name in context.view_layer.objects]
     for ob in here:
         ob.select_set(True)
@@ -725,71 +712,33 @@ def show_previews(context: Context, objects: List[bpy.types.Object]) -> None:
     with context.temp_override(area=area, region=region):
         if bpy.ops.view3d.view_selected.poll():
             bpy.ops.view3d.view_selected()
+            _room_for_bar(region, space.region_3d, context.preferences.system.ui_scale)
     for ob in here:
         ob.select_set(False)
-    key = area.as_pointer()
-
-    def pick_tab() -> None:
-        # After a redraw: a sidebar that was closed has no tabs before it. The area may be gone by then.
-        for window in bpy.context.window_manager.windows:
-            for a in window.screen.areas:
-                if a.as_pointer() == key and a.type == "VIEW_3D":
-                    region = next(r for r in a.regions if r.type == "UI")
-                    try:
-                        region.active_panel_category = MONOFX_PT_ztl.bl_category
-                    except (AttributeError, TypeError):
-                        return
-                    a.tag_redraw()
-
-    bpy.app.timers.register(pick_tab, first_interval=0.1)
 
 
-class MONOFX_PT_ztl(Panel):
-    bl_label = "ZBrush Preview"
-    bl_idname = "MONOFX_PT_ztl"
-    bl_space_type = "VIEW_3D"
-    bl_region_type = "UI"
-    bl_category = "MonoFX"
-    bl_parent_id = "MONOFX_PT_scene"
-    bl_order = -1
-
-    @classmethod
-    def poll(cls, _context: Context) -> bool:
-        return bool(preview_collections())
-
-    def draw(self, context: Context) -> None:
-        count = len(selected_previews(context))
-        col = self.layout.column()
-        if not count:
-            col.label(text="Select the subtools you need", icon="RESTRICT_SELECT_OFF")
-        row = col.row()
-        row.scale_y = 1.4
-        row.operator(MONOFX_OT_ztl_picked.bl_idname, text=f"Import {subtools(count).title()}..." if count else "Import...",
-                     icon="IMPORT")
-        col.operator(MONOFX_OT_ztl_discard.bl_idname, icon="TRASH")
-
-
-def draw_object_menu(self, context: Context) -> None:
-    count = len(selected_previews(context))
-    if count:
-        self.layout.operator_context = "INVOKE_DEFAULT"
-        self.layout.operator(MONOFX_OT_ztl_picked.bl_idname, text=f"Import {subtools(count).title()}...", icon="IMPORT")
-        self.layout.separator()
+def restore_view() -> None:
+    """The shading the 3D View had before the previews, unless it was changed meanwhile."""
+    global _VIEW
+    was, _VIEW = _VIEW, None
+    for window in bpy.context.window_manager.windows if was else ():
+        for area in window.screen.areas:
+            space = area.spaces.active
+            if area.type == "VIEW_3D" and space.as_pointer() == was[0] and space.shading.type == "SOLID" \
+                    and space.shading.color_type == "MATERIAL":
+                space.shading.color_type = was[2]
+                space.shading.type = was[1]
 
 
 def draw_import_menu(self, _context: Context) -> None:
     self.layout.operator(MONOFX_OT_ztl_import.bl_idname, text="ZBrush Tool (.ztl)")
 
 
-CLASSES = (MONOFX_OT_ztl_import, MONOFX_OT_ztl_picked, MONOFX_OT_ztl_discard, MONOFX_OT_ztl_progress,
-           MONOFX_FH_ztl, MONOFX_PT_ztl)
-OBJECT_MENUS = ("VIEW3D_MT_object_context_menu", "OUTLINER_MT_object")
+CLASSES = (MONOFX_OT_ztl_import, MONOFX_OT_ztl_preview, MONOFX_OT_ztl_progress, MONOFX_FH_ztl)
 
 
 def register() -> None:
     bpy.types.TOPBAR_MT_file_import.append(draw_import_menu)
-    for name in OBJECT_MENUS:
-        getattr(bpy.types, name).prepend(draw_object_menu)
 
 
 def unregister() -> None:
@@ -798,5 +747,3 @@ def unregister() -> None:
         _JOB.cancel()
         _JOB = None
     bpy.types.TOPBAR_MT_file_import.remove(draw_import_menu)
-    for name in OBJECT_MENUS:
-        getattr(bpy.types, name).remove(draw_object_menu)

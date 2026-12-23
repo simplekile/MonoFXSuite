@@ -152,6 +152,7 @@ from . import rig_publish
 from . import hair_rig_import
 from . import crowd_usd_ops
 from . import ztl_import
+from . import ztl_pick
 from . import publish_check_ops
 from . import loop_open
 from monofx_pipeline_common.version_description_presets import DEPARTMENT_ENUM_ITEMS
@@ -3833,6 +3834,7 @@ classes = (
     *hair_rig_import.CLASSES,
     *crowd_usd_ops.CLASSES,
     *ztl_import.CLASSES,
+    *ztl_pick.CLASSES,
     MONOFX_PT_model,
     MONOFX_PT_rig,
     MONOFX_PT_fx,
@@ -3984,6 +3986,7 @@ def register() -> None:
         _safe_register_class(cls)
     bpy.types.VIEW3D_MT_object_context_menu.append(rig_ui.draw_rig_context_menu)
     ztl_import.register()
+    ztl_pick.register()
     bpy.types.Scene.monofx_pipeline_blender_props = PointerProperty(type=MonoFXProperties)
     # Legacy ids for .blend files from older add-on folder / property names.
     bpy.types.Scene.mono_fx_props = PointerProperty(type=MonoFXProperties)
@@ -4022,6 +4025,7 @@ def unregister() -> None:
     except Exception:
         pass
     rig_ui.clear_previews()
+    ztl_pick.unregister()
     ztl_import.unregister()
     department.unregister()
     publish_check_ops.unregister()

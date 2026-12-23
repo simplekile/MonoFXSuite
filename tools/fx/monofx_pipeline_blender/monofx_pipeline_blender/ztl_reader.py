@@ -24,7 +24,7 @@ import struct
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Collection, Dict, Iterator, List, Optional, Tuple
+from typing import Collection, Dict, Iterator, List, NamedTuple, Optional, Tuple
 
 MAGIC = b"ZBrush File"
 TAG = b"\x03\x80\x01\x00"  # opens every chunk: TAG, u16 type, u32 size (counted from TAG)
@@ -57,6 +57,24 @@ class ArrayRef:
     count: int
 
 
+class Size(NamedTuple):
+    """Faces of a subtool's highest (estimated) and lowest level: enough to tell what a Detail gives."""
+
+    top: int
+    lowest: int
+
+    def faces_at(self, cap: int) -> int:
+        """Estimated faces of the highest level with at most ``cap`` faces."""
+        n = self.top
+        while cap and n > cap and n / 4 >= 0.7 * self.lowest:
+            n //= 4
+        return n
+
+    def too_heavy(self, cap: int, target: int) -> bool:
+        """Even its lowest level is well over ``target`` faces: ``reduced`` is all that makes it light."""
+        return self.faces_at(cap) > REDUCE_OVER * target
+
+
 @dataclass
 class Subtool:
     name: str
@@ -79,16 +97,12 @@ class Subtool:
             return self.faces.count
         return self.verts.count
 
-    def faces_at(self, cap: int) -> int:
-        """Estimated faces of the highest level with at most ``cap`` faces."""
-        n = self.top_faces
-        while cap and n > cap and n / 4 >= 0.7 * self.faces.count:
-            n //= 4
-        return n
+    @property
+    def size(self) -> Size:
+        return Size(self.top_faces, self.faces.count if self.has_mesh else 0)
 
-    def too_heavy(self, cap: int, target: int) -> bool:
-        """Even its lowest level is well over ``target`` faces: ``reduced`` is all that makes it light."""
-        return self.faces_at(cap) > REDUCE_OVER * target
+    def faces_at(self, cap: int) -> int:
+        return self.size.faces_at(cap)
 
 
 # ---------------------------------------------------------------------------
@@ -521,7 +535,7 @@ def convert(path: str, out_dir: Path, cap: int, scale: float, file_index: int = 
         for key, a in arrays.items():
             a.tofile(out_dir / f"{stem}_{key}.bin")
         _say(**event, stem=stem, arrays=sorted(arrays), faces=len(mesh.faces), level=mesh.level,
-             levels=mesh.levels, note=mesh.note, reduced=mesh.reduced)
+             levels=mesh.levels, note=mesh.note, reduced=mesh.reduced, size=sub.size)
 
 
 def main(argv: Optional[List[str]] = None) -> int:

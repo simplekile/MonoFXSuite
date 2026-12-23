@@ -12,8 +12,8 @@
 - **MONO Grooming, guides of locks cut on a slant**: the guide of such a lock now runs down its middle to the middle of the end edge, instead of hooking out to the card's point, and the strands flow with it: each one ends at the edge and none runs across the others. The hair fills the card's end from corner to corner. The published rig mesh and bones of these locks end there too. Measure again from the mesh to get it on locks measured before.
 
 ### Blender
-- **Drop a ZBrush file**: drag a `.ztl` onto the 3D View (or File > Import > ZBrush Tool) and its subtools come in as meshes, without ZBrush: names, polypaint, UVs, and polygroups as Face Sets. The dialog shows how many faces to expect before you import; Detail picks how much of the sculpt to take. Blender stays usable while the file is read, Esc cancels, and one Ctrl+Z takes the import back. Tick Flip V when a texture lands upside down. Hidden subtools come in too.
-- **Pick ZBrush subtools by eye**: choose Pick in View when dropping a `.ztl` and every subtool comes in as a light preview. Select the ones you need, then Import in the MonoFX tab or on the right-click menu: only those are read, at the Detail you choose, and the previews go. A heavy subtool saved without lower levels is previewed light too, and Reduce brings it in lighter (without UVs and polygroups).
+- **Drop a ZBrush file**: drag a `.ztl` onto the 3D View and every subtool shows see-through in a few seconds, without ZBrush. Click the ones you need on the model (they turn orange), then Import on the bar at the bottom of the view: only those are read, with their names, polypaint, UVs, and polygroups as Face Sets. Pick more, or Done to clear the rest. The bar says how many faces to expect; its Faces button sets how much of the sculpt comes in, the scale and Flip V (for a texture that lands upside down). Blender stays usable while a file is read, Esc cancels, Ctrl+Z goes back a step.
+- **Import a whole ZBrush file**: File > Import > ZBrush Tool. A heavy subtool saved without lower levels can be reduced (it loses UVs and polygroups). Hidden subtools come in too.
 
 
 ## [0.1.56] - 2026-12-17

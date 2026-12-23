@@ -339,10 +339,10 @@
 - FX department's Publish Crowd USD writes a PointInstancer, never File > Export: decision and rules in
   `docs/architecture/crowd_usd_publish.md`.
 
-## Blender add-on ZTL import (`ztl_import.py`, `ztl_reader.py`)
+## Blender add-on ZTL import (`ztl_import.py`, `ztl_pick.py`, `ztl_reader.py`)
 
-- Drop a ZBrush `.ztl` on the 3D View, all of it or picked by eye from light previews: format, decisions and
-  checks in `docs/architecture/ztl_import.md`. Chunk type
+- Drop a ZBrush `.ztl` on the 3D View and pick its subtools on the model (File > Import: all of it): format,
+  decisions and checks in `docs/architecture/ztl_import.md`. Chunk type
   numbers change with the ZBrush version (find chunks by what they hold), and no numpy in `ztl_import.py`
   (Blender 5.2.2 crashes at random when `foreach_set` reads numpy arrays).
 

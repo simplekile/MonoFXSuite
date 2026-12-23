@@ -4,11 +4,11 @@ blender --factory-startup --enable-event-simulate --no-window-focus --window-geo
         --python tests/blender/accept_ztl_drop_gui.py -- <out_dir> [<big_file.ztl> [pick]]
 
 Windows only. The drop goes to the window's own OLE drop target, the call Explorer makes at the end of a
-drag, and keys go through ``Window.event_simulate``: the mouse, the keyboard and the focus stay with
-whoever works on the PC. Without a file: the dialog, undo, two files, a broken one, File > Import, on small
-files made here. With one of 100 subtools or so: Esc while reading and while building, undo, New File
-meanwhile, and Blender quits in the middle of an import (``out_dir/temp`` must then hold no
-``monofx_ztl_*``). With ``pick``: its previews, then three of them, the heaviest too. They can run at the same time.
+drag, and clicks and keys go through ``Window.event_simulate``: the mouse, the keyboard and the focus stay
+with whoever works on the PC. Without a file: drop, click a subtool, the bar's buttons, undo, two files, a
+broken one, File > Import, on small files made here. With one of 100 subtools or so: Esc while reading and
+while building, undo, New File meanwhile, and Blender quits in the middle of an import (``out_dir/temp`` must
+then hold no ``monofx_ztl_*``). With ``pick``: three of its subtools. They can run at the same time.
 Pictures of the window and ``result.txt`` go to ``out_dir``; Blender closes at the end.
 """
 
@@ -16,11 +16,11 @@ from __future__ import annotations
 
 import ctypes
 import os
-import re
 import sys
 import time
 import traceback
 from ctypes import wintypes
+from itertools import islice
 from pathlib import Path
 
 import bpy
@@ -31,7 +31,8 @@ sys.path.insert(0, str(SUITE / "tests"))
 
 import monofx_pipeline_blender  # noqa: E402
 import ztl_sample as sample  # noqa: E402
-from monofx_pipeline_blender import ztl_import  # noqa: E402
+from bpy_extras.view3d_utils import location_3d_to_region_2d  # noqa: E402
+from monofx_pipeline_blender import ztl_import, ztl_pick  # noqa: E402
 
 assert Path(monofx_pipeline_blender.__file__).resolve().is_relative_to(SUITE)
 
@@ -217,6 +218,9 @@ def small_steps():
         sample.cube(r"E:\高模\耳朵", levels=3, uvs=uvs, groups=[1, 1, 2, 2, 3, 9], paint=(255, 0, 51)),
         sample.pyramid("temp_01", levels=2)])
     other = sample.write_ztl(OUT / "prop.ztl", [sample.pyramid("spike", levels=2)])
+    bpy.data.objects.remove(bpy.data.objects["Cube"])  # it stands where the subtools come in
+    with bpy.context.temp_override(window=window()):
+        bpy.ops.ed.undo_push(message="Start")
     empty = scene_names()
     spot = middle("VIEW_3D")
 
@@ -226,51 +230,53 @@ def small_steps():
     yield 0.4
     picture("01_drag_over")
     check("the 3D View takes the drag", drag.over() == COPY, effect)
-    drag.drop()
-    yield 0.8
-    picture("02_dialog")
-    check("nothing is imported before the dialog is confirmed", scene_names() == empty and not importing())
-    key("ESC")
-    yield 0.5
-    check("Esc closes the dialog, nothing comes in", scene_names() == empty and not leftovers(), leftovers())
+    drag.leave()
+    yield 0.3
 
-    drag = Drag([tool], *spot)
-    yield 0.4
-    drag.over()
-    yield 0.2
-    drag.drop()
-    yield 0.8
-    key("RET")
-    yield lambda: len(scene_names()) > len(empty)
-    yield 0.6
-    picture("03_imported")
-    here = [o for o in scene_names() if o not in empty]
-    check("Enter imports", here == ["temp_01", "耳朵"], here)
-    check("the subtools are selected", sorted(o.name for o in window().view_layer.objects.selected) == here)
-    check("the scene's own objects stay", set(empty) <= set(scene_names()))
-    key("Z", ctrl=True)
-    yield 0.6
-    check("Ctrl+Z takes the whole import away", scene_names() == empty, scene_names())
-    key("Z", ctrl=True, shift=True)
-    yield 0.6
-    check("Ctrl+Shift+Z brings it back", len(scene_names()) == len(empty) + 2, scene_names())
-    key("Z", ctrl=True)
-    yield 0.6
+    view = next(a for a in window().screen.areas if a.type == "VIEW_3D").spaces.active
+    view.shading.color_type = "VERTEX"
+    yield from drop([tool], spot)
+    picture("02_previews")
+    check("a drop shows the previews, no dialog", len(shown()) == 2 and not window().view_layer.objects.selected[:])
+    check("in a shading that tells picked ones", view.shading.color_type == "MATERIAL")
+    check("the bar is there", bar_part("IMPORT") is not None and bar_part("DONE") is not None)
 
-    drag = Drag([tool, other], *middle("OUTLINER"))
-    yield 0.4
-    drag.over()
-    yield 0.2
-    drag.drop()
-    yield 0.8
-    picture("04_dialog_two_files")
-    key("RET")
-    yield lambda: len(scene_names()) > len(empty)
+    yield from pick([0], spot)
+    click(*bar_part("DONE"))
     yield 0.6
-    check("two files on the Outliner", sorted(c.name for c in bpy.data.collections if c.name != "Collection")
+    picture("08_done")
+    check("Done takes the rest away, the imported one stays", not shown() and len(scene_names()) == len(empty) + 1,
+          scene_names())
+    check("the view has its shading back", view.shading.color_type == "VERTEX")
+    seen = []
+    for _ in range(6):  # Done, the import, the click, the previews
+        key("Z", ctrl=True)
+        yield 0.6
+        seen.append((len(shown()), len(window().view_layer.objects.selected)))
+        if scene_names() == empty:
+            break
+    check("undo goes back a step at a time", scene_names() == empty and seen == [(1, 0), (2, 1), (2, 0), (0, 0)], seen)
+
+    yield from drop([tool, other], middle("OUTLINER"))
+    check("two files on the Outliner", sorted(c.name for c in ztl_import.preview_collections())
+          == ["Nhân vật (preview)", "prop (preview)"], scene_names())
+    yield 0.3
+    move(*bar_part("IMPORT"))
+    yield 0.8
+    picture("09_import_all_hover")
+    click(*bar_part("IMPORT"))
+    yield lambda: not shown() and not importing()
+    yield 0.6
+    check("Import All brings in both files", sorted(c.name for c in bpy.data.collections if c.name != "Collection")
           == ["Nhân vật", "prop"], scene_names())
     key("Z", ctrl=True)
     yield 0.6
+    check("Ctrl+Z gives the previews back", sum(n.endswith("(preview)") for n in scene_names()) == 3, scene_names())
+    move(*spot)
+    yield 0.2
+    click(*bar_part("DONE"))
+    yield 0.6
+    check("Cancel leaves the scene as it was", scene_names() == empty and not leftovers(), leftovers())
 
     drag = Drag([tool], *middle("PROPERTIES"))
     yield 0.4
@@ -290,13 +296,13 @@ def small_steps():
     drag.over()
     yield 0.2
     drag.drop()
-    yield 1.0
+    yield 0.2
+    yield lambda: not importing()
+    yield 0.6
     picture("06_broken_file")
     check("a broken file leaves nothing", scene_names() == empty and not importing() and not leftovers(), leftovers())
     key("ESC")
     yield 0.4
-
-    yield from pick(tool, spot, empty, [0])
 
     # File > Import, with the file browser inside this window and not in one of its own.
     bpy.context.preferences.view.filebrowser_display_type = "SCREEN"
@@ -319,74 +325,121 @@ def small_steps():
     yield 0.6
 
 
-def pick(path, spot, empty, wanted):
-    """Previews first, then only the ``wanted`` subtools (numbers), from the menu of a right click."""
-    drag = Drag([path], *spot)
+def drop(paths, spot):
+    """Let the files go there and wait for their previews."""
+    drag = Drag(paths, *spot)
     yield 0.4
     drag.over()
     yield 0.2
     drag.drop()
-    yield 1.0
-    was = area_view().view_location.copy()
-    key("P")
-    yield 0.5
-    picture("20_dialog_pick")
-    key("RET")
     began = time.time()
-    yield lambda: ztl_import.preview_collections() and not importing()
-    yield 1.0
-    say(f"     previews after {time.time() - began - 1:.0f} s")
-    picture("21_previews")
-    previews = [o for o in bpy.context.scene.objects if o.get(ztl_import.TAG_PREVIEW)]
-    location = area_view().view_location.copy()
-    check("the view frames them", (location - was).length > 0.01)
-    check("previews come in, none selected", len(previews) >= 2 and not window().view_layer.objects.selected[:])
-    area = next(a for a in window().screen.areas if a.type == "VIEW_3D")
-    side = next(r for r in area.regions if r.type == "UI")
-    check("the sidebar opens on the MonoFX tab", side.width > 1 and side.active_panel_category == "MonoFX",
-          (side.width, side.active_panel_category))
-    names = []
-    for ob in previews:
-        tag = ob[ztl_import.TAG_PREVIEW]
-        ob.select_set(tag["subtool"] in wanted)
-        names += [tag["name"]] if tag["subtool"] in wanted else []
-    with bpy.context.temp_override(window=window()):
-        bpy.ops.ed.undo_push(message="Select")
-    yield 0.5
-    picture("22_selected")
-    move(*spot)
-    key("RIGHTMOUSE")
-    yield 0.6
-    picture("23_menu")
-    key("I")
+    yield lambda: shown() and not importing()
+    say(f"     previews after {time.time() - began:.1f} s")
     yield 0.8
-    picture("24_picked_dialog")
-    key("RET")
+
+
+def shown() -> dict:
+    return {ob[ztl_import.TAG_PREVIEW]["subtool"]: ob for ob in bpy.context.scene.objects
+            if ob.get(ztl_import.TAG_PREVIEW)}
+
+
+def view_area():
+    area = next(a for a in window().screen.areas if a.type == "VIEW_3D")
+    return area, next(r for r in area.regions if r.type == "WINDOW")
+
+
+def bar_part(name: str):
+    """The middle of a button of the bar in the window, None when it is not drawn or is off."""
+    rect = BAR.get(getattr(ztl_pick, name))
+    region = view_area()[1]
+    return rect and (round(region.x + rect[0] + rect[2] / 2), round(region.y + rect[1] + rect[3] / 2))
+
+
+BAR: dict = {}
+
+
+def spot_of(ob) -> tuple[int, int] | None:
+    """A place in the window where this preview is in front, and round it too: Blender's click takes what is near."""
+    near = [(0, 0), (8, 0), (-8, 0), (0, 8), (0, -8)]
+    area, region = view_area()
+    with bpy.context.temp_override(window=window(), area=area, region=region):
+        for poly in list(ob.data.polygons)[:: max(1, len(ob.data.polygons) // 400)]:
+            at = location_3d_to_region_2d(region, area.spaces.active.region_3d, ob.matrix_world @ poly.center)
+            if at and 60 < at.x < region.width - 60 and 110 < at.y < region.height - 60 \
+                    and all(ztl_pick.preview_under(bpy.context, (at.x + x, at.y + y)) == ob for x, y in near):
+                return round(region.x + at.x), round(region.y + at.y)
+    return None
+
+
+def pick(wanted, spot):
+    """Click the ``wanted`` subtools on the model, then Import on the bar."""
+    names = []
+    for n, i in enumerate(wanted):
+        ob = shown()[i]
+        names.append(ob[ztl_import.TAG_PREVIEW]["name"])
+        at = spot_of(ob)
+        check(f"subtool {i} can be clicked", at is not None, at)
+        if at is None:
+            return
+        move(*at)
+        yield 0.5
+        picture(f"03_hover_{n}")
+        check("the label at the cursor", "faces" in ztl_pick._HOVER["text"], ztl_pick._HOVER["text"])
+        key("LEFTMOUSE", shift=n > 0)
+        yield 0.5
+    picture("04_picked")
+    chosen = {o[ztl_import.TAG_PREVIEW]["subtool"] for o in window().view_layer.objects.selected}
+    check("the clicked ones are selected", chosen == set(wanted), chosen)
+    orange = {i for i, o in shown().items() if o.material_slots[0].material.name == ztl_import.PICKED[0]}
+    check("and orange", orange == set(wanted), orange)
+    count = len(shown())
+    click(*bar_part("OPTIONS"))
+    yield 0.8
+    picture("04_options")
+    key("ESC")
+    yield 0.4
+    move(*bar_part("BAR"))
+    yield 0.2
+    text_side = BAR[ztl_pick.BAR]
+    region = view_area()[1]
+    words = round(region.x + text_side[0] + 12), round(region.y + text_side[1] + text_side[3] / 2)
+    for at in (words, bar_part("IMPORT")):  # Blender looks for a tooltip; on the words there is none
+        move(*at)
+        yield 1.5
+    picture("04_tooltip")
+    click(*words)
+    yield 0.4
+    check("a click on the bar itself leaves the selection", len(window().view_layer.objects.selected) == len(wanted))
     began = time.time()
-    yield lambda: not ztl_import.preview_collections() and not importing()
-    yield 0.6
-    picture("25_picked")
-    here = [o for o in scene_names() if o not in empty]
-    check("only the picked ones come in, under their own names",
-          sorted(re.sub(r"\.\d{3}$", "", o) for o in here) == sorted(names),
-          f"{here} after {time.time() - began - 0.6:.0f} s")
-    key("Z", ctrl=True)
-    yield 0.6
-    check("Ctrl+Z gives the previews back", len(scene_names()) == len(empty) + len(previews)
-          and bool(ztl_import.preview_collections()))
-    for _ in range(2):  # the selection, the previews
-        key("Z", ctrl=True)
-        yield 0.6
-    check("and Ctrl+Z again takes them away", scene_names() == empty, scene_names())
+    click(*bar_part("IMPORT"))
+    yield importing
+    yield 0.2
+    picture("04_reading")
+    yield lambda: not importing()
+    say(f"     imported after {time.time() - began:.1f} s")
+    yield 0.8
+    move(*spot)
+    yield 0.4
+    picture("04_imported")
+    here = [o.name for o in bpy.context.scene.objects if o.get(ztl_import.TAG_LEVEL)]
+    check("only those come in, under their own names", sorted(here) == sorted(names), here)
+    check("the rest is still there", len(shown()) == count - len(wanted), len(shown()))
+    check("Import is off until more is picked", bar_part("IMPORT") is None and bar_part("DONE") is not None)
 
 
 def drop_big(spot):
+    """The drop only: its previews are being read."""
     drag = Drag([BIG], *spot)
     yield 0.4
     drag.over()
     yield 0.2
     drag.drop()
-    yield 2.0
+    yield importing
+
+
+def import_all():
+    click(*bar_part("IMPORT"))
+    yield importing
 
 
 def big_steps():
@@ -394,24 +447,9 @@ def big_steps():
     spot = middle("VIEW_3D")
 
     yield from drop_big(spot)
-    picture("10_big_dialog")
-    key("RET")
-    yield importing
     job = ztl_import._JOB
-    before = orbit_view()
-    key("NUMPAD_4")
     yield lambda: len(job.items) > 0
-    picture("11_reading")
-    check("the view still turns while reading", orbit_view() != before)
-    drag = Drag([BIG], *spot)
-    yield 0.2
-    drag.over()
-    drag.drop()
-    yield 0.5
-    picture("12_second_drop")
-    check("a second drop meanwhile starts nothing", ztl_import._JOB is job and len(window().modal_operators) == 1,
-          [op.bl_idname for op in window().modal_operators])
-    check("still reading when Esc is pressed", job is not None and not job.building)
+    check("still reading when Esc is pressed", not job.building)
     key("ESC")
     yield lambda: not importing()
     yield 0.5
@@ -419,22 +457,38 @@ def big_steps():
     check("Esc while reading leaves nothing", scene_names() == empty and not leftovers(), leftovers())
     check("Esc while reading stops the readers", all(p.poll() is not None for p in job.workers))
 
-    yield from drop_big(spot)
-    key("RET")
+    yield from drop([BIG], spot)
+    count = len(shown())
+    with_previews = scene_names()
+    yield from import_all()
+    job = ztl_import._JOB
+    move(*spot)
+    before = orbit_view()
+    key("NUMPAD_4")
+    yield 0.4
+    picture("11_reading")
+    check("the view still turns while reading", orbit_view() != before)
+    drag = Drag([BIG], *spot)
+    yield 0.2
+    drag.over()
+    drag.drop()
+    yield 0.4
+    picture("12_second_drop")
+    check("a second drop meanwhile starts nothing", ztl_import._JOB is job and len(window().modal_operators) == 1,
+          [op.bl_idname for op in window().modal_operators])
     yield lambda: ztl_import._JOB is not None and ztl_import._JOB.built >= 5
     picture("14_building")
-    count = len(scene_names()) - len(empty)
+    built = len(scene_names())
     key("Z", ctrl=True)
     yield 0.3
-    check("Ctrl+Z while building is held back", importing() and len(scene_names()) - len(empty) >= count)
+    check("Ctrl+Z while building is held back", importing() and len(scene_names()) >= built)
     key("ESC")
     yield lambda: not importing()
     yield 0.5
-    check("Esc while building takes the built ones away", scene_names() == empty and not leftovers(), leftovers())
+    check("Esc while building takes the built ones away, not the previews", scene_names() == with_previews
+          and not list(Path(bpy.app.tempdir).glob("monofx_ztl_*")))
 
-    yield from drop_big(spot)
-    key("RET")
-    yield importing
+    yield from import_all()
     yield 0.3
     with bpy.context.temp_override(window=window()):
         bpy.ops.ed.undo_push(message="Before")  # a script's change is no undo step of its own
@@ -454,31 +508,23 @@ def big_steps():
         building = building or (now if job.building else 0.0)
     say(f"     building took {time.time() - building:.1f} s, longest wait between two ticks {worst:.1f} s")
     yield 1.0
-    count = len(scene_names()) - len(empty)
-    check("the big file comes in", count > 0, f"{count} objects")
-    with bpy.context.temp_override(window=window(), area=next(a for a in window().screen.areas if a.type == "VIEW_3D"),
-                                   region=next(r for a in window().screen.areas if a.type == "VIEW_3D"
-                                               for r in a.regions if r.type == "WINDOW")):
-        bpy.ops.view3d.view_axis(type="FRONT")
-        bpy.ops.view3d.view_selected()
-    yield 1.5
+    check("the big file comes in whole", not shown() and len(scene_names()) - len(empty) == count, f"{count} objects")
     picture("15_big_imported")
     began = time.time()
     key("Z", ctrl=True)
     yield 1.0
-    check("Ctrl+Z takes the big import away", scene_names() == empty, f"{time.time() - began:.1f} s")
+    check("Ctrl+Z gives the previews back", scene_names() == with_previews, f"{time.time() - began:.1f} s")
     began = time.time()
     key("Z", ctrl=True, shift=True)
     yield 1.0
-    check("and Ctrl+Shift+Z brings it back", len(scene_names()) - len(empty) == count, f"{time.time() - began:.1f} s")
+    check("and Ctrl+Shift+Z the import", not shown() and len(scene_names()) - len(empty) == count,
+          f"{time.time() - began:.1f} s")
     key("Z", ctrl=True)
     yield 1.0
 
-    yield from drop_big(spot)
-    key("RET")
+    yield from import_all()
     yield lambda: ztl_import._JOB is not None and ztl_import._JOB.built >= 5
-    job = ztl_import._JOB
-    folder = job.folder
+    folder = ztl_import._JOB.folder
     with bpy.context.temp_override(window=window()):
         bpy.ops.wm.read_homefile(app_template="")
     yield 1.0
@@ -486,7 +532,6 @@ def big_steps():
           and not folder.exists() and scene_names() == empty and not leftovers(), leftovers())
 
     yield from drop_big(middle("VIEW_3D"))
-    key("RET")
     yield lambda: ztl_import._JOB is not None and len(ztl_import._JOB.items) > 0
     say("     quitting while it reads")
 
@@ -494,8 +539,18 @@ def big_steps():
 def steps():
     yield 1.5
     if "pick" in ARGS[2:]:
-        lowest = [s.faces_at(1) for s in ztl_import.reader.scan(BIG)]
-        yield from pick(BIG, middle("VIEW_3D"), scene_names(), [0, 1, lowest.index(max(lowest))])
+        spot = middle("VIEW_3D")
+        yield from drop([BIG], spot)
+        picture("02_previews")
+        began = time.time()
+        for n in range(20):
+            area, region = view_area()
+            with bpy.context.temp_override(window=window(), area=area, region=region):
+                ztl_pick.preview_under(bpy.context, (region.width * n / 20, region.height / 2))
+        say(f"     looking under the cursor: {(time.time() - began) * 50:.1f} ms")
+        order = sorted(shown().items(), key=lambda kv: -kv[1].dimensions.length)
+        clickable = list(islice((i for i, ob in order if spot_of(ob)), 12))[::4]
+        yield from pick(clickable, spot)
     else:
         yield from (big_steps() if BIG else small_steps())
 
@@ -505,12 +560,21 @@ STEPS = steps()
 WAIT: list = [None, 0.0]
 
 
+def job_state() -> str:
+    """Once in some hundred runs an import never ended; this is to see why."""
+    job = ztl_import._JOB
+    if job is None:
+        return "no job"
+    return (f"workers {[p.poll() for p in job.workers]}, readers {[r.is_alive() for r in job.readers]}, "
+            f"subtools {job.total}, read {len(job.items)}, waiting {list(job.events)[:3]}, errors {job.stderr[-3:]}")
+
+
 def tick():
     try:
         if callable(WAIT[0]):
             if not WAIT[0]():
-                if time.time() - WAIT[1] > 180:
-                    raise TimeoutError("waited 180 s")
+                if time.time() - WAIT[1] > 90:
+                    raise TimeoutError(f"waited 90 s: {job_state()}")
                 return 0.02
         WAIT[:] = [None, time.time()]
         value = next(STEPS)
@@ -538,5 +602,16 @@ bpy.context.preferences.view.show_splash = False
 (OUT / "temp").mkdir(exist_ok=True)
 bpy.context.preferences.filepaths.temporary_directory = str(OUT / "temp")
 assert Path(bpy.app.tempdir).is_relative_to(OUT), bpy.app.tempdir
+_draw = ztl_pick.MONOFX_GT_ztl_bar.draw
+
+
+def draw_and_tell(self, context) -> None:
+    """Blender gives no way to a gizmo from outside: the test takes the buttons' places as they are drawn."""
+    _draw(self, context)
+    BAR.clear()
+    BAR.update(self.rects)
+
+
+ztl_pick.MONOFX_GT_ztl_bar.draw = draw_and_tell
 monofx_pipeline_blender.register()
 bpy.app.timers.register(tick, first_interval=1.0, persistent=True)
